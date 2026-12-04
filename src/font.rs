@@ -230,33 +230,15 @@ const GLYPHS: [[u16; FONT_HEIGHT]; 95] = [
 // Expand the 1-bit source glyphs into an A8 coverage table at compile time.
 // Each pixel is either transparent (0) or fully covered (255); colors remain
 // per TextCell and are supplied independently to DMA2D for every character.
-const GLYPH_A8_SIZE: usize = FONT_WIDTH * FONT_HEIGHT;
-// RGB565 source for the simple memory-to-memory stride test, generated from
-// the real Spleen 'T' glyph. This bypasses A8 and blending.
+const GLYPH_PIXELS: usize = FONT_WIDTH * FONT_HEIGHT;
+// 12×24 RGB565 staging tile. The CPU expands each bitmap into this aligned
+// AXI-SRAM buffer; DMA2D performs the framebuffer transfer.
 #[repr(align(32))]
-struct TestRgb565Glyph([u16; GLYPH_A8_SIZE]);
-
-const fn make_test_rgb565_glyph() -> [u16; GLYPH_A8_SIZE] {
-    // Render the actual first pangram character ('T') into RGB565.
-    // Red foreground and blue background make the glyph outline obvious.
-    const GLYPH_INDEX: usize = (b'T' - 32) as usize;
-    let mut pixels = [0u16; GLYPH_A8_SIZE];
-    let mut y = 0;
-    while y < FONT_HEIGHT {
-        let mut x = 0;
-        while x < FONT_WIDTH {
-            let set = GLYPHS[GLYPH_INDEX][y] & (0x8000 >> x) != 0;
-            pixels[y * FONT_WIDTH + x] = if set { 0xF800 } else { 0x001F };
-            x += 1;
-        }
-        y += 1;
-    }
-    pixels
-}
+struct TestRgb565Glyph([u16; GLYPH_PIXELS]);
 
 // AXI SRAM is linked as NOLOAD, so initialize this DMA source at runtime.
 #[unsafe(link_section = ".axisram")]
-static mut TEST_RGB565_GLYPH: TestRgb565Glyph = TestRgb565Glyph([0; GLYPH_A8_SIZE]);
+static mut TEST_RGB565_GLYPH: TestRgb565Glyph = TestRgb565Glyph([0; GLYPH_PIXELS]);
 
 /// Initialize the text grid once, before LTDC starts:
 /// row 0 = "ABC", row 1 = "DEF"; all remaining cells are blank.
