@@ -235,7 +235,7 @@ pub fn init(
 
     // Generate line events continuously; the ISR changes the displayed
     // stripe buffer only when the raster reaches a 24-line boundary.
-    let first_event = V_ACTIVE_START + STRIPE_HEIGHT as u16;
+    let first_event = V_ACTIVE_START + STRIPE_HEIGHT as u16 - 1;
     display.inner().lipcr.write(|w| w.lipos().bits(first_event));
     display.inner().icr.write(|w| w.clif().set_bit());
     display.inner().ier.modify(|_, w| w.lie().set_bit());
@@ -307,9 +307,9 @@ fn LTDC() {
 
         // Schedule the next 24-line boundary, wrapping at the next frame.
         let next_event = if stripe + 1 == STRIPE_COUNT {
-            V_ACTIVE_START
+            V_ACTIVE_START - 1
         } else {
-            V_ACTIVE_START + (stripe + 1) * STRIPE_HEIGHT as u16
+            V_ACTIVE_START + (stripe + 1) * STRIPE_HEIGHT as u16 - 1
         };
         ltdc.lipcr.write(|w| w.lipos().bits(next_event));
         ltdc.ier.modify(|_, w| w.lie().set_bit());
