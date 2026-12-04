@@ -197,6 +197,7 @@ pub fn fill_rgb565_pitched_bytes(
     write_register(NLR, ((height as u32) << 16) | width as u32);
 
     cortex_m::asm::dsb();
+    // LOM=1: OOR is bytes. (12 * 2) + 3816 = 3840 bytes per row.
     write_register(CR, mode | CR_START);
 
     loop {
@@ -316,10 +317,10 @@ pub fn blend_a8_glyph(
     };
 
     write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
-    // LOM=1 makes OOR a byte count. For RGB565, the 1908-byte
-    // gap after 12 pixels gives an exact 3840-byte framebuffer stride.
+    // Keep DMA2D disabled while programming the transfer. Set MODE and
+    // LOM together only after all address, format, and geometry registers.
     let mode = CR_MODE_MEMORY_TO_MEMORY_BLEND_FIXED_BG | (1 << 6);
-    write_register(CR, mode);
+    write_register(CR, 0);
     write_register(FGMAR, source as u32);
     write_register(FGOR, 0);
     write_register(FGPFCCR, INPUT_FORMAT_A8);
