@@ -428,35 +428,20 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
         };
         let glyph_index = (code - 32) as usize;
 
-        // Test direct A8 font rendering in DMA2D with the 12-pixel
-        // reduced output offset under investigation.
-        if stripe_index == 0 && column < 3 {
-            let destination = unsafe { buffer.add(glyph_x) };
-            let rendered = crate::dma2d::blend_a8_glyph(
-                GLYPHS_A8[glyph_index].as_ptr(),
-                destination,
-                FONT_WIDTH as u16,
-                FONT_HEIGHT as u16,
-                1920,
-                cell.foreground,
-                cell.background,
-            );
-            if !rendered {
-                draw_glyph_cpu(buffer, glyph_x, glyph_index, cell.foreground);
-            }
-        } else if stripe_index == 0 {
-            let destination = unsafe { buffer.add(glyph_x) };
-            let rendered = crate::dma2d::blend_a8_glyph_contiguous_then_copy(
-                GLYPHS_A8[glyph_index].as_ptr(),
-                destination,
-                1920,
-                cell.foreground,
-                cell.background,
-            );
-            if !rendered {
-                draw_glyph_cpu(buffer, glyph_x, glyph_index, cell.foreground);
-            }
-        } else {
+        // Render every glyph in every stripe directly into the pitched
+        // framebuffer with DMA2D A8 blending. Retain CPU rendering only as
+        // an error fallback if DMA2D reports a failed transfer.
+        let destination = unsafe { buffer.add(glyph_x) };
+        let rendered = crate::dma2d::blend_a8_glyph(
+            GLYPHS_A8[glyph_index].as_ptr(),
+            destination,
+            FONT_WIDTH as u16,
+            FONT_HEIGHT as u16,
+            1920,
+            cell.foreground,
+            cell.background,
+        );
+        if !rendered {
             draw_glyph_cpu(buffer, glyph_x, glyph_index, cell.foreground);
         }
     }
