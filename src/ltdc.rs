@@ -24,24 +24,22 @@ const FRAMEBUFFER_WIDTH: usize = H_ACTIVE as usize;
 const FRAMEBUFFER_HEIGHT: usize = 40;
 const FRAMEBUFFER_SIZE: usize = FRAMEBUFFER_WIDTH * FRAMEBUFFER_HEIGHT;
 
-// xxBBGGRR indices: black, R01/R10/R11, G01/G10/G11, B01/B10/B11, white.
-const TEST_INDICES: [u8; 11] = [0, 1, 2, 3, 4, 8, 12, 16, 32, 48, 63];
-
 #[unsafe(link_section = ".axisram")]
 static mut FRAMEBUFFER: [u8; FRAMEBUFFER_SIZE] = [0; FRAMEBUFFER_SIZE];
 
 
 fn prepare_framebuffer() -> u32 {
-    // Eleven equal-width vertical bands, one for each pure-color test index.
+    // Display all 256 CLUT indices from left (0) to right (255).
+    // 1920 pixels are distributed evenly, so each index spans 7 or 8 pixels.
     let framebuffer = core::ptr::addr_of_mut!(FRAMEBUFFER).cast::<u8>();
 
     for y in 0..FRAMEBUFFER_HEIGHT {
         for x in 0..FRAMEBUFFER_WIDTH {
-            let band = x * TEST_INDICES.len() / FRAMEBUFFER_WIDTH;
+            let index = (x * 256 / FRAMEBUFFER_WIDTH) as u8;
             unsafe {
                 framebuffer
                     .add(y * FRAMEBUFFER_WIDTH + x)
-                    .write_volatile(TEST_INDICES[band]);
+                    .write_volatile(index);
             }
         }
     }
