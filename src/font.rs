@@ -504,7 +504,7 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
         let rendered = if column == 0 {
             // Use the alternating red/blue row pattern only for the first cell.
             crate::dma2d::copy_rgb565_contiguous_then_copy(
-                core::ptr::addr_of!(TEST_RGB565_GLYPH.0).cast::<u16>(),
+                unsafe { core::ptr::addr_of_mut!(TEST_RGB565_GLYPH.0).cast::<u16>() },
                 destination,
                 FONT_WIDTH as u16,
                 FONT_HEIGHT as u16,
