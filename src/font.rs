@@ -3,7 +3,7 @@
 //! Licensed under BSD-2-Clause; see fonts/spleen-LICENSE.txt.
 //! Upstream: https://github.com/fcambus/spleen
 //!
-//! Printable ASCII (U+0020..U+007E), stored as 24 rows of 12 MSB-first pixels.
+//! Printable ASCII plus a custom U+2584 lower-half block glyph, stored as 24 rows of 12 MSB-first pixels.
 //! Each glyph occupies a 12x24 text cell; the text grid spans the 1920-pixel display width.
 
 const CELL_WIDTH: usize = 12;
@@ -34,7 +34,7 @@ static mut TEXT_BUFFER: [TextCell; CELL_COUNT] = [EMPTY_CELL; CELL_COUNT];
 
 // Each row is the 16-bit BDF bitmap word; the 12 glyph pixels occupy its
 // most-significant 12 bits, in left-to-right order.
-const GLYPHS: [[u16; FONT_HEIGHT]; 95] = [
+const GLYPHS: [[u16; FONT_HEIGHT]; 96] = [
     // 32 ' '
     [0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000],
     // 33 '!'
@@ -224,6 +224,8 @@ const GLYPHS: [[u16; FONT_HEIGHT]; 95] = [
     // 125 '}'
     [0x0000, 0x7800, 0x0c00, 0x0600, 0x0600, 0x0600, 0x0600, 0x0600, 0x0600, 0x0600, 0x0300, 0x01c0, 0x01c0, 0x0300, 0x0600, 0x0600, 0x0600, 0x0600, 0x0600, 0x0600, 0x0600, 0x0c00, 0x7800, 0x0000],
     // 126 '~'
+    // 127 custom '▄' lower-half block
+    [0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0xFFF0, 0xFFF0, 0xFFF0, 0xFFF0, 0xFFF0, 0xFFF0, 0xFFF0, 0xFFF0, 0xFFF0, 0xFFF0, 0xFFF0, 0xFFF0],
     [0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x3860, 0x6c60, 0xc6c0, 0xc380, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000],
 ];
 
@@ -278,9 +280,9 @@ pub fn init() {
 
         for offset in 0..BAR_CELLS {
             let cell = &mut cells[first + LABEL_CELLS + offset];
-            cell.character = b' ';
-            cell.foreground = 0xFFFF;
-            cell.background = color;
+            cell.character = 127; // custom lower-half block glyph (▄)
+            cell.foreground = color;
+            cell.background = TEXT_BG;
         }
     }
 }
