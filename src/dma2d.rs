@@ -69,14 +69,8 @@ pub fn fill_rgb565(
         core::hint::spin_loop();
     }
 
-    // Expand RGB565 to the 8-bit-per-channel OCOLR input representation.
-    let red5 = ((color >> 11) & 0x1F) as u32;
-    let green6 = ((color >> 5) & 0x3F) as u32;
-    let blue5 = (color & 0x1F) as u32;
-    let red8 = (red5 * 255 + 15) / 31;
-    let green8 = (green6 * 255 + 31) / 63;
-    let blue8 = (blue5 * 255 + 15) / 31;
-    let output_color = 0xFF00_0000 | (red8 << 16) | (green8 << 8) | blue8;
+    // In RGB565 output mode OCOLR contains the packed 16-bit pixel.
+    let output_color = color as u32;
 
     write_register(IFCR, IFCR_CLEAR_TRANSFER_FLAGS);
     write_register(CR, CR_MODE_REGISTER_TO_MEMORY);
