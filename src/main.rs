@@ -68,7 +68,7 @@ fn load_clut(display: &mut ltdc::Ltdc) {
             w.clutadd().bits(index as u8);
             w.red().bits((argb >> 16) as u8);
             w.green().bits((argb >> 8) as u8);
-            w.blue().bits(argb as u8);
+            w.blue().bits(argb as u8)
         });
     }
 
