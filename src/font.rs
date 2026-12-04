@@ -33,11 +33,6 @@ const EMPTY_CELL: TextCell = TextCell {
 #[unsafe(link_section = ".axisram")]
 static mut TEXT_BUFFER: [TextCell; CELL_COUNT] = [EMPTY_CELL; CELL_COUNT];
 
-const GLYPH_A8_SIZE: usize = FONT_WIDTH * FONT_HEIGHT;
-
-#[unsafe(link_section = ".axisram")]
-static mut GLYPH_A8: [u8; GLYPH_A8_SIZE] = [0; GLYPH_A8_SIZE];
-
 // Each row is the 16-bit BDF bitmap word; the 12 glyph pixels occupy its
 // most-significant 12 bits, in left-to-right order.
 const GLYPHS: [[u16; FONT_HEIGHT]; 95] = [
@@ -233,6 +228,33 @@ const GLYPHS: [[u16; FONT_HEIGHT]; 95] = [
     [0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x3860, 0x6c60, 0xc6c0, 0xc380, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000],
 ];
 
+// Expand the 1-bit source glyphs into an A8 coverage table at compile time.
+// Each pixel is either transparent (0) or fully covered (255); colors remain
+// per TextCell and are supplied independently to DMA2D for every character.
+const GLYPH_A8_SIZE: usize = FONT_WIDTH * FONT_HEIGHT;
+const fn make_a8_glyphs() -> [[u8; GLYPH_A8_SIZE]; 95] {
+    let mut output = [[0u8; GLYPH_A8_SIZE]; 95];
+    let mut glyph = 0;
+    while glyph < 95 {
+        let mut y = 0;
+        while y < FONT_HEIGHT {
+            let bits = GLYPHS[glyph][y];
+            let mut x = 0;
+            while x < FONT_WIDTH {
+                output[glyph][y * FONT_WIDTH + x] =
+                    if bits & (0x8000 >> x) != 0 { 255 } else { 0 };
+                x += 1;
+            }
+            y += 1;
+        }
+        glyph += 1;
+    }
+    output
+}
+
+// 95 glyphs × 12 × 24 bytes = 27,360 bytes in flash.
+static GLYPHS_A8: [[u8; GLYPH_A8_SIZE]; 95] = make_a8_glyphs();
+
 /// Replace the startup pangram with a fixed-width stripe-render timing readout.
 /// The diagnostic occupies the first text row; all remaining cells stay blank.
 /// Repeated calls update only this diagnostic, never restoring the pangram.
@@ -271,6 +293,33 @@ pub fn init() {
                 foreground: 0xFFFF,
                 background: 0x0000,
             };
+        }
+    }
+}
+
+/// CPU fallback for a single glyph when DMA2D reports a transfer error.
+fn draw_glyph_cpu(buffer: *mut u16, glyph_x: usize, glyph_index: usize, foreground: u16) {
+    let glyph_rows = &GLYPHS[glyph_index];
+    for y in 0..FONT_HEIGHT {
+        let bits = glyph_rows[y];
+        let mut x = 0;
+        while x < FONT_WIDTH {
+            if bits & (0x8000 >> x) == 0 {
+                x += 1;
+                continue;
+            }
+            let run_start = x;
+            while x < FONT_WIDTH && bits & (0x8000 >> x) != 0 {
+                x += 1;
+            }
+            let run_width = x - run_start;
+            let pixels = unsafe {
+                core::slice::from_raw_parts_mut(
+                    buffer.add(y * 1920 + glyph_x + run_start),
+                    run_width,
+                )
+            };
+            pixels.fill(foreground);
         }
     }
 }
@@ -326,7 +375,9 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
         }
     }
 
-    // Measure CPU glyph expansion separately from DMA2D execution/wait time.
+    // DMA2D reads the pre-expanded A8 glyph directly from flash. The cell's
+    // own colors are supplied for every transfer, so adjacent cells may use
+    // unrelated foreground/background combinations.
     let cpu_start = cortex_m::peripheral::DWT::cycle_count();
     for column in 0..TEXT_COLUMNS {
         let cell = cells[row * TEXT_COLUMNS + column];
@@ -337,30 +388,23 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
         } else {
             b'?'
         };
-        let glyph_rows = &GLYPHS[(code - 32) as usize];
+        let glyph_index = (code - 32) as usize;
+        let glyph_a8 = GLYPHS_A8[glyph_index].as_ptr();
+        let destination = unsafe { buffer.add(glyph_x) };
 
-        for y in 0..CELL_HEIGHT {
-            let bits = glyph_rows[y];
-            let mut x = 0;
-            while x < FONT_WIDTH {
-                if bits & (0x8000 >> x) == 0 {
-                    x += 1;
-                    continue;
-                }
-
-                let run_start = x;
-                while x < FONT_WIDTH && bits & (0x8000 >> x) != 0 {
-                    x += 1;
-                }
-                let run_width = x - run_start;
-                let foreground = unsafe {
-                    core::slice::from_raw_parts_mut(
-                        buffer.add(y * 1920 + glyph_x + run_start),
-                        run_width,
-                    )
-                };
-                foreground.fill(cell.foreground);
-            }
+        // The background fill above initializes the full 16-pixel cell.
+        // Fixed-background blending then writes the 12-pixel glyph area.
+        if !crate::dma2d::blend_a8_glyph(
+            glyph_a8,
+            destination,
+            FONT_WIDTH as u16,
+            FONT_HEIGHT as u16,
+            1920,
+            cell.foreground,
+            cell.background,
+        ) {
+            // Preserve legibility if DMA2D rejects a transfer configuration.
+            draw_glyph_cpu(buffer, glyph_x, glyph_index, cell.foreground);
         }
     }
 
