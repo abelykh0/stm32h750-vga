@@ -298,11 +298,10 @@ fn LTDC() {
         // At frame start this is the shared row before red; when the frame
         // parity selects blue, it is red's final row. The line offset then
         // advances from the guard to row zero of the selected stripe.
-        let guard_offset = FRAMEBUFFER_ROW_BYTES as u32;
+        // Test B: keep the stripe-relative line offset, but remove the
+        // one-row guard bias. This isolates the CFBAR row-address adjustment.
         let line_offset = stripe as u32 * STRIPE_HEIGHT as u32 * FRAMEBUFFER_ROW_BYTES as u32;
-        let framebuffer = buffer
-            .wrapping_sub(guard_offset)
-            .wrapping_sub(line_offset);
+        let framebuffer = buffer.wrapping_sub(line_offset);
         ltdc.layer1.cfbar.write(|w| w.cfbadd().bits(framebuffer));
 
         // Schedule the next 24-line boundary, wrapping at the next frame.
