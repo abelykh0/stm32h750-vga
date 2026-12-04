@@ -57,6 +57,7 @@ static PENDING_REFILL: AtomicU32 = AtomicU32::new(0);
 static REFILL_OVERRUNS: AtomicU32 = AtomicU32::new(0);
 static LAST_DRAW_CYCLES: AtomicU32 = AtomicU32::new(0);
 static MAX_DRAW_CYCLES: AtomicU32 = AtomicU32::new(0);
+static LAST_DIAG_UPDATE_CYCLES: AtomicU32 = AtomicU32::new(0);
 
 
 fn prepare_framebuffers() -> (u32, u32) {
@@ -92,12 +93,21 @@ pub fn service_buffer_updates() {
     let draw_cycles = crate::font::draw_stripe(buffer, stripe_index);
     LAST_DRAW_CYCLES.store(draw_cycles, Ordering::Relaxed);
     let max_cycles = MAX_DRAW_CYCLES.fetch_max(draw_cycles, Ordering::Relaxed).max(draw_cycles);
-    crate::font::set_timing_diagnostic(
-        draw_cycles,
-        max_cycles,
-        STRIPE_BUDGET_CYCLES,
-        REFILL_OVERRUNS.load(Ordering::Relaxed),
-    );
+    // Keep the text-buffer diagnostic readable: update it at most once per second.
+    let now = cortex_m::peripheral::DWT::cycle_count();
+    let previous = LAST_DIAG_UPDATE_CYCLES.load(Ordering::Relaxed);
+    if now.wrapping_sub(previous) >= CPU_HZ as u32
+        && LAST_DIAG_UPDATE_CYCLES
+            .compare_exchange(previous, now, Ordering::Relaxed, Ordering::Relaxed)
+            .is_ok()
+    {
+        crate::font::set_timing_diagnostic(
+            draw_cycles,
+            max_cycles,
+            STRIPE_BUDGET_CYCLES,
+            REFILL_OVERRUNS.load(Ordering::Relaxed),
+        );
+    }
 }
 fn reload_immediately(display: &hal_ltdc::Ltdc) {
     display.inner().srcr.write(|w| w.imr().set_bit());
@@ -242,6 +252,10 @@ pub fn init(
     REFILL_OVERRUNS.store(0, Ordering::Relaxed);
     LAST_DRAW_CYCLES.store(0, Ordering::Relaxed);
     MAX_DRAW_CYCLES.store(0, Ordering::Relaxed);
+    LAST_DIAG_UPDATE_CYCLES.store(
+        cortex_m::peripheral::DWT::cycle_count(),
+        Ordering::Relaxed,
+    );
     // Buffer addresses point to the first visible row; each has a private
     // guard row immediately before it.
     configure_layer(&display, red_framebuffer);
