@@ -30,23 +30,20 @@ const TEST_INDICES: [u8; 11] = [0, 1, 2, 3, 4, 8, 12, 16, 32, 48, 63];
 #[unsafe(link_section = ".axisram")]
 static mut FRAMEBUFFER: [u8; FRAMEBUFFER_SIZE] = [0; FRAMEBUFFER_SIZE];
 
-const fn prepare_clut() -> [u32; 256] {
-    let mut clut = [0u32; 256];
-    let mut i = 0usize;
-
-    while i < clut.len() {
-        let index = i as u32;
-        let r = (index & 0x03) * 85;
-        let g = ((index >> 2) & 0x03) * 85;
-        let b = ((index >> 4) & 0x03) * 85;
-        clut[i] = 0xff00_0000 | (r << 16) | (g << 8) | b;
-        i += 1;
-    }
-
-    clut
-}
-
-static L8_CLUT: [u32; 256] = prepare_clut();
+// Explicit CLUT test entries: index, red, green, blue.
+const TEST_CLUT: [(u8, u8, u8, u8); 11] = [
+    (0, 0, 0, 0),       // Black
+    (1, 85, 0, 0),      // R01
+    (2, 170, 0, 0),     // R10
+    (3, 255, 0, 0),     // R11
+    (4, 0, 85, 0),      // G01
+    (8, 0, 170, 0),     // G10
+    (12, 0, 255, 0),    // G11
+    (16, 0, 0, 85),     // B01
+    (32, 0, 0, 170),    // B10
+    (48, 0, 0, 255),    // B11
+    (63, 255, 255, 255), // White
+];
 
 fn prepare_framebuffer() -> u32 {
     // Eleven equal-width vertical bands, one for each pure-color test index.
@@ -82,13 +79,23 @@ fn configure_layer(display: &hal_ltdc::Ltdc, framebuffer: u32) {
 
     layer.pfcr.modify(|_, w| w.pf().bits(LTDC_PIXEL_FORMAT_L8));
 
-    // Load the complete 256-entry L8 palette while the layer is disabled.
-    for (index, &argb) in L8_CLUT.iter().enumerate() {
+    // Initialize all entries to black, then program the eleven test colors
+    // with literal channel values. This removes all palette bit arithmetic.
+    for index in 0..256u16 {
         layer.clutwr.write(|w| {
             w.clutadd().bits(index as u8);
-            w.red().bits((argb >> 16) as u8);
-            w.green().bits((argb >> 8) as u8);
-            w.blue().bits(argb as u8)
+            w.red().bits(0);
+            w.green().bits(0);
+            w.blue().bits(0)
+        });
+    }
+
+    for &(index, red, green, blue) in &TEST_CLUT {
+        layer.clutwr.write(|w| {
+            w.clutadd().bits(index);
+            w.red().bits(red);
+            w.green().bits(green);
+            w.blue().bits(blue)
         });
     }
 
