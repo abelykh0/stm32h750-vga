@@ -231,30 +231,20 @@ const GLYPHS: [[u16; FONT_HEIGHT]; 96] = [
     [0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0xFFF0, 0xFFF0, 0xFFF0, 0xFFF0, 0xFFF0, 0xFFF0, 0xFFF0, 0xFFF0, 0xFFF0, 0xFFF0, 0xFFF0, 0xFFF0],
 ];
 
-// Pre-expand the 1-bit font into packed A4 coverage at compile time.
-// The immutable table resides in flash (.rodata), not RAM. Each row is
-// 12 pixels = 6 bytes; pixel 0 occupies the low nibble, pixel 1 the high nibble.
-const A4_GLYPH_BYTES: usize = FONT_WIDTH * FONT_HEIGHT / 2;
+// Pre-expand the 1-bit font into A8 coverage at compile time.
+// The immutable table resides in flash (.rodata), not RAM: 12x24 bytes/glyph.
+const A8_GLYPH_BYTES: usize = FONT_WIDTH * FONT_HEIGHT;
 
-const fn build_a4_glyphs() -> [[u8; A4_GLYPH_BYTES]; 96] {
-    let mut output = [[0u8; A4_GLYPH_BYTES]; 96];
+const fn build_a8_glyphs() -> [[u8; A8_GLYPH_BYTES]; 96] {
+    let mut output = [[0u8; A8_GLYPH_BYTES]; 96];
     let mut glyph = 0;
     while glyph < 96 {
         let mut y = 0;
         while y < FONT_HEIGHT {
             let mut x = 0;
             while x < FONT_WIDTH {
-                let alpha = if GLYPHS[glyph][y] & (0x8000 >> x) != 0 {
-                    0x0F
-                } else {
-                    0x00
-                };
-                let index = y * (FONT_WIDTH / 2) + x / 2;
-                if x & 1 == 0 {
-                    output[glyph][index] |= alpha;
-                } else {
-                    output[glyph][index] |= alpha << 4;
-                }
+                output[glyph][y * FONT_WIDTH + x] =
+                    if GLYPHS[glyph][y] & (0x8000 >> x) != 0 { 0xFF } else { 0x00 };
                 x += 1;
             }
             y += 1;
@@ -264,7 +254,7 @@ const fn build_a4_glyphs() -> [[u8; A4_GLYPH_BYTES]; 96] {
     output
 }
 
-static GLYPHS_A4: [[u8; A4_GLYPH_BYTES]; 96] = build_a4_glyphs();
+static GLYPHS_A8: [[u8; A8_GLYPH_BYTES]; 96] = build_a8_glyphs();
 
 /// Initialize a 256-color RGB332 palette test:
 /// 8 columns × 32 rows; each entry shows its 8-bit binary index and a color bar.
@@ -358,7 +348,7 @@ pub fn set_timing_diagnostic(
     }
 }
 
-/// Draw one text row directly from flash-resident A4 glyphs using DMA2D.
+/// Draw one text row directly from flash-resident A8 glyphs using DMA2D.
 /// The CPU performs no per-pixel expansion or framebuffer writes.
 pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
     const FRAMEBUFFER_PITCH: u16 = 1920;
@@ -375,10 +365,10 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
     for column in 0..30 {
         let cell = cells[row * TEXT_COLUMNS + column];
         let glyph_index = (cell.character - 32) as usize;
-        let source = GLYPHS_A4[glyph_index].as_ptr();
+        let source = GLYPHS_A8[glyph_index].as_ptr();
         let destination = unsafe { buffer.add(column * CELL_WIDTH) };
 
-        let _ = crate::dma2d::blend_a4_glyph_pitched(
+        let _ = crate::dma2d::blend_a8_glyph(
             source,
             destination,
             FONT_WIDTH as u16,
