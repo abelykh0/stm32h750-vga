@@ -398,14 +398,17 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
         };
         let glyph_index = (code - 32) as usize;
 
-        // Diagnostic: exercise DMA2D for exactly one glyph in stripe zero.
-        // All other glyphs retain the known-readable CPU renderer.
-        if stripe_index == 0 && column == 0 {
+        // Exercise DMA2D A8 glyph expansion for the first three cells of
+        // stripe zero. The remaining text, including the later cycle count,
+        // continues through the known-readable CPU renderer.
+        if stripe_index == 0 && column < 3 {
             let destination = unsafe { buffer.add(glyph_x) };
-            let rendered = crate::dma2d::fill_glyph_contiguous_then_copy(
+            let rendered = crate::dma2d::blend_a8_glyph_contiguous_then_copy(
+                GLYPHS_A8[glyph_index].as_ptr(),
                 destination,
                 1920,
                 cell.foreground,
+                cell.background,
             );
             if !rendered {
                 draw_glyph_cpu(buffer, glyph_x, glyph_index, cell.foreground);
