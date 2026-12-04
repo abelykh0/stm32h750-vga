@@ -518,7 +518,7 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
             }
         }
 
-        if !crate::dma2d::copy_rgb565_contiguous_then_copy(
+        if !crate::dma2d::copy_rgb565_pitched(
             source,
             destination,
             FONT_WIDTH as u16,
