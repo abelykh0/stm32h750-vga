@@ -227,6 +227,39 @@ pub fn fill_glyph_contiguous_then_copy(
     true
 }
 
+/// Composite an A8 glyph into a contiguous scratch tile, then copy its rows
+/// into a pitched framebuffer. This keeps DMA2D output offset at zero while
+/// retaining DMA2D glyph expansion and per-cell foreground/background colors.
+pub fn blend_a8_glyph_contiguous_then_copy(
+    source: *const u8,
+    destination: *mut u16,
+    destination_pitch: usize,
+    foreground: u16,
+    background: u16,
+) -> bool {
+    if source.is_null() || destination.is_null() || destination_pitch < 12 {
+        return false;
+    }
+
+    let scratch = unsafe { core::ptr::addr_of_mut!(GLYPH_OUTPUT.0).cast::<u16>() };
+    if !blend_a8_glyph(source, scratch, 12, 24, 12, foreground, background) {
+        return false;
+    }
+
+    cortex_m::asm::dsb();
+    for y in 0..24 {
+        unsafe {
+            core::ptr::copy_nonoverlapping(
+                scratch.add(y * 12),
+                destination.add(y * destination_pitch),
+                12,
+            );
+        }
+    }
+    cortex_m::asm::dsb();
+    true
+}
+
 /// Composite an A8 glyph over a solid RGB565 background using DMA2D's
 /// fixed-background blend mode. A8 supplies per-pixel coverage; FGCOLR and
 /// BGCOLR supply the two colors. This avoids a second memory fetch and any
