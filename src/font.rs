@@ -441,10 +441,12 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
             };
             let destination = unsafe { buffer.add(column * CELL_WIDTH) };
 
-            let _ = crate::dma2d::blend_a4_glyph_contiguous_then_copy(
+            let _ = crate::dma2d::blend_a4_glyph_pitched(
                 source,
                 destination,
-                FRAMEBUFFER_PITCH,
+                CELL_WIDTH as u16,
+                CELL_HEIGHT as u16,
+                FRAMEBUFFER_PITCH as u16,
                 cell.foreground,
                 cell.background,
             );
