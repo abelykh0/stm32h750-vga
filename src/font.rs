@@ -387,12 +387,27 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
         } else {
             b'?'
         };
-        draw_glyph_cpu(
-            buffer,
-            glyph_x,
-            (code - 32) as usize,
-            cell.foreground,
-        );
+        let glyph_index = (code - 32) as usize;
+
+        // Diagnostic: exercise DMA2D for exactly one glyph in stripe zero.
+        // All other glyphs retain the known-readable CPU renderer.
+        if stripe_index == 0 && column == 0 {
+            let destination = unsafe { buffer.add(glyph_x) };
+            let rendered = crate::dma2d::blend_a8_glyph(
+                GLYPHS_A8[glyph_index].as_ptr(),
+                destination,
+                FONT_WIDTH as u16,
+                FONT_HEIGHT as u16,
+                1920,
+                cell.foreground,
+                cell.background,
+            );
+            if !rendered {
+                draw_glyph_cpu(buffer, glyph_x, glyph_index, cell.foreground);
+            }
+        } else {
+            draw_glyph_cpu(buffer, glyph_x, glyph_index, cell.foreground);
+        }
     }
 
     cortex_m::peripheral::DWT::cycle_count().wrapping_sub(cpu_start)
