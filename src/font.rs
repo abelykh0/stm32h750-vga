@@ -436,19 +436,41 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
         let cell = cells[row * TEXT_COLUMNS + column];
         let cell_x = column * CELL_WIDTH;
         let glyph_x = cell_x + FONT_X_OFFSET;
-        // Repeat a full-width red/blue row pattern across all 160 cells.
-        // This makes every DMA2D output row visible as a broad horizontal band.
         let destination = unsafe { buffer.add(glyph_x) };
-        let rendered = crate::dma2d::blend_a8_glyph(
-            TEST_A8_GLYPH.0.as_ptr(),
-            destination,
-            FONT_WIDTH as u16,
-            FONT_HEIGHT as u16,
-            1920,
-            0xF800, // red for A8=255
-            0x001F, // blue for A8=0
-        );
-        if !rendered {
+        let rendered = if column == 0 {
+            // Use the alternating red/blue row pattern only for the first cell.
+            crate::dma2d::blend_a8_glyph(
+                TEST_A8_GLYPH.0.as_ptr(),
+                destination,
+                FONT_WIDTH as u16,
+                FONT_HEIGHT as u16,
+                1920,
+                0xF800, // red for A8=255
+                0x001F, // blue for A8=0
+            )
+        } else {
+            let code = if (32..=126).contains(&cell.character) {
+                cell.character
+            } else {
+                b'?'
+            };
+            let glyph_index = (code - 32) as usize;
+            let result = crate::dma2d::blend_a8_glyph(
+                GLYPHS_A8[glyph_index].as_ptr(),
+                destination,
+                FONT_WIDTH as u16,
+                FONT_HEIGHT as u16,
+                1920,
+                cell.foreground,
+                cell.background,
+            );
+            if !result {
+                draw_glyph_cpu(buffer, glyph_x, glyph_index, cell.foreground);
+            }
+            true
+        };
+        if !rendered && column == 0 {
+            // Keep the diagnostic cell visibly distinct if DMA2D fails.
             draw_glyph_cpu(buffer, glyph_x, 0, 0xF800);
         }
     }
