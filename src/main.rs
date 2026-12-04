@@ -52,6 +52,6 @@ fn main() -> ! {
         ccdr,
     );
 
-    // Leave the display running; no application loop is needed yet.
-    loop {}
+    // Keep the display running while the board LED blinks.
+    ltdc::blink_led();
 }
