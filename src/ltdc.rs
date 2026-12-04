@@ -42,7 +42,10 @@ const V_ACTIVE_START: u16 = V_SYNC + V_BACK_PORCH + 1;
 // Each stripe buffer has its own guard row, followed by 24 rendered rows.
 const FRAMEBUFFER_ROW_BYTES: usize = FRAMEBUFFER_WIDTH * BYTES_PER_PIXEL;
 const STRIPE_BUFFER_SIZE: usize = FRAMEBUFFER_ROW_BYTES * STRIPE_HEIGHT;
-const STRIPE_STORAGE_SIZE: usize = FRAMEBUFFER_ROW_BYTES * (2 + 2 * STRIPE_HEIGHT);
+const STRIPE_BUFFER_COUNT: usize = 3;
+// One independent guard row precedes each 24-line stripe buffer.
+const STRIPE_STORAGE_SIZE: usize =
+    FRAMEBUFFER_ROW_BYTES * STRIPE_BUFFER_COUNT * (STRIPE_HEIGHT + 1);
 
 #[repr(C, align(32))]
 struct StripeStorage([u8; STRIPE_STORAGE_SIZE]);
@@ -50,8 +53,11 @@ struct StripeStorage([u8; STRIPE_STORAGE_SIZE]);
 #[unsafe(link_section = ".axisram")]
 static mut STRIPE_STORAGE: StripeStorage = StripeStorage([0; STRIPE_STORAGE_SIZE]);
 
-static BLUE_BUFFER_ADDRESS: AtomicU32 = AtomicU32::new(0);
-static RED_BUFFER_ADDRESS: AtomicU32 = AtomicU32::new(0);
+static BUFFER_ADDRESSES: [AtomicU32; STRIPE_BUFFER_COUNT] = [
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+];
 // Monotonic stripe number: do not reset the color sequence at frame boundaries.
 static TOTAL_STRIPES: AtomicU32 = AtomicU32::new(0);
 static PENDING_REFILL: AtomicU32 = AtomicU32::new(0);
@@ -62,22 +68,24 @@ static MAX_DRAW_CYCLES: AtomicU32 = AtomicU32::new(0);
 static LAST_DIAG_UPDATE_CYCLES: AtomicU32 = AtomicU32::new(0);
 
 
-fn prepare_framebuffers() -> (u32, u32) {
+fn prepare_framebuffers() -> [u32; STRIPE_BUFFER_COUNT] {
     let storage = unsafe { core::ptr::addr_of_mut!(STRIPE_STORAGE.0).cast::<u8>() };
-    // Layout: [red guard][red: 24 rows][blue guard][blue: 24 rows].
-    let red = unsafe { storage.add(FRAMEBUFFER_ROW_BYTES) };
-    let blue_guard = unsafe { red.add(STRIPE_BUFFER_SIZE) };
-    let blue = unsafe { blue_guard.add(FRAMEBUFFER_ROW_BYTES) };
+    let mut addresses = [0u32; STRIPE_BUFFER_COUNT];
 
-    // Render the first two stripes before the first refill request arrives.
-    // Start each render at its private guard row so the LTDC transition
-    // can consume the boundary scanline without repeating a glyph row.
-    unsafe {
-        crate::font::draw_stripe((red as *mut u16).sub(FRAMEBUFFER_WIDTH), 0);
-        crate::font::draw_stripe((blue as *mut u16).sub(FRAMEBUFFER_WIDTH), 1);
+    // Layout: three repetitions of [one guard row][24 rendered rows].
+    // Pre-render stripes 0, 1, and 2 before starting the LTDC.
+    for (slot, address) in addresses.iter_mut().enumerate() {
+        let slot_base = unsafe {
+            storage.add(slot * FRAMEBUFFER_ROW_BYTES * (STRIPE_HEIGHT + 1))
+        };
+        let buffer = unsafe { slot_base.add(FRAMEBUFFER_ROW_BYTES) };
+        unsafe {
+            crate::font::draw_stripe((buffer as *mut u16).sub(FRAMEBUFFER_WIDTH), slot as u16);
+        }
+        *address = buffer as u32;
     }
 
-    (blue as u32, red as u32)
+    addresses
 }
 
 
@@ -89,11 +97,8 @@ pub fn service_buffer_updates() {
         return;
     }
 
-    let buffer_address = if request & 1 == 0 {
-        RED_BUFFER_ADDRESS.load(Ordering::Relaxed)
-    } else {
-        BLUE_BUFFER_ADDRESS.load(Ordering::Relaxed)
-    };
+    let buffer_index = (request & 0x3) as usize;
+    let buffer_address = BUFFER_ADDRESSES[buffer_index].load(Ordering::Relaxed);
     let stripe_index = ((request >> 8) & 0x3F) as u16;
     let buffer = buffer_address as *mut u16;
     // Render from the guard row: the first scanline is available at the
@@ -259,9 +264,10 @@ pub fn init(
         pixel_clock_pol: true,
     });
 
-    let (blue_framebuffer, red_framebuffer) = prepare_framebuffers();
-    BLUE_BUFFER_ADDRESS.store(blue_framebuffer, Ordering::Relaxed);
-    RED_BUFFER_ADDRESS.store(red_framebuffer, Ordering::Relaxed);
+    let buffer_addresses = prepare_framebuffers();
+    for (slot, address) in buffer_addresses.into_iter().enumerate() {
+        BUFFER_ADDRESSES[slot].store(address, Ordering::Relaxed);
+    }
     TOTAL_STRIPES.store(0, Ordering::Relaxed);
     PENDING_REFILL.store(0, Ordering::Relaxed);
     REFILL_OVERRUNS.store(0, Ordering::Relaxed);
@@ -272,12 +278,10 @@ pub fn init(
         cortex_m::peripheral::DWT::cycle_count(),
         Ordering::Relaxed,
     );
-    // Start the first frame on red's guard row, matching the destination
-    // used by draw_stripe() for stripe zero. The LTDC then consumes the
-    // guard plus the following 23 rows for the first 24-line stripe.
+    // Start on slot 0's guard row; slots 1 and 2 are already prepared.
     configure_layer(
         &display,
-        red_framebuffer.wrapping_sub(FRAMEBUFFER_ROW_BYTES as u32),
+        buffer_addresses[0].wrapping_sub(FRAMEBUFFER_ROW_BYTES as u32),
     );
 
     // Generate line events continuously; the ISR changes the displayed
@@ -312,20 +316,18 @@ fn LTDC() {
             stripe + 1
         };
 
-        // There are 45 stripes per frame (an odd count), so buffer selection
-        // must use global stripe parity across frame boundaries.
-        let buffer = if total & 1 == 0 {
-            RED_BUFFER_ADDRESS.load(Ordering::Relaxed)
-        } else {
-            BLUE_BUFFER_ADDRESS.load(Ordering::Relaxed)
-        };
+        // Three slots rotate in stripe order. Since 45 is divisible by 3,
+        // this mapping remains aligned across frame boundaries.
+        let active_slot = (total % STRIPE_BUFFER_COUNT as u32) as usize;
+        let buffer = BUFFER_ADDRESSES[active_slot].load(Ordering::Relaxed);
 
-        // The buffer not selected for this stripe has just become inactive.
-        // Prepare it for the stripe after the one currently being displayed.
-        let refill_is_blue = total & 1 == 0;
+        // The slot used two stripes ago is now free. Refill it for stripe
+        // (current + 2), giving the renderer almost 6 ms before reuse.
+        let refill_slot = (active_slot + STRIPE_BUFFER_COUNT - 1) % STRIPE_BUFFER_COUNT;
+        let refill_stripe = (stripe + 2) % STRIPE_COUNT;
         let request = 0x8000_0000
-            | (refill_is_blue as u32)
-            | ((next_stripe as u32) << 8);
+            | (refill_slot as u32)
+            | ((refill_stripe as u32) << 8);
         if PENDING_REFILL
             .compare_exchange(0, request, Ordering::AcqRel, Ordering::Relaxed)
             .is_err()
@@ -333,15 +335,8 @@ fn LTDC() {
             REFILL_OVERRUNS.fetch_add(1, Ordering::Relaxed);
         }
 
-        // For stripes after the first, the row immediately before the
-        // selected buffer is the guard: it is the previous buffer's last
-        // row for blue, or the shared row before red for red. CFBAR is
-        // biased so the current raster line maps to that guard; the next
-        // line then maps to row zero of the selected buffer.
-        // Every stripe, including stripe zero, starts with a guard row.
-        // At frame start this is the shared row before red; when the frame
-        // parity selects blue, it is red's final row. The line offset then
-        // advances from the guard to row zero of the selected stripe.
+        // Every slot owns a private guard row immediately before its data.
+        // Bias CFBAR so the target raster line maps to that guard row.
         // The line event is one raster line early. Arm the next event
         // before synchronizing to the target line's horizontal back porch.
         let target_line = V_ACTIVE_START + stripe * STRIPE_HEIGHT as u16;
