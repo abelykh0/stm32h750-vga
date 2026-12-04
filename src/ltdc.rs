@@ -73,6 +73,13 @@ fn prepare_framebuffer() -> u32 {
 }
 
 fn configure_layer(display: &hal_ltdc::Ltdc, framebuffer: u32) {
+    // LTDC background outside the 20-line test layer: opaque blue (ARGB 255,0,0,255).
+    display.inner().bccr.write(|w| {
+        w.bcred().bits(0);
+        w.bcgreen().bits(0);
+        w.bcblue().bits(255)
+    });
+
     let layer = &display.inner().layer1;
     layer.pfcr.modify(|_, w| w.pf().bits(LTDC_PIXEL_FORMAT_L8));
 
