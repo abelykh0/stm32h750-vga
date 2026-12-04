@@ -18,23 +18,48 @@ const V_BACK_PORCH: u16 = 36;
 const V_ACTIVE: u16 = 1080;
 const V_FRONT_PORCH: u16 = 4;
 
-const LTDC_PIXEL_FORMAT_RGB565: u8 = 2;
+const LTDC_PIXEL_FORMAT_L8: u8 = 5;
 
 const FRAMEBUFFER_WIDTH: usize = H_ACTIVE as usize;
 const FRAMEBUFFER_HEIGHT: usize = 40;
 const FRAMEBUFFER_SIZE: usize = FRAMEBUFFER_WIDTH * FRAMEBUFFER_HEIGHT;
-const TEST_PIXEL_RGB565: u16 = 0xf800; // Full red in RGB565.
+
+// xxBBGGRR indices: black, R01/R10/R11, G01/G10/G11, B01/B10/B11, white.
+const TEST_INDICES: [u8; 11] = [0, 1, 2, 3, 4, 8, 12, 16, 32, 48, 63];
 
 #[unsafe(link_section = ".axisram")]
-static mut FRAMEBUFFER: [u16; FRAMEBUFFER_SIZE] = [0; FRAMEBUFFER_SIZE];
+static mut FRAMEBUFFER: [u8; FRAMEBUFFER_SIZE] = [0; FRAMEBUFFER_SIZE];
+
+const fn prepare_clut() -> [u32; 256] {
+    let mut clut = [0u32; 256];
+    let mut i = 0usize;
+
+    while i < clut.len() {
+        let index = i as u32;
+        let r = (index & 0x03) * 85;
+        let g = ((index >> 2) & 0x03) * 85;
+        let b = ((index >> 4) & 0x03) * 85;
+        clut[i] = 0xff00_0000 | (r << 16) | (g << 8) | b;
+        i += 1;
+    }
+
+    clut
+}
+
+static L8_CLUT: [u32; 256] = prepare_clut();
 
 fn prepare_framebuffer() -> u32 {
-    // Fill the entire test layer with opaque red RGB565 pixels.
-    let framebuffer = core::ptr::addr_of_mut!(FRAMEBUFFER).cast::<u16>();
+    // Eleven equal-width vertical bands, one for each pure-color test index.
+    let framebuffer = core::ptr::addr_of_mut!(FRAMEBUFFER).cast::<u8>();
 
-    for offset in 0..FRAMEBUFFER_SIZE {
-        unsafe {
-            framebuffer.add(offset).write_volatile(TEST_PIXEL_RGB565);
+    for y in 0..FRAMEBUFFER_HEIGHT {
+        for x in 0..FRAMEBUFFER_WIDTH {
+            let band = x * TEST_INDICES.len() / FRAMEBUFFER_WIDTH;
+            unsafe {
+                framebuffer
+                    .add(y * FRAMEBUFFER_WIDTH + x)
+                    .write_volatile(TEST_INDICES[band]);
+            }
         }
     }
 
@@ -42,7 +67,7 @@ fn prepare_framebuffer() -> u32 {
 }
 
 fn configure_layer(display: &hal_ltdc::Ltdc, framebuffer: u32) {
-    // LTDC background outside the 40-line test layer: opaque red.
+    // LTDC background outside the 40-line CLUT test layer: opaque red.
     display.inner().bccr.write(|w| {
         w.bcred().bits(255);
         w.bcgreen().bits(0);
@@ -51,12 +76,23 @@ fn configure_layer(display: &hal_ltdc::Ltdc, framebuffer: u32) {
 
     let layer = &display.inner().layer1;
 
-    // Disable the layer and CLUT before changing pixel format.
+    // Disable layer and CLUT, then commit before writing CLUT entries.
     layer.cr.modify(|_, w| w.len().clear_bit().cluten().clear_bit());
     display.inner().srcr.write(|w| w.imr().set_bit());
 
-    // RGB565 bypasses the CLUT entirely.
-    layer.pfcr.modify(|_, w| w.pf().bits(LTDC_PIXEL_FORMAT_RGB565));
+    layer.pfcr.modify(|_, w| w.pf().bits(LTDC_PIXEL_FORMAT_L8));
+
+    // Load the complete 256-entry L8 palette while the layer is disabled.
+    for (index, &argb) in L8_CLUT.iter().enumerate() {
+        layer.clutwr.write(|w| {
+            w.clutadd().bits(index as u8);
+            w.red().bits((argb >> 16) as u8);
+            w.green().bits((argb >> 8) as u8);
+            w.blue().bits(argb as u8)
+        });
+    }
+
+    layer.cr.modify(|_, w| w.cluten().set_bit());
 
     layer.whpcr.write(|w| {
         w.whstpos().bits(H_SYNC + H_BACK_PORCH + 1);
@@ -69,9 +105,8 @@ fn configure_layer(display: &hal_ltdc::Ltdc, framebuffer: u32) {
     });
     layer.cfbar.write(|w| w.cfbadd().bits(framebuffer));
     layer.cfblr.write(|w| {
-        let pitch = (FRAMEBUFFER_WIDTH * 2) as u16;
-        w.cfbp().bits(pitch);
-        w.cfbll().bits(pitch + 7)
+        w.cfbp().bits(FRAMEBUFFER_WIDTH as u16);
+        w.cfbll().bits((FRAMEBUFFER_WIDTH + 7) as u16)
     });
     layer.cfblnr.write(|w| w.cfblnbr().bits(FRAMEBUFFER_HEIGHT as u16));
 
