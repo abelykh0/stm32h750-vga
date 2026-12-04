@@ -35,6 +35,22 @@ const IFCR_CLEAR_TRANSFER_FLAGS: u32 = ISR_TRANSFER_COMPLETE | ISR_TRANSFER_ERRO
 const IFCR_CLEAR_GLYPH_FLAGS: u32 = IFCR_CLEAR_TRANSFER_FLAGS | ISR_CONFIGURATION_ERROR;
 const OUTPUT_FORMAT_RGB565: u32 = 0b0010;
 
+use core::sync::atomic::{AtomicU32, Ordering};
+
+const DIAG_REGISTER_COUNT: usize = 11;
+static DIAG_REGISTERS: [AtomicU32; DIAG_REGISTER_COUNT] =
+    [const { AtomicU32::new(0) }; DIAG_REGISTER_COUNT];
+
+/// Return the captured register configuration from the direct pitched glyph
+/// transfer (not the later contiguous-scratch transfers).
+pub fn diagnostic_registers() -> [u32; DIAG_REGISTER_COUNT] {
+    let mut values = [0u32; DIAG_REGISTER_COUNT];
+    for (index, value) in values.iter_mut().enumerate() {
+        *value = DIAG_REGISTERS[index].load(Ordering::Relaxed);
+    }
+    values
+}
+
 #[repr(align(32))]
 struct GlyphBackground([u16; 12 * 24]);
 
@@ -308,6 +324,15 @@ pub fn blend_a8_glyph(
     write_register(OMAR, destination as u32);
     write_register(OOR, (destination_pitch - width) as u32);
     write_register(NLR, ((height as u32) << 16) | width as u32);
+
+    // Preserve the direct-output configuration before subsequent glyphs
+    // overwrite DMA2D's live registers with the contiguous-tile settings.
+    if destination_pitch != width {
+        let offsets = [CR, FGMAR, FGOR, FGPFCCR, FGCOLR, BGPFCCR, BGCOLR, OPFCCR, OMAR, OOR, NLR];
+        for (index, offset) in offsets.iter().enumerate() {
+            DIAG_REGISTERS[index].store(read_register(*offset), Ordering::Relaxed);
+        }
+    }
 
     cortex_m::asm::dsb();
     write_register(CR, CR_MODE_MEMORY_TO_MEMORY_BLEND_FIXED_BG | CR_START);
