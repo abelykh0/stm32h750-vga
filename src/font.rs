@@ -228,17 +228,21 @@ const GLYPHS: [[u16; FONT_HEIGHT]; 95] = [
     [0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x3860, 0x6c60, 0xc6c0, 0xc380, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000],
 ];
 
-/// Replace the final text row with a fixed-width stripe-render timing readout.
+/// Replace the startup pangram with a fixed-width stripe-render timing readout.
+/// The diagnostic occupies the first text row; all remaining cells stay blank.
+/// Repeated calls update only this diagnostic, never restoring the pangram.
 pub fn set_status_cycles(cycles: u32) {
     const PREFIX: &[u8] = b"CPU GLYPH CYCLES: ";
     let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
-    let row = &mut cells[(TEXT_ROWS - 1) * TEXT_COLUMNS..TEXT_ROWS * TEXT_COLUMNS];
-    for cell in row.iter_mut() {
-        *cell = EMPTY_CELL;
-    }
+
+    // Remove the startup pangram from the entire text grid.
+    cells.fill(EMPTY_CELL);
+
+    let row = &mut cells[..TEXT_COLUMNS];
     for (index, byte) in PREFIX.iter().enumerate() {
         row[index].character = *byte;
     }
+
     let mut value = cycles;
     let mut digits = [b'0'; 10];
     for digit in digits.iter_mut().rev() {
