@@ -20,6 +20,7 @@ const BGCOLR: usize = 0x28;
 const CR_MODE_MEMORY_TO_MEMORY: u32 = 0b000 << 16;
 const CR_MODE_MEMORY_TO_MEMORY_BLEND_FIXED_BG: u32 = 0b101 << 16;
 const INPUT_FORMAT_A8: u32 = 0b1001;
+const INPUT_FORMAT_A4: u32 = 0b1010;
 const INPUT_FORMAT_RGB565: u32 = 0b0010;
 const INPUT_FORMAT_RGB888: u32 = 0b0001;
 const OPFCCR: usize = 0x34;
@@ -437,6 +438,78 @@ pub fn blend_a8_glyph(
     write_register(FGMAR, source as u32);
     write_register(FGOR, 0);
     write_register(FGPFCCR, INPUT_FORMAT_A8);
+    write_register(FGCOLR, rgb888(foreground));
+    write_register(BGPFCCR, INPUT_FORMAT_RGB888);
+    write_register(BGCOLR, rgb888(background));
+    write_register(OPFCCR, OUTPUT_FORMAT_RGB565);
+    write_register(OMAR, destination as u32);
+    write_register(OOR, ((destination_pitch - width) as u32) * 2);
+    write_register(NLR, ((height as u32) << 16) | width as u32);
+
+    cortex_m::asm::dsb();
+    write_register(CR, mode | CR_START);
+
+    loop {
+        let status = read_register(ISR);
+        if status & (ISR_TRANSFER_ERROR | ISR_CONFIGURATION_ERROR) != 0 {
+            write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
+            return false;
+        }
+        if status & ISR_TRANSFER_COMPLETE != 0 {
+            write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
+            cortex_m::asm::dsb();
+            return true;
+        }
+        core::hint::spin_loop();
+    }
+}
+
+
+/// Composite a flash-resident A4 glyph over a solid RGB565 background.
+/// A4 provides 4-bit per-pixel coverage; DMA2D expands and blends it directly
+/// into the pitched RGB565 framebuffer. No CPU pixel staging or row copies.
+pub fn blend_a4_glyph_pitched(
+    source: *const u8,
+    destination: *mut u16,
+    width: u16,
+    height: u16,
+    destination_pitch: u16,
+    foreground: u16,
+    background: u16,
+) -> bool {
+    if source.is_null()
+        || destination.is_null()
+        || width != 12
+        || height != 24
+        || destination_pitch < width
+        || (destination_pitch - width) as u32 * 2 > 0xFFFF
+    {
+        return false;
+    }
+
+    while read_register(CR) & CR_START != 0 {
+        core::hint::spin_loop();
+    }
+
+    let rgb888 = |color: u16| -> u32 {
+        let red5 = ((color >> 11) & 0x1F) as u32;
+        let green6 = ((color >> 5) & 0x3F) as u32;
+        let blue5 = (color & 0x1F) as u32;
+        let red = (red5 << 3) | (red5 >> 2);
+        let green = (green6 << 2) | (green6 >> 4);
+        let blue = (blue5 << 3) | (blue5 >> 2);
+        (red << 16) | (green << 8) | blue
+    };
+
+    write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
+    // LOM=1 makes FGOR/OOR byte offsets. A4 rows are tightly packed:
+    // 12 pixels × 4 bits = 6 bytes, so FGOR=0. RGB565 output rows
+    // advance by 24 + 3816 = 3840 bytes.
+    let mode = CR_MODE_MEMORY_TO_MEMORY_BLEND_FIXED_BG | (1 << 6);
+    write_register(CR, 0);
+    write_register(FGMAR, source as u32);
+    write_register(FGOR, 0);
+    write_register(FGPFCCR, INPUT_FORMAT_A4);
     write_register(FGCOLR, rgb888(foreground));
     write_register(BGPFCCR, INPUT_FORMAT_RGB888);
     write_register(BGCOLR, rgb888(background));
