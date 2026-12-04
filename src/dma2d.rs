@@ -282,6 +282,70 @@ pub fn blend_a8_glyph_contiguous_then_copy(
     true
 }
 
+/// Copy a tightly packed RGB565 tile with DMA2D, then place its rows in
+/// a wider framebuffer with the CPU. This isolates M2M source/format handling
+/// from DMA2D's output line-offset address generation.
+pub fn copy_rgb565_contiguous_then_copy(
+    source: *const u16,
+    destination: *mut u16,
+    width: u16,
+    height: u16,
+    destination_pitch: usize,
+) -> bool {
+    if source.is_null()
+        || destination.is_null()
+        || width != 12
+        || height != 24
+        || destination_pitch < width as usize
+    {
+        return false;
+    }
+
+    let scratch = unsafe { core::ptr::addr_of_mut!(GLYPH_OUTPUT.0).cast::<u16>() };
+    while read_register(CR) & CR_START != 0 {
+        core::hint::spin_loop();
+    }
+
+    write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
+    write_register(CR, 0);
+    write_register(FGMAR, source as u32);
+    write_register(FGOR, 0);
+    write_register(FGPFCCR, INPUT_FORMAT_RGB565);
+    write_register(OPFCCR, OUTPUT_FORMAT_RGB565);
+    write_register(OMAR, scratch as u32);
+    write_register(OOR, 0);
+    write_register(NLR, ((height as u32) << 16) | width as u32);
+
+    cortex_m::asm::dsb();
+    write_register(CR, CR_MODE_MEMORY_TO_MEMORY | CR_START);
+
+    loop {
+        let status = read_register(ISR);
+        if status & (ISR_TRANSFER_ERROR | ISR_CONFIGURATION_ERROR) != 0 {
+            write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
+            return false;
+        }
+        if status & ISR_TRANSFER_COMPLETE != 0 {
+            write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
+            cortex_m::asm::dsb();
+            break;
+        }
+        core::hint::spin_loop();
+    }
+
+    for y in 0..height as usize {
+        unsafe {
+            core::ptr::copy_nonoverlapping(
+                scratch.add(y * width as usize),
+                destination.add(y * destination_pitch),
+                width as usize,
+            );
+        }
+    }
+    cortex_m::asm::dsb();
+    true
+}
+
 /// Copy an RGB565 image into a wider RGB565 framebuffer using DMA2D M2M.
 /// Both source and destination use the same pixel format; no PFC or blending.
 pub fn copy_rgb565_pitched(
