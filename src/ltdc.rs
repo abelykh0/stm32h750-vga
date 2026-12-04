@@ -114,13 +114,13 @@ pub fn init(
     ccdr: Ccdr,
 ) -> impl stm32h7xx_hal::hal::digital::v2::OutputPin {
     let gpioa = gpioa.split(ccdr.peripheral.GPIOA);
-    let led = gpioa.pa1.into_push_pull_output();
-
-    /*
     let gpiob = gpiob.split(ccdr.peripheral.GPIOB);
     let gpioc = gpioc.split(ccdr.peripheral.GPIOC);
     let gpiod = gpiod.split(ccdr.peripheral.GPIOD);
     let gpioe = gpioe.split(ccdr.peripheral.GPIOE);
+
+    // PE3 is the board LED; PA1 remains available for LTDC-related board use.
+    let led = gpioe.pe3.into_push_pull_output();
 
     let _ltdc_pc0 = gpioc.pc0.into_alternate::<14>().speed(Speed::VeryHigh);
     let _ltdc_pa3 = gpioa.pa3.into_alternate::<14>().speed(Speed::VeryHigh);
@@ -166,6 +166,6 @@ pub fn init(
 
     let framebuffer = prepare_framebuffer();
     configure_layer(&display, framebuffer);
-*/
+
     led
 }
