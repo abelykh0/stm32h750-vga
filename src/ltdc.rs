@@ -73,11 +73,11 @@ fn prepare_framebuffer() -> u32 {
 }
 
 fn configure_layer(display: &hal_ltdc::Ltdc, framebuffer: u32) {
-    // LTDC background outside the 40-line CLUT test layer: opaque blue (RGB 0,0,255).
+    // LTDC background outside the 40-line CLUT test layer: opaque red (RGB 255,0,0).
     display.inner().bccr.write(|w| {
-        w.bcred().bits(0);
+        w.bcred().bits(255);
         w.bcgreen().bits(0);
-        w.bcblue().bits(255)
+        w.bcblue().bits(0)
     });
 
     let layer = &display.inner().layer1;
