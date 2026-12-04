@@ -484,6 +484,90 @@ pub fn blend_a8_glyph(
 }
 
 
+
+/// Composite an A4 glyph into a contiguous scratch tile, then copy its rows
+/// into a pitched RGB565 framebuffer. This isolates A4 decoding/blending from
+/// DMA2D output-offset address generation.
+pub fn blend_a4_glyph_contiguous_then_copy(
+    source: *const u8,
+    destination: *mut u16,
+    destination_pitch: usize,
+    foreground: u16,
+    background: u16,
+) -> bool {
+    const WIDTH: usize = 12;
+    const HEIGHT: usize = 24;
+    if source.is_null() || destination.is_null() || destination_pitch < WIDTH {
+        GLYPH_FAILURE_COUNT.fetch_add(1, Ordering::Relaxed);
+        LAST_GLYPH_ERROR_STATUS.store(0x0000_8000, Ordering::Relaxed);
+        return false;
+    }
+
+    while read_register(CR) & CR_START != 0 {
+        core::hint::spin_loop();
+    }
+
+    let rgb888 = |color: u16| -> u32 {
+        let red5 = ((color >> 11) & 0x1F) as u32;
+        let green6 = ((color >> 5) & 0x3F) as u32;
+        let blue5 = (color & 0x1F) as u32;
+        let red = (red5 << 3) | (red5 >> 2);
+        let green = (green6 << 2) | (green6 >> 4);
+        let blue = (blue5 << 3) | (blue5 >> 2);
+        (red << 16) | (green << 8) | blue
+    };
+
+    let scratch = unsafe { core::ptr::addr_of_mut!(GLYPH_OUTPUT.0).cast::<u16>() };
+    write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
+    write_register(CR, 0);
+    write_register(FGMAR, source as u32);
+    write_register(FGOR, 0);
+    write_register(FGPFCCR, INPUT_FORMAT_A4);
+    write_register(FGCOLR, rgb888(foreground));
+    // Fixed background is supplied by BGCOLR; explicitly clear the unused
+    // memory-background address and offset to avoid stale register state.
+    write_register(0x14, 0); // BGMAR
+    write_register(0x18, 0); // BGOR
+    write_register(BGPFCCR, INPUT_FORMAT_RGB888);
+    write_register(BGCOLR, rgb888(background));
+    write_register(OPFCCR, OUTPUT_FORMAT_RGB565);
+    write_register(OMAR, scratch as u32);
+    write_register(OOR, 0);
+    write_register(NLR, ((HEIGHT as u32) << 16) | WIDTH as u32);
+
+    cortex_m::asm::dsb();
+    write_register(CR, CR_MODE_MEMORY_TO_MEMORY_BLEND_FIXED_BG | CR_START);
+
+    loop {
+        let status = read_register(ISR);
+        if status & (ISR_TRANSFER_ERROR | ISR_CONFIGURATION_ERROR) != 0 {
+            LAST_GLYPH_ERROR_STATUS.store(status, Ordering::Relaxed);
+            GLYPH_FAILURE_COUNT.fetch_add(1, Ordering::Relaxed);
+            write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
+            return false;
+        }
+        if status & ISR_TRANSFER_COMPLETE != 0 {
+            GLYPH_SUCCESS_COUNT.fetch_add(1, Ordering::Relaxed);
+            write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
+            cortex_m::asm::dsb();
+            break;
+        }
+        core::hint::spin_loop();
+    }
+
+    for y in 0..HEIGHT {
+        unsafe {
+            core::ptr::copy_nonoverlapping(
+                scratch.add(y * WIDTH),
+                destination.add(y * destination_pitch),
+                WIDTH,
+            );
+        }
+    }
+    cortex_m::asm::dsb();
+    true
+}
+
 /// Composite a flash-resident A4 glyph over a solid RGB565 background.
 /// A4 provides 4-bit per-pixel coverage; DMA2D expands and blends it directly
 /// into the pitched RGB565 framebuffer. No CPU pixel staging or row copies.
