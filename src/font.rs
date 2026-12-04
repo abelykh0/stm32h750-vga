@@ -255,6 +255,15 @@ const fn make_a8_glyphs() -> [[u8; GLYPH_A8_SIZE]; 95] {
 // 95 glyphs × 12 × 24 bytes = 27,360 bytes in flash.
 static GLYPHS_A8: [[u8; GLYPH_A8_SIZE]; 95] = make_a8_glyphs();
 
+// Diagnostic source: fully opaque A8 pixels in aligned AXI SRAM. This
+// deliberately bypasses the flash glyph table so the DMA2D geometry and
+// A8 fetch can be tested independently of glyph bitmap contents.
+#[repr(align(32))]
+struct TestA8Glyph([u8; GLYPH_A8_SIZE]);
+
+#[unsafe(link_section = ".axisram")]
+static TEST_A8_GLYPH: TestA8Glyph = TestA8Glyph([255; GLYPH_A8_SIZE]);
+
 /// Replace the startup pangram with a fixed-width stripe-render timing readout.
 /// The diagnostic occupies the first text row; all remaining cells stay blank.
 /// Repeated calls update only this diagnostic, never restoring the pangram.
@@ -394,7 +403,7 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
         if stripe_index == 0 && column == 0 {
             let destination = unsafe { buffer.add(glyph_x) };
             let rendered = crate::dma2d::blend_a8_glyph(
-                GLYPHS_A8[glyph_index].as_ptr(),
+                TEST_A8_GLYPH.0.as_ptr(),
                 destination,
                 FONT_WIDTH as u16,
                 FONT_HEIGHT as u16,
