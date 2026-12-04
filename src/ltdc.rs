@@ -21,7 +21,8 @@ const V_BACK_PORCH: u16 = 36;
 const V_ACTIVE: u16 = 1080;
 const V_FRONT_PORCH: u16 = 4;
 
-const LTDC_PIXEL_FORMAT_L8: u8 = 5;
+const LTDC_PIXEL_FORMAT_RGB565: u8 = 2;
+const BYTES_PER_PIXEL: usize = 2;
 
 const FRAMEBUFFER_WIDTH: usize = H_ACTIVE as usize;
 const STRIPE_HEIGHT: usize = 28;
@@ -29,8 +30,9 @@ const STRIPE_HEIGHT: usize = 28;
 const STRIPE_COUNT: u16 = (V_ACTIVE + STRIPE_HEIGHT as u16 - 1) / STRIPE_HEIGHT as u16;
 const V_ACTIVE_START: u16 = V_SYNC + V_BACK_PORCH + 1;
 // One shared guard row precedes two contiguous 28-row buffers.
-const STRIPE_BUFFER_SIZE: usize = FRAMEBUFFER_WIDTH * STRIPE_HEIGHT;
-const STRIPE_STORAGE_SIZE: usize = FRAMEBUFFER_WIDTH * (1 + 2 * STRIPE_HEIGHT);
+const FRAMEBUFFER_ROW_BYTES: usize = FRAMEBUFFER_WIDTH * BYTES_PER_PIXEL;
+const STRIPE_BUFFER_SIZE: usize = FRAMEBUFFER_ROW_BYTES * STRIPE_HEIGHT;
+const STRIPE_STORAGE_SIZE: usize = FRAMEBUFFER_ROW_BYTES * (1 + 2 * STRIPE_HEIGHT);
 
 #[repr(C, align(32))]
 struct StripeStorage([u8; STRIPE_STORAGE_SIZE]);
@@ -59,19 +61,36 @@ const COLOR_SEQUENCE: [u8; 11] = [
     0x3F, // WHITE
 ];
 
+// Convert the existing xxBBGGRR 2-bit-per-channel test colors to RGB565.
+fn color_to_rgb565(index: u8) -> u16 {
+    let red = (index & 0x03) as u16;
+    let green = ((index >> 2) & 0x03) as u16;
+    let blue = ((index >> 4) & 0x03) as u16;
+    let red = (red * 31 / 3) << 11;
+    let green = (green * 63 / 3) << 5;
+    let blue = blue * 31 / 3;
+    red | green | blue
+}
+
 fn prepare_framebuffers() -> (u32, u32) {
     let storage = unsafe { core::ptr::addr_of_mut!(STRIPE_STORAGE.0).cast::<u8>() };
     // Layout: [shared guard: 1 row][red: 28 rows][blue: 28 rows].
-    let red = unsafe { storage.add(FRAMEBUFFER_WIDTH) };
+    let red = unsafe { storage.add(FRAMEBUFFER_ROW_BYTES) };
     let blue = unsafe { red.add(STRIPE_BUFFER_SIZE) };
 
     // The .axisram section is NOLOAD, so initialize the complete storage.
     // The shared guard is refreshed from blue's last row before each
     // blue-to-red transition (except frame start, where it is not consumed).
     unsafe {
-        storage.write_bytes(0x3F, FRAMEBUFFER_WIDTH);
-        red.write_bytes(COLOR_SEQUENCE[0], STRIPE_BUFFER_SIZE);
-        blue.write_bytes(COLOR_SEQUENCE[1], STRIPE_BUFFER_SIZE);
+        (storage as *mut u16).write_bytes(color_to_rgb565(0x3F), FRAMEBUFFER_WIDTH);
+        (red as *mut u16).write_bytes(
+            color_to_rgb565(COLOR_SEQUENCE[0]),
+            STRIPE_BUFFER_SIZE / BYTES_PER_PIXEL,
+        );
+        (blue as *mut u16).write_bytes(
+            color_to_rgb565(COLOR_SEQUENCE[1]),
+            STRIPE_BUFFER_SIZE / BYTES_PER_PIXEL,
+        );
     }
 
     (blue as u32, red as u32)
@@ -90,16 +109,16 @@ pub fn service_buffer_updates() {
     } else {
         BLUE_BUFFER_ADDRESS.load(Ordering::Relaxed)
     };
-    let stripe_color = ((request >> 16) & 0x3F) as u8;
+    let stripe_color = color_to_rgb565(((request >> 16) & 0x3F) as u8);
 
-    let buffer = buffer_address as *mut u8;
+    let buffer = buffer_address as *mut u16;
     unsafe {
         // When refilling red after a blue stripe, prepare the shared guard
         // with blue's last row. This is done in the main loop, ahead of the
         // next blue-to-red switch, rather than copying inside the LTDC ISR.
         if request & 1 == 0 {
-            let blue = BLUE_BUFFER_ADDRESS.load(Ordering::Relaxed) as *const u8;
-            let red = RED_BUFFER_ADDRESS.load(Ordering::Relaxed) as *mut u8;
+            let blue = BLUE_BUFFER_ADDRESS.load(Ordering::Relaxed) as *const u16;
+            let red = RED_BUFFER_ADDRESS.load(Ordering::Relaxed) as *mut u16;
             core::ptr::copy_nonoverlapping(
                 blue.add((STRIPE_HEIGHT - 1) * FRAMEBUFFER_WIDTH),
                 red.sub(FRAMEBUFFER_WIDTH),
@@ -107,7 +126,7 @@ pub fn service_buffer_updates() {
             );
         }
 
-        buffer.write_bytes(stripe_color, STRIPE_BUFFER_SIZE);
+        buffer.write_bytes(stripe_color, STRIPE_BUFFER_SIZE / BYTES_PER_PIXEL);
     }
 }
 fn reload_immediately(display: &hal_ltdc::Ltdc) {
@@ -129,45 +148,18 @@ fn configure_layer(display: &hal_ltdc::Ltdc, framebuffer: u32) {
 
     let layer = &display.inner().layer1;
 
-    // Disable layer and CLUT, then wait until the disable is active before
-    // writing CLUT entries. CLUTWR itself is not shadowed.
+    // Disable the layer and CLUT before changing the pixel format.
     layer.cr.modify(|_, w| w.len().clear_bit().cluten().clear_bit());
     reload_immediately(display);
 
-    layer.pfcr.modify(|_, w| w.pf().bits(LTDC_PIXEL_FORMAT_L8));
-
-    // Build the full 256-entry CLUT from xxBBGGRR: expand each 2-bit
-    // channel to 8 bits by repeating the two-bit pattern four times.
-    // CLUTWR is an indexed write port, so no intermediate palette array is needed.
-    for index in 0..=255u16 {
-        let index = index as u8;
-        let red = index & 0x03;
-        let green = (index >> 2) & 0x03;
-        let blue = (index >> 4) & 0x03;
-
-        let red = (red << 6) | (red << 4) | (red << 2) | red;
-        let green = (green << 6) | (green << 4) | (green << 2) | green;
-        let blue = (blue << 6) | (blue << 4) | (blue << 2) | blue;
-
-        layer.clutwr.write(|w| {
-            w.clutadd().bits(index);
-            w.red().bits(red);
-            w.green().bits(green);
-            w.blue().bits(blue)
-        });
-    }
-
-    layer.cr.modify(|_, w| w.cluten().set_bit());
-    // Latch CLUT enable while the layer is still disabled. Then configure
-    // and enable the layer in a separate shadow-register reload.
-    reload_immediately(display);
+    layer.pfcr.modify(|_, w| w.pf().bits(LTDC_PIXEL_FORMAT_RGB565));
 
     layer.whpcr.write(|w| {
         w.whstpos().bits(H_SYNC + H_BACK_PORCH + 1);
         w.whsppos().bits(H_SYNC + H_BACK_PORCH + H_ACTIVE)
     });
     // Keep the LTDC layer window at the full display height. The ISR
-    // changes only CFBAR at 10-line boundaries; it compensates for the
+    // changes only CFBAR at 28-line boundaries and compensates for the
     // LTDC's line offset when selecting each small stripe buffer.
     layer.wvpcr.write(|w| {
         w.wvstpos().bits(V_ACTIVE_START);
@@ -175,8 +167,8 @@ fn configure_layer(display: &hal_ltdc::Ltdc, framebuffer: u32) {
     });
     layer.cfbar.write(|w| w.cfbadd().bits(framebuffer));
     layer.cfblr.write(|w| {
-        w.cfbp().bits(FRAMEBUFFER_WIDTH as u16);
-        w.cfbll().bits((FRAMEBUFFER_WIDTH + 7) as u16)
+        w.cfbp().bits(FRAMEBUFFER_ROW_BYTES as u16);
+        w.cfbll().bits((FRAMEBUFFER_ROW_BYTES + 7) as u16)
     });
     layer.cfblnr.write(|w| w.cfblnbr().bits(V_ACTIVE));
 
@@ -347,10 +339,11 @@ fn LTDC() {
             // At frame start, begin directly at red row zero.
             buffer
         } else {
-            let line_offset = stripe as u32 * STRIPE_HEIGHT as u32;
+            let guard_offset = FRAMEBUFFER_ROW_BYTES as u32;
+            let line_offset = stripe as u32 * STRIPE_HEIGHT as u32 * FRAMEBUFFER_ROW_BYTES as u32;
             buffer
-                .wrapping_sub(FRAMEBUFFER_WIDTH as u32)
-                .wrapping_sub(line_offset * FRAMEBUFFER_WIDTH as u32)
+                .wrapping_sub(guard_offset)
+                .wrapping_sub(line_offset)
         };
         ltdc.layer1.cfbar.write(|w| w.cfbadd().bits(framebuffer));
 
