@@ -68,7 +68,7 @@ fn prepare_framebuffers() -> (u32, u32) {
     let blue = unsafe { blue_guard.add(FRAMEBUFFER_ROW_BYTES) };
 
     // Initial diagnostic background: uniform dark blue across both buffers.
-    // The normal A4 renderer will draw only the first 30 cells when a stripe is refilled.
+    // The renderer draws only the first 30 cells when a stripe is refilled.
     let _ = crate::dma2d::fill_rgb565_pitched(
         red as *mut u16,
         H_ACTIVE,
@@ -108,8 +108,12 @@ pub fn service_buffer_updates() {
     let stripe_index = ((request >> 8) & 0x3F) as u16;
     let buffer = buffer_address as *mut u16;
     let draw_cycles = crate::font::draw_stripe(buffer, stripe_index);
-    LAST_DRAW_CYCLES.store(draw_cycles, Ordering::Relaxed);
-    let max_cycles = MAX_DRAW_CYCLES.fetch_max(draw_cycles, Ordering::Relaxed).max(draw_cycles);
+    // Exclude the CPU-rendered diagnostic row from DMA2D stripe timing.
+    if stripe_index != 1 {
+        LAST_DRAW_CYCLES.store(draw_cycles, Ordering::Relaxed);
+        MAX_DRAW_CYCLES.fetch_max(draw_cycles, Ordering::Relaxed);
+    }
+    let max_cycles = MAX_DRAW_CYCLES.load(Ordering::Relaxed);
     // Keep the text-buffer diagnostic readable: update it at most once per second.
     let now = cortex_m::peripheral::DWT::cycle_count();
     let previous = LAST_DIAG_UPDATE_CYCLES.load(Ordering::Relaxed);
