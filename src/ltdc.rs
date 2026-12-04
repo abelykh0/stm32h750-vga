@@ -32,13 +32,12 @@ const fn prepare_clut() -> [u32; 256] {
     let mut i = 0usize;
 
     while i < clut.len() {
-        let palette_r = (i as u32) & 0x03;
-        let r = (palette_r << 3) << 16;
-        let palette_g = (i as u32) & 0x0c;
-        let g = (palette_g << 1) << 8;
-        let palette_b = (i as u32) & 0x30;
-        let b = palette_b >> 2;
-        clut[i] = 0xff00_0000 | r | g | b;
+        // The pixel index packs two bits each for red, green, and blue.
+        // Expand each 2-bit component to the full 0..255 range.
+        let red = ((i as u32) & 0x03) * 85;
+        let green = (((i as u32) & 0x0c) >> 2) * 85;
+        let blue = (((i as u32) & 0x30) >> 4) * 85;
+        clut[i] = 0xff00_0000 | (red << 16) | (green << 8) | blue;
         i += 1;
     }
 
@@ -48,17 +47,14 @@ const fn prepare_clut() -> [u32; 256] {
 static L8_CLUT: [u32; 256] = prepare_clut();
 
 fn prepare_framebuffer() -> u32 {
-    const COLORS: [u8; 8] = [0x00, 0x03, 0x0c, 0x0f, 0x30, 0x33, 0x3c, 0x3f];
+    // 10 full-width blue lines followed by 10 full-width red lines.
+    const BLUE: u8 = 0x30;
+    const RED: u8 = 0x03;
     let framebuffer = core::ptr::addr_of_mut!(FRAMEBUFFER).cast::<u8>();
 
     for y in 0..FRAMEBUFFER_HEIGHT {
+        let color = if y < 10 { BLUE } else { RED };
         for x in 0..FRAMEBUFFER_WIDTH {
-            let bar = (x * COLORS.len()) / FRAMEBUFFER_WIDTH;
-            let color = if x % (FRAMEBUFFER_WIDTH / COLORS.len()) < 4 {
-                0
-            } else {
-                COLORS[bar]
-            };
             unsafe {
                 framebuffer
                     .add(y * FRAMEBUFFER_WIDTH + x)
