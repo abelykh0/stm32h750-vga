@@ -67,9 +67,26 @@ fn prepare_framebuffers() -> (u32, u32) {
     let blue_guard = unsafe { red.add(STRIPE_BUFFER_SIZE) };
     let blue = unsafe { blue_guard.add(FRAMEBUFFER_ROW_BYTES) };
 
-    // Render all 24 visible rows directly into each stripe buffer.
-    crate::font::draw_stripe(red as *mut u16, 0);
-    crate::font::draw_stripe(blue as *mut u16, 1);
+    // Initial diagnostic background: uniform dark blue across both buffers.
+    // The normal A4 renderer will draw only the first 30 cells when a stripe is refilled.
+    let _ = crate::dma2d::fill_rgb565_pitched(
+        red as *mut u16,
+        H_ACTIVE,
+        STRIPE_HEIGHT as u16,
+        H_ACTIVE,
+        0x0010,
+    );
+    let _ = crate::dma2d::fill_rgb565_pitched(
+        blue as *mut u16,
+        H_ACTIVE,
+        STRIPE_HEIGHT as u16,
+        H_ACTIVE,
+        0x0010,
+    );
+
+    // Previous initial text rendering is intentionally disabled for this test.
+    // crate::font::draw_stripe(red as *mut u16, 0);
+    // crate::font::draw_stripe(blue as *mut u16, 1);
 
     (blue as u32, red as u32)
 }
