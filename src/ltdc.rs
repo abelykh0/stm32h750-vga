@@ -136,8 +136,9 @@ fn configure_layer(display: &hal_ltdc::Ltdc, framebuffer: u32) {
         w.dcblue().bits(0)
     });
 
-    // Constant-alpha blending: BF1 = CA, BF2 = PAxCA, as in the HAL project.
-    layer.bfcr.write(|w| {
+    // Constant-alpha blending: BF1 = CA (0b100), BF2 = PAxCA (0b111).
+    // These are valid encodings from the LTDC BFCR register definition.
+    layer.bfcr.write(|w| unsafe {
         w.bf1().bits(4);
         w.bf2().bits(7)
     });
