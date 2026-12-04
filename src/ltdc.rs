@@ -277,8 +277,9 @@ pub fn init(
     TOTAL_STRIPES.store(0, Ordering::Relaxed);
     PENDING_REFILL.store(0, Ordering::Relaxed);
     REFILL_OVERRUNS.store(0, Ordering::Relaxed);
-    // Skip the red buffer's guard row for the initial stripe.
-    configure_layer(&display, red_framebuffer + FRAMEBUFFER_WIDTH as u32);
+    // Buffer addresses point to the first visible row; there is one shared
+    // guard row immediately before red, so do not skip a row at frame start.
+    configure_layer(&display, red_framebuffer);
 
     // Generate line events continuously; the ISR changes the displayed
     // 10-line buffer only when the raster reaches a stripe boundary.
@@ -336,17 +337,19 @@ fn LTDC() {
             REFILL_OVERRUNS.fetch_add(1, Ordering::Relaxed);
         }
 
-        // Bias CFBAR so the current raster line maps to the buffer's guard
-        // row. If the address changes mid-scanline, the guard keeps the
-        // remainder of that line in the previous stripe's color. The next
-        // raster line naturally advances to the first data row.
+        // For stripes after the first, the row immediately before the
+        // selected buffer is the guard: it is the previous buffer's last
+        // row for blue, or the shared row before red for red. CFBAR is
+        // biased so the current raster line maps to that guard; the next
+        // line then maps to row zero of the selected buffer.
         let framebuffer = if stripe == 0 {
-            // At frame wrap, map the boundary line to the guard row too.
-            // The following raster line naturally advances to data row zero.
+            // At frame start, begin directly at red row zero.
             buffer
         } else {
             let line_offset = stripe as u32 * STRIPE_HEIGHT as u32;
-            buffer.wrapping_sub(line_offset * FRAMEBUFFER_WIDTH as u32)
+            buffer
+                .wrapping_sub(FRAMEBUFFER_WIDTH as u32)
+                .wrapping_sub(line_offset * FRAMEBUFFER_WIDTH as u32)
         };
         ltdc.layer1.cfbar.write(|w| w.cfbadd().bits(framebuffer));
 
