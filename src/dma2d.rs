@@ -371,9 +371,9 @@ pub fn copy_rgb565_pitched(
     write_register(FGPFCCR, INPUT_FORMAT_RGB565);
     write_register(OPFCCR, OUTPUT_FORMAT_RGB565);
 
-    // RM0433 NLR layout: PL (width) is bits 0..13; NL (height) is bits 16..28.
-    // The forum snippet reverses these two fields; retain the documented layout.
-    write_register(NLR, ((height as u32) << 16) | width as u32);
+    // Match the third-party _DMA2D_Copy() literally: xSize in the upper
+    // halfword and ySize in the lower halfword.
+    write_register(NLR, ((width as u32) << 16) | height as u32);
 
     cortex_m::asm::dsb();
     write_register(CR, CR_TRANSFER_COMPLETE_INTERRUPT | CR_START);
