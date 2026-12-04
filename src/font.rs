@@ -315,13 +315,13 @@ pub fn set_timing_diagnostic(
 
     let mut line = [b' '; 47];
     line[0..5].copy_from_slice(b"LAST ");
-    decimal(&mut line[5..9], last_cycles / 240);
+    decimal(&mut line[5..9], last_cycles / 480);
     line[9..11].copy_from_slice(b"us");
     line[11..16].copy_from_slice(b" MAX ");
-    decimal(&mut line[16..20], max_cycles / 240);
+    decimal(&mut line[16..20], max_cycles / 480);
     line[20..22].copy_from_slice(b"us");
     line[22..30].copy_from_slice(b" BUDGET ");
-    decimal(&mut line[30..34], budget_cycles / 240);
+    decimal(&mut line[30..34], budget_cycles / 480);
     line[34..36].copy_from_slice(b"us");
     line[36..41].copy_from_slice(b" OVR ");
     decimal(&mut line[41..47], overruns);
