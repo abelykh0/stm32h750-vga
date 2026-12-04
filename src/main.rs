@@ -58,8 +58,9 @@ static L8_CLUT: [u32; 256] = prepare_clut();
 ///
 /// The layer is set to L8 format here, but remains disabled until a valid
 /// framebuffer and layer window are configured.
-fn load_clut(display: &mut ltdc::Ltdc) {
-    let layer = &mut display.inner_mut().layer1;
+fn load_clut(display: &ltdc::Ltdc) {
+    // PAC register access uses interior mutability; no mutable peripheral borrow is needed.
+    let layer = &display.inner().layer1;
 
     layer.pfcr.modify(|_, w| w.pf().bits(LTDC_PIXEL_FORMAT_L8));
 
