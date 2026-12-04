@@ -113,6 +113,7 @@ pub fn service_buffer_updates() {
         BLUE_BUFFER_ADDRESS.load(Ordering::Relaxed)
     };
     let stripe_color = color_to_rgb565(((request >> 16) & 0x3F) as u8);
+    let stripe_index = ((request >> 8) & 0x3F) as u16;
 
     let buffer = buffer_address as *mut u16;
     unsafe {
@@ -139,6 +140,9 @@ pub fn service_buffer_updates() {
             core::slice::from_raw_parts_mut(buffer, STRIPE_BUFFER_SIZE / BYTES_PER_PIXEL)
                 .fill(stripe_color);
         }
+
+        // Render only this stripe's intersection with the diagnostic text.
+        crate::font::draw_stripe(buffer, stripe_index);
     }
 }
 fn reload_immediately(display: &hal_ltdc::Ltdc) {
@@ -338,6 +342,7 @@ fn LTDC() {
         let refill_is_blue = total & 1 == 0;
         let request = 0x8000_0000
             | (refill_is_blue as u32)
+            | ((next_stripe as u32) << 8)
             | ((following_color as u32) << 16);
         if PENDING_REFILL
             .compare_exchange(0, request, Ordering::AcqRel, Ordering::Relaxed)
