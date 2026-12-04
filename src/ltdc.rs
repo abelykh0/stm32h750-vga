@@ -56,8 +56,8 @@ fn prepare_framebuffers() -> (u32, u32) {
         // color, followed by ten rows in this buffer's color.
         blue.write_bytes(0x30, STRIPE_BUFFER_SIZE); // Default blue contents.
         red.write_bytes(0x03, STRIPE_BUFFER_SIZE);  // Red stripe contents.
-        red.write_bytes(0x30, FRAMEBUFFER_WIDTH);   // Blue guard before red rows.
-        blue.write_bytes(0x03, FRAMEBUFFER_WIDTH);  // Red guard before test rows.
+        red.write_bytes(0x03, FRAMEBUFFER_WIDTH);   // Match the first red data row.
+        blue.write_bytes(0x10, FRAMEBUFFER_WIDTH);  // Match the first blue data row (B01).
 
         // Test pattern in the ten visible rows of the second (blue) buffer.
         // Index layout is xxBBGGRR: B in bits 5:4, G in 3:2, R in 1:0.
