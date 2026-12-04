@@ -4,6 +4,7 @@
 //! It does not alter LTDC configuration or own any framebuffer memory.
 
 use core::ptr::{read_volatile, write_volatile};
+use core::sync::atomic::{AtomicU32, Ordering};
 use stm32h7xx_hal::pac;
 
 const CR: usize = 0x00;
@@ -37,6 +38,19 @@ const ISR_CONFIGURATION_ERROR: u32 = 1 << 5;
 const IFCR_CLEAR_TRANSFER_FLAGS: u32 = ISR_TRANSFER_COMPLETE | ISR_TRANSFER_ERROR;
 const IFCR_CLEAR_GLYPH_FLAGS: u32 = IFCR_CLEAR_TRANSFER_FLAGS | ISR_CONFIGURATION_ERROR;
 const OUTPUT_FORMAT_RGB565: u32 = 0b0010;
+
+static GLYPH_SUCCESS_COUNT: AtomicU32 = AtomicU32::new(0);
+static GLYPH_FAILURE_COUNT: AtomicU32 = AtomicU32::new(0);
+static LAST_GLYPH_ERROR_STATUS: AtomicU32 = AtomicU32::new(0);
+
+/// Return cumulative A8 DMA2D results and the most recent captured error ISR.
+pub fn glyph_diagnostics() -> (u32, u32, u32) {
+    (
+        GLYPH_SUCCESS_COUNT.load(Ordering::Relaxed),
+        GLYPH_FAILURE_COUNT.load(Ordering::Relaxed),
+        LAST_GLYPH_ERROR_STATUS.load(Ordering::Relaxed),
+    )
+}
 
 #[repr(align(32))]
 struct GlyphBackground([u16; 12 * 24]);
@@ -413,6 +427,8 @@ pub fn blend_a8_glyph(
         || height != 24
         || destination_pitch < width
     {
+        GLYPH_FAILURE_COUNT.fetch_add(1, Ordering::Relaxed);
+        LAST_GLYPH_ERROR_STATUS.store(0x8000_0000, Ordering::Relaxed);
         return false;
     }
 
@@ -452,10 +468,13 @@ pub fn blend_a8_glyph(
     loop {
         let status = read_register(ISR);
         if status & (ISR_TRANSFER_ERROR | ISR_CONFIGURATION_ERROR) != 0 {
+            LAST_GLYPH_ERROR_STATUS.store(status, Ordering::Relaxed);
+            GLYPH_FAILURE_COUNT.fetch_add(1, Ordering::Relaxed);
             write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
             return false;
         }
         if status & ISR_TRANSFER_COMPLETE != 0 {
+            GLYPH_SUCCESS_COUNT.fetch_add(1, Ordering::Relaxed);
             write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
             cortex_m::asm::dsb();
             return true;
