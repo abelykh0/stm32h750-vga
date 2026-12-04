@@ -56,6 +56,7 @@ static RED_BUFFER_ADDRESS: AtomicU32 = AtomicU32::new(0);
 static TOTAL_STRIPES: AtomicU32 = AtomicU32::new(0);
 static PENDING_REFILL: AtomicU32 = AtomicU32::new(0);
 static REFILL_OVERRUNS: AtomicU32 = AtomicU32::new(0);
+static HBLANK_MISSES: AtomicU32 = AtomicU32::new(0);
 static LAST_DRAW_CYCLES: AtomicU32 = AtomicU32::new(0);
 static MAX_DRAW_CYCLES: AtomicU32 = AtomicU32::new(0);
 static LAST_DIAG_UPDATE_CYCLES: AtomicU32 = AtomicU32::new(0);
@@ -264,6 +265,7 @@ pub fn init(
     TOTAL_STRIPES.store(0, Ordering::Relaxed);
     PENDING_REFILL.store(0, Ordering::Relaxed);
     REFILL_OVERRUNS.store(0, Ordering::Relaxed);
+    HBLANK_MISSES.store(0, Ordering::Relaxed);
     LAST_DRAW_CYCLES.store(0, Ordering::Relaxed);
     MAX_DRAW_CYCLES.store(0, Ordering::Relaxed);
     LAST_DIAG_UPDATE_CYCLES.store(
@@ -390,6 +392,8 @@ fn LTDC() {
 
         // If synchronization was missed, the next diagnostic pass can
         // still proceed; keep the variable explicit for debugger inspection.
-        let _ = synchronized;
+        if !synchronized {
+            HBLANK_MISSES.fetch_add(1, Ordering::Relaxed);
+        }
     }
 }
