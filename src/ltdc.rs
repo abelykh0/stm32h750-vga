@@ -32,12 +32,17 @@ const fn prepare_clut() -> [u32; 256] {
     let mut i = 0usize;
 
     while i < clut.len() {
-        // The pixel index packs two bits each for red, green, and blue.
-        // Expand each 2-bit component to the full 0..255 range.
-        let red = ((i as u32) & 0x03) * 85;
-        let green = (((i as u32) & 0x0c) >> 2) * 85;
-        let blue = (((i as u32) & 0x30) >> 4) * 85;
-        clut[i] = 0xff00_0000 | (red << 16) | (green << 8) | blue;
+        // Match the original RGB666 palette packing exactly (xxBBGGRR -> ARGB).
+        let palette_r = (i as u32) & 0x0003;
+        let r = (palette_r << 3) << 16;
+
+        let palette_g = (i as u32) & 0x000c;
+        let g = (palette_g << 1) << 8;
+
+        let palette_b = (i as u32) & 0x0030;
+        let b = palette_b >> 2;
+
+        clut[i] = 0xff00_0000 | r | g | b;
         i += 1;
     }
 
