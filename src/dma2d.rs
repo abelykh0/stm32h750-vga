@@ -351,46 +351,46 @@ pub fn copy_rgb565_pitched(
         return false;
     }
 
-    // Mirror ST AN5051 §7.3: HAL_DMA2D_Init, HAL_DMA2D_ConfigLayer,
-    // then HAL_DMA2D_Start for an RGB565-to-RGB565 M2M transfer.
-    // Init: Mode=M2M, ColorMode=RGB565, OutputOffset=pitch-width.
-    // ConfigLayer(FG): InputColorMode=RGB565, InputOffset=0.
-    // Start: NLR, OMAR, FGMAR, then enable.
+    // Reproduce the third-party _DMA2D_Copy sequence:
+    // https://forum.anfulai.cn/forum.php?mod=viewthread&tid=112084
+    // RGB565 M2M, packed source (FGOR=0), pitched destination (OOR=pitch-width).
+    // LOM remains 0, so both offsets are measured in pixels.
     while read_register(CR) & CR_START != 0 {
         core::hint::spin_loop();
     }
     write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
 
-    // HAL_DMA2D_Init equivalent.
-    write_register(CR, CR_MODE_MEMORY_TO_MEMORY);
-    write_register(OPFCCR, OUTPUT_FORMAT_RGB565);
-    write_register(OOR, (destination_pitch - width) as u32);
-
-    // HAL_DMA2D_ConfigLayer equivalent for foreground layer 1.
-    write_register(FGPFCCR, INPUT_FORMAT_RGB565);
-    write_register(FGOR, 0);
-
-    // HAL_DMA2D_Start equivalent.
-    write_register(NLR, ((height as u32) << 16) | width as u32);
-    write_register(OMAR, destination as u32);
+    // The example enables transfer-complete interrupt generation (bit 9),
+    // then polls CR.START synchronously rather than using an ISR.
+    const CR_TRANSFER_COMPLETE_INTERRUPT: u32 = 1 << 9;
+    write_register(CR, CR_TRANSFER_COMPLETE_INTERRUPT);
     write_register(FGMAR, source as u32);
+    write_register(OMAR, destination as u32);
+    write_register(FGOR, 0);
+    write_register(OOR, (destination_pitch - width) as u32);
+    write_register(FGPFCCR, INPUT_FORMAT_RGB565);
+    write_register(OPFCCR, OUTPUT_FORMAT_RGB565);
+
+    // RM0433 NLR layout: PL (width) is bits 0..13; NL (height) is bits 16..28.
+    // The forum snippet reverses these two fields; retain the documented layout.
+    write_register(NLR, ((height as u32) << 16) | width as u32);
 
     cortex_m::asm::dsb();
-    write_register(CR, CR_MODE_MEMORY_TO_MEMORY | CR_START);
+    write_register(CR, CR_TRANSFER_COMPLETE_INTERRUPT | CR_START);
 
-    loop {
+    while read_register(CR) & CR_START != 0 {
         let status = read_register(ISR);
         if status & (ISR_TRANSFER_ERROR | ISR_CONFIGURATION_ERROR) != 0 {
             write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
             return false;
         }
-        if status & ISR_TRANSFER_COMPLETE != 0 {
-            write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
-            cortex_m::asm::dsb();
-            return true;
-        }
         core::hint::spin_loop();
     }
+
+    let status = read_register(ISR);
+    write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
+    cortex_m::asm::dsb();
+    status & (ISR_TRANSFER_ERROR | ISR_CONFIGURATION_ERROR) == 0
 }
 
 /// Composite an A8 glyph over a solid RGB565 background using DMA2D's
