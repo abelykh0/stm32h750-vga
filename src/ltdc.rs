@@ -57,10 +57,8 @@ fn prepare_framebuffers() -> (u32, u32) {
     let blue = unsafe { blue_guard.add(FRAMEBUFFER_ROW_BYTES) };
 
     // Render all 24 visible rows directly into each stripe buffer.
-    unsafe {
-        crate::font::draw_stripe(red as *mut u16, 0);
-        crate::font::draw_stripe(blue as *mut u16, 1);
-    }
+    crate::font::draw_stripe(red as *mut u16, 0);
+    crate::font::draw_stripe(blue as *mut u16, 1);
 
     (blue as u32, red as u32)
 }
@@ -88,7 +86,7 @@ pub fn service_buffer_updates() {
     let buffer = buffer_address as *mut u16;
     // The renderer reports CPU glyph-expansion cycles only; DMA2D performs
     // background fills independently in hardware.
-    let cpu_cycles = unsafe { crate::font::draw_stripe(buffer, stripe_index) };
+    let cpu_cycles = crate::font::draw_stripe(buffer, stripe_index);
     LAST_DRAW_CYCLES.store(cpu_cycles, Ordering::Relaxed);
 }
 fn reload_immediately(display: &hal_ltdc::Ltdc) {
