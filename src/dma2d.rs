@@ -142,7 +142,7 @@ pub fn fill_rgb565_pitched(
     write_register(OMAR, destination as u32);
     // LOM=0: OOR is measured in pixels, not bytes.
     write_register(OOR, (destination_pitch - width) as u32);
-    write_register(NLR, ((height as u32) << 16) | width as u32);
+    write_register(NLR, ((width as u32) << 16) | height as u32);
 
     cortex_m::asm::dsb();
     write_register(CR, CR_MODE_REGISTER_TO_MEMORY | CR_START);
@@ -195,7 +195,7 @@ pub fn fill_rgb565_pitched_bytes(
     // LOM=0: OOR is the pixel gap after the 12-pixel glyph.
     // 1920-pixel framebuffer: (12 + 1908) * 2 = 3840 bytes per row.
     write_register(OOR, (destination_pitch - width) as u32);
-    write_register(NLR, ((height as u32) << 16) | width as u32);
+    write_register(NLR, ((width as u32) << 16) | height as u32);
 
     cortex_m::asm::dsb();
     // LOM=1: OOR is bytes. (12 * 2) + 3816 = 3840 bytes per row.
@@ -313,7 +313,7 @@ pub fn copy_rgb565_contiguous_then_copy(
     write_register(OPFCCR, OUTPUT_FORMAT_RGB565);
     write_register(OMAR, scratch as u32);
     write_register(OOR, 0);
-    write_register(NLR, ((height as u32) << 16) | width as u32);
+    write_register(NLR, ((width as u32) << 16) | height as u32);
 
     cortex_m::asm::dsb();
     write_register(CR, CR_MODE_MEMORY_TO_MEMORY | CR_START);
@@ -460,7 +460,7 @@ pub fn blend_a8_glyph(
     write_register(OPFCCR, OUTPUT_FORMAT_RGB565);
     write_register(OMAR, destination as u32);
     write_register(OOR, ((destination_pitch - width) as u32) * 2);
-    write_register(NLR, ((height as u32) << 16) | width as u32);
+    write_register(NLR, ((width as u32) << 16) | height as u32);
 
     cortex_m::asm::dsb();
     write_register(CR, mode | CR_START);
@@ -533,7 +533,7 @@ pub fn blend_a4_glyph_contiguous_then_copy(
     write_register(OPFCCR, OUTPUT_FORMAT_RGB565);
     write_register(OMAR, scratch as u32);
     write_register(OOR, 0);
-    write_register(NLR, ((HEIGHT as u32) << 16) | WIDTH as u32);
+    write_register(NLR, ((WIDTH as u32) << 16) | HEIGHT as u32);
 
     cortex_m::asm::dsb();
     write_register(CR, CR_MODE_MEMORY_TO_MEMORY_BLEND_FIXED_BG | CR_START);
@@ -626,7 +626,7 @@ pub fn blend_a4_glyph_pitched(
     write_register(OMAR, destination as u32);
     // LOM=0: OOR is the 1908-pixel gap after each 12-pixel glyph row.
     write_register(OOR, (destination_pitch - width) as u32);
-    write_register(NLR, ((height as u32) << 16) | width as u32);
+    write_register(NLR, ((width as u32) << 16) | height as u32);
 
     cortex_m::asm::dsb();
     write_register(CR, mode | CR_START);
