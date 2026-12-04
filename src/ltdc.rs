@@ -223,7 +223,7 @@ pub fn init(
     BLUE_BUFFER_ADDRESS.store(blue_framebuffer, Ordering::Relaxed);
     RED_BUFFER_ADDRESS.store(red_framebuffer, Ordering::Relaxed);
     CURRENT_STRIPE.store(0, Ordering::Relaxed);
-    configure_layer(&display, blue_framebuffer);
+    configure_layer(&display, red_framebuffer);
 
     // The first stripe (lines 0..9) is already configured. Interrupt at the
     // beginning of the next stripe, then advance the 10-line window each time.
@@ -256,9 +256,9 @@ fn LTDC() {
         let y_start = V_ACTIVE_START + stripe * STRIPE_HEIGHT as u16;
         let y_stop = y_start + STRIPE_HEIGHT as u16 - 1;
         let framebuffer = if stripe & 1 == 0 {
-            BLUE_BUFFER_ADDRESS.load(Ordering::Relaxed)
-        } else {
             RED_BUFFER_ADDRESS.load(Ordering::Relaxed)
+        } else {
+            BLUE_BUFFER_ADDRESS.load(Ordering::Relaxed)
         };
 
         let layer = &ltdc.layer1;
