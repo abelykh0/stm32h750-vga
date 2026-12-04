@@ -255,21 +255,47 @@ const fn make_a8_glyphs() -> [[u8; GLYPH_A8_SIZE]; 95] {
 // 95 glyphs × 12 × 24 bytes = 27,360 bytes in flash.
 static GLYPHS_A8: [[u8; GLYPH_A8_SIZE]; 95] = make_a8_glyphs();
 
-// Diagnostic source: fully opaque A8 pixels in aligned AXI SRAM. This
-// deliberately bypasses the flash glyph table so the DMA2D geometry and
-// A8 fetch can be tested independently of glyph bitmap contents.
+// Diagnostic source: one explicit 24-row A8 pattern. Each row is either
+// fully covered (red) or transparent (blue), making vertical row loss visible.
 #[repr(align(32))]
 struct TestA8Glyph([u8; GLYPH_A8_SIZE]);
 
-#[unsafe(link_section = ".axisram")]
-const fn make_alternating_test_glyph() -> [u8; GLYPH_A8_SIZE] {
+const fn make_test_glyph() -> [u8; GLYPH_A8_SIZE] {
+    // 1 = A8 255 (red); 0 = A8 0 (blue).
+    const ROWS: [u16; FONT_HEIGHT] = [
+        0b111111111111,
+        0b000000000000,
+        0b111111111111,
+        0b111111111111,
+        0b000000000000,
+        0b000000000000,
+        0b000000000000,
+        0b111111111111,
+        0b111111111111,
+        0b111111111111,
+        0b111111111111,
+        0b000000000000,
+        0b000000000000,
+        0b000000000000,
+        0b111111111111,
+        0b111111111111,
+        0b000000000000,
+        0b111111111111,
+        0b000000000000,
+        0b111111111111,
+        0b000000000000,
+        0b111111111111,
+        0b000000000000,
+        0b000000000000,
+    ];
+
     let mut pixels = [0u8; GLYPH_A8_SIZE];
     let mut y = 0;
     while y < FONT_HEIGHT {
-        let value = if y % 2 == 0 { 255 } else { 0 };
         let mut x = 0;
         while x < FONT_WIDTH {
-            pixels[y * FONT_WIDTH + x] = value;
+            pixels[y * FONT_WIDTH + x] =
+                if ROWS[y] & (1 << (FONT_WIDTH - 1 - x)) != 0 { 255 } else { 0 };
             x += 1;
         }
         y += 1;
@@ -277,7 +303,10 @@ const fn make_alternating_test_glyph() -> [u8; GLYPH_A8_SIZE] {
     pixels
 }
 
-static TEST_A8_GLYPH: TestA8Glyph = TestA8Glyph(make_alternating_test_glyph());
+// Place the object itself in AXI SRAM; the alignment wrapper guarantees
+// the DMA2D A8 source address is 32-byte aligned.
+#[unsafe(link_section = ".axisram")]
+static TEST_A8_GLYPH: TestA8Glyph = TestA8Glyph(make_test_glyph());
 
 /// Replace the startup pangram with a two-row diagnostic.
 /// Row 0 shows CPU glyph cycles. Row 1 shows the 11 captured DMA2D
