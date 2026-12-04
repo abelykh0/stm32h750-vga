@@ -262,7 +262,22 @@ static GLYPHS_A8: [[u8; GLYPH_A8_SIZE]; 95] = make_a8_glyphs();
 struct TestA8Glyph([u8; GLYPH_A8_SIZE]);
 
 #[unsafe(link_section = ".axisram")]
-static TEST_A8_GLYPH: TestA8Glyph = TestA8Glyph([255; GLYPH_A8_SIZE]);
+const fn make_alternating_test_glyph() -> [u8; GLYPH_A8_SIZE] {
+    let mut pixels = [0u8; GLYPH_A8_SIZE];
+    let mut y = 0;
+    while y < FONT_HEIGHT {
+        let value = if y % 2 == 0 { 255 } else { 0 };
+        let mut x = 0;
+        while x < FONT_WIDTH {
+            pixels[y * FONT_WIDTH + x] = value;
+            x += 1;
+        }
+        y += 1;
+    }
+    pixels
+}
+
+static TEST_A8_GLYPH: TestA8Glyph = TestA8Glyph(make_alternating_test_glyph());
 
 /// Replace the startup pangram with a two-row diagnostic.
 /// Row 0 shows CPU glyph cycles. Row 1 shows the 11 captured DMA2D
@@ -421,26 +436,20 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
         let cell = cells[row * TEXT_COLUMNS + column];
         let cell_x = column * CELL_WIDTH;
         let glyph_x = cell_x + FONT_X_OFFSET;
-        let code = if (32..=126).contains(&cell.character) {
-            cell.character
-        } else {
-            b'?'
-        };
-        let glyph_index = (code - 32) as usize;
-
-        // DMA2D expands and blends the glyph directly into the framebuffer.
+        // Repeat a full-width red/blue row pattern across all 160 cells.
+        // This makes every DMA2D output row visible as a broad horizontal band.
         let destination = unsafe { buffer.add(glyph_x) };
         let rendered = crate::dma2d::blend_a8_glyph(
-            GLYPHS_A8[glyph_index].as_ptr(),
+            TEST_A8_GLYPH.0.as_ptr(),
             destination,
             FONT_WIDTH as u16,
             FONT_HEIGHT as u16,
             1920,
-            cell.foreground,
-            cell.background,
+            0xF800, // red for A8=255
+            0x001F, // blue for A8=0
         );
         if !rendered {
-            draw_glyph_cpu(buffer, glyph_x, glyph_index, cell.foreground);
+            draw_glyph_cpu(buffer, glyph_x, 0, 0xF800);
         }
     }
 
