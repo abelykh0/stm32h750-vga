@@ -21,7 +21,7 @@ const V_FRONT_PORCH: u16 = 4;
 const LTDC_PIXEL_FORMAT_L8: u8 = 5;
 
 const FRAMEBUFFER_WIDTH: usize = H_ACTIVE as usize;
-const FRAMEBUFFER_HEIGHT: usize = 20;
+const FRAMEBUFFER_HEIGHT: usize = 40;
 const FRAMEBUFFER_SIZE: usize = FRAMEBUFFER_WIDTH * FRAMEBUFFER_HEIGHT;
 
 #[unsafe(link_section = ".axisram")]
@@ -53,28 +53,27 @@ const fn prepare_clut() -> [u32; 256] {
 static L8_CLUT: [u32; 256] = prepare_clut();
 
 fn prepare_framebuffer() -> u32 {
-    // 10 full-width blue lines followed by 10 full-width red lines.
-    const BLUE: u8 = 0x30;
-    const RED: u8 = 0x03;
+    // Repeat a horizontal sweep of all 256 CLUT indices on every row.
+    // Scale across the full width so index 0 is at the left edge and 255
+    // is at the right edge, with each index distributed as evenly as possible.
     let framebuffer = core::ptr::addr_of_mut!(FRAMEBUFFER).cast::<u8>();
 
     for y in 0..FRAMEBUFFER_HEIGHT {
-        let color = if y < 10 { BLUE } else { RED };
         for x in 0..FRAMEBUFFER_WIDTH {
+            let index = (x * 255 / (FRAMEBUFFER_WIDTH - 1)) as u8;
             unsafe {
                 framebuffer
                     .add(y * FRAMEBUFFER_WIDTH + x)
-                    .write_volatile(color);
+                    .write_volatile(index);
             }
         }
     }
-
 
     framebuffer as u32
 }
 
 fn configure_layer(display: &hal_ltdc::Ltdc, framebuffer: u32) {
-    // LTDC background outside the 20-line test layer: opaque blue (RGB 0,0,255).
+    // LTDC background outside the 40-line CLUT test layer: opaque blue (RGB 0,0,255).
     display.inner().bccr.write(|w| {
         w.bcred().bits(0);
         w.bcgreen().bits(0);
