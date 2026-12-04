@@ -46,16 +46,15 @@ fn main() -> ! {
     // keeps the throttle correct across the 32-bit DWT counter rollover.
     let mut last_status_update = cortex_m::peripheral::DWT::cycle_count();
     loop {
+        // Stripe rendering is synchronous and happens only inside this call.
+        // Update the text source after it returns, never during a render.
+        ltdc::service_buffer_updates();
+
         let now = cortex_m::peripheral::DWT::cycle_count();
-        if now.wrapping_sub(last_status_update) >= 480_000_000
-            && ltdc::take_status_update_window()
-        {
-            // Change the sole text source only after stripe 44 is active.
-            // Its next copy will therefore be rendered from the new text.
+        if now.wrapping_sub(last_status_update) >= 480_000_000 {
             font::set_status_cycles(ltdc::last_draw_cycles());
             last_status_update = now;
         }
-        ltdc::service_buffer_updates();
         core::hint::spin_loop();
     }
 }
