@@ -144,6 +144,57 @@ pub fn fill_rgb565_pitched(
     }
 }
 
+/// Fill a pitched RGB565 rectangle with DMA2D line offsets expressed in bytes.
+/// This is the same operation as fill_rgb565_pitched, but explicitly tests CR.LOM=1.
+pub fn fill_rgb565_pitched_bytes(
+    destination: *mut u16,
+    width: u16,
+    height: u16,
+    destination_pitch: u16,
+    color: u16,
+) -> bool {
+    if destination.is_null()
+        || width == 0
+        || height == 0
+        || destination_pitch < width
+        || width > 0x3FFF
+        || height > 0x1FFF
+        || (destination_pitch - width) as u32 * 2 > 0xFFFF
+    {
+        return false;
+    }
+
+    while read_register(CR) & CR_START != 0 {
+        core::hint::spin_loop();
+    }
+
+    write_register(IFCR, IFCR_CLEAR_TRANSFER_FLAGS);
+    let mode = CR_MODE_REGISTER_TO_MEMORY | (1 << 6); // LOM: OOR is bytes.
+    write_register(CR, mode);
+    write_register(OPFCCR, OUTPUT_FORMAT_RGB565);
+    write_register(OCOLR, color as u32);
+    write_register(OMAR, destination as u32);
+    write_register(OOR, ((destination_pitch - width) as u32) * 2);
+    write_register(NLR, ((height as u32) << 16) | width as u32);
+
+    cortex_m::asm::dsb();
+    write_register(CR, mode | CR_START);
+
+    loop {
+        let status = read_register(ISR);
+        if status & ISR_TRANSFER_ERROR != 0 {
+            write_register(IFCR, IFCR_CLEAR_TRANSFER_FLAGS);
+            return false;
+        }
+        if status & ISR_TRANSFER_COMPLETE != 0 {
+            write_register(IFCR, IFCR_CLEAR_TRANSFER_FLAGS);
+            cortex_m::asm::dsb();
+            return true;
+        }
+        core::hint::spin_loop();
+    }
+}
+
 /// Test DMA2D's 12x24 output geometry without a nonzero output offset.
 /// DMA2D fills a contiguous scratch tile; the CPU then places its rows in the
 /// pitched framebuffer. This isolates NLR geometry from OOR/address stepping.
