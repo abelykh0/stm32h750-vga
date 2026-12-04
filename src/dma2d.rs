@@ -140,7 +140,7 @@ pub fn fill_rgb565_pitched(
     write_register(OCOLR, output_color);
     write_register(OMAR, destination as u32);
     // LOM=0: OOR is measured in pixels, not bytes.
-    write_register(OOR, ((destination_pitch - width) as u32) * 2);
+    write_register(OOR, ((destination_pitch - width) as u32) * 2 - 24);
     write_register(NLR, ((height as u32) << 16) | width as u32);
 
     cortex_m::asm::dsb();
