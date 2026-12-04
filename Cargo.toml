@@ -20,5 +20,6 @@ panic = "abort"
 
 [profile.dev]
 debug = 2
-opt-level = 1
+opt-level = 0
+incremental = false
 panic = "abort"
