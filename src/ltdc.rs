@@ -308,7 +308,10 @@ fn LTDC() {
         // frame, but the color sequence deliberately does not.
         let total = TOTAL_STRIPES.fetch_add(1, Ordering::Relaxed) + 1;
         let stripe = (total % STRIPE_COUNT as u32) as u16;
-        let color_index = (total % COLOR_SEQUENCE.len() as u32) as usize;
+        // Restart the requested color pattern at the top of each frame.
+        // 108 stripes do not divide evenly into an 11-color sequence, so
+        // the final frame segment is partial by design.
+        let color_index = stripe as usize % COLOR_SEQUENCE.len();
         let current_color = COLOR_SEQUENCE[color_index];
         let following_color =
             COLOR_SEQUENCE[(color_index + 1) % COLOR_SEQUENCE.len()];
