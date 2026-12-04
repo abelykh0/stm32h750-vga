@@ -255,6 +255,35 @@ const fn make_a8_glyphs() -> [[u8; GLYPH_A8_SIZE]; 95] {
 // 95 glyphs × 12 × 24 bytes = 27,360 bytes in flash.
 static GLYPHS_A8: [[u8; GLYPH_A8_SIZE]; 95] = make_a8_glyphs();
 
+// Diagnostic RGB565 source for the simple memory-to-memory stride test.
+// This deliberately bypasses A8, blending, and all pixel-format conversion.
+#[repr(align(32))]
+struct TestRgb565Glyph([u16; GLYPH_A8_SIZE]);
+
+const fn make_test_rgb565_glyph() -> [u16; GLYPH_A8_SIZE] {
+    const ROWS: [bool; FONT_HEIGHT] = [
+        true, false, true, true, false, false, false, true,
+        true, true, true, false, false, false, true, true,
+        false, true, false, true, false, true, false, true,
+    ];
+    let mut pixels = [0u16; GLYPH_A8_SIZE];
+    let mut y = 0;
+    while y < FONT_HEIGHT {
+        let color = if ROWS[y] { 0xF800 } else { 0x001F };
+        let mut x = 0;
+        while x < FONT_WIDTH {
+            pixels[y * FONT_WIDTH + x] = color;
+            x += 1;
+        }
+        y += 1;
+    }
+    pixels
+}
+
+#[unsafe(link_section = ".axisram")]
+static TEST_RGB565_GLYPH: TestRgb565Glyph =
+    TestRgb565Glyph(make_test_rgb565_glyph());
+
 // Diagnostic source: one explicit 24-row A8 pattern. Each row is either
 // fully covered (red) or transparent (blue), making vertical row loss visible.
 #[repr(align(32))]
@@ -468,14 +497,12 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
         let destination = unsafe { buffer.add(glyph_x) };
         let rendered = if column == 0 {
             // Use the alternating red/blue row pattern only for the first cell.
-            crate::dma2d::blend_a8_glyph(
-                TEST_A8_GLYPH.0.as_ptr(),
+            crate::dma2d::copy_rgb565_pitched(
+                TEST_RGB565_GLYPH.0.as_ptr(),
                 destination,
                 FONT_WIDTH as u16,
                 FONT_HEIGHT as u16,
                 1920,
-                0xF800, // red for A8=255
-                0x001F, // blue for A8=0
             )
         } else {
             let code = if (32..=126).contains(&cell.character) {
