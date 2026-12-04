@@ -2,16 +2,11 @@
 #![no_main]
 
 mod board;
-// Temporarily disabled while isolating the board clock and LED startup.
-// mod ltdc;
+mod ltdc;
 
 use cortex_m_rt::entry;
 use panic_halt as _;
-use stm32h7xx_hal::{
-    gpio::GpioExt,
-    hal::digital::v2::OutputPin,
-    pac,
-};
+use stm32h7xx_hal::{hal::digital::v2::OutputPin, pac};
 
 #[entry]
 fn main() -> ! {
@@ -20,16 +15,22 @@ fn main() -> ! {
     // Board power, PLLs, and system/peripheral clocks.
     let ccdr = board::init(dp.RCC, dp.PWR, &dp.SYSCFG);
 
-    // Configure the board LED independently of LTDC.
-    let gpioa = dp.GPIOA.split(ccdr.peripheral.GPIOA);
-    let mut led = gpioa.pa1.into_push_pull_output();
-    let mut delay = cp.SYST.delay(ccdr.clocks);
+    // Initialize LTDC and its pins. Keep the LED pin for the application loop.
+    let mut led = ltdc::init(
+        dp.GPIOA,
+        dp.GPIOB,
+        dp.GPIOC,
+        dp.GPIOD,
+        dp.GPIOE,
+        dp.LTDC,
+        ccdr,
+    );
 
-    // Keep the LED blinking while LTDC initialization is disabled.
+    // Blink independently after display initialization.
     loop {
         let _ = led.set_high();
-        delay.delay_ms(1000_u16);
+        cortex_m::asm::delay(240_000_000);
         let _ = led.set_low();
-        delay.delay_ms(1000_u16);
+        cortex_m::asm::delay(240_000_000);
     }
 }
