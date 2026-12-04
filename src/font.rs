@@ -408,26 +408,41 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
                     }
                 }
             } else {
-                // Prepare a tightly packed RGB565 source tile; DMA2D writes
-                // it into the framebuffer using the 1920-pixel destination pitch.
-                for y in 0..FONT_HEIGHT {
-                    let bits = GLYPHS[glyph_index][y];
-                    for x in 0..FONT_WIDTH {
-                        let pixel = if bits & (0x8000 >> x) != 0 {
-                            cell.foreground
-                        } else {
-                            cell.background
-                        };
-                        unsafe { source.add(y * FONT_WIDTH + x).write(pixel) };
-                    }
-                }
-                let _ = crate::dma2d::copy_rgb565_pitched(
-                    source,
+                // Use the same direct A8 DMA2D font path as the known-good
+                // implementation: one glyph transfer into the pitched framebuffer.
+                let rendered = crate::dma2d::blend_a8_glyph(
+                    GLYPHS_A8[glyph_index].as_ptr(),
                     destination,
                     FONT_WIDTH as u16,
                     FONT_HEIGHT as u16,
                     1920,
+                    cell.foreground,
+                    cell.background,
                 );
+                if !rendered {
+                    for y in 0..FONT_HEIGHT {
+                        let bits = GLYPHS[glyph_index][y];
+                        let mut x = 0;
+                        while x < FONT_WIDTH {
+                            if bits & (0x8000 >> x) == 0 {
+                                x += 1;
+                                continue;
+                            }
+                            let run_start = x;
+                            while x < FONT_WIDTH && bits & (0x8000 >> x) != 0 {
+                                x += 1;
+                            }
+                            let run_width = x - run_start;
+                            let pixels = unsafe {
+                                core::slice::from_raw_parts_mut(
+                                    destination.add(y * 1920 + run_start),
+                                    run_width,
+                                )
+                            };
+                            pixels.fill(cell.foreground);
+                        }
+                    }
+                }
             }
         }
     }
