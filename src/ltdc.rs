@@ -58,9 +58,7 @@ fn prepare_framebuffers() -> (u32, u32) {
 
     // Render all 24 visible rows directly into each stripe buffer.
     unsafe {
-        crate::dma2d::fill_rgb565(red as *mut u16, FRAMEBUFFER_WIDTH as u16, STRIPE_HEIGHT as u16, 0);
         crate::font::draw_stripe(red as *mut u16, 0);
-        crate::dma2d::fill_rgb565(blue as *mut u16, FRAMEBUFFER_WIDTH as u16, STRIPE_HEIGHT as u16, 0);
         crate::font::draw_stripe(blue as *mut u16, 1);
     }
 
@@ -91,7 +89,6 @@ pub fn service_buffer_updates() {
     unsafe {
         // Fill all 24 rows that LTDC reads from this buffer. The guard row
         // is retained in the allocation but is not part of the displayed data.
-        crate::dma2d::fill_rgb565(buffer, FRAMEBUFFER_WIDTH as u16, STRIPE_HEIGHT as u16, 0);
         crate::font::draw_stripe(buffer, stripe_index);
     }
     LAST_DRAW_CYCLES.store(
