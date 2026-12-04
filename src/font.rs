@@ -310,12 +310,13 @@ pub fn init() {
     }
 }
 
-/// Update the reserved bottom text row with the most recent stripe timing.
+/// Update the diagnostic text in row 1. Row 1 is rendered by the CPU
+/// so this remains readable while the DMA2D glyph path is under test.
 pub fn set_timing_diagnostic(
     last_cycles: u32,
     max_cycles: u32,
-    budget_cycles: u32,
-    overruns: u32,
+    _budget_cycles: u32,
+    _overruns: u32,
 ) {
     fn decimal(output: &mut [u8], value: u32) {
         let mut value = value;
@@ -324,22 +325,29 @@ pub fn set_timing_diagnostic(
             value /= 10;
         }
     }
+    fn hex(output: &mut [u8], value: u32) {
+        const DIGITS: &[u8; 16] = b"0123456789ABCDEF";
+        for (index, digit) in output.iter_mut().enumerate() {
+            let shift = (output.len() - 1 - index) * 4;
+            *digit = DIGITS[((value >> shift) & 0xF) as usize];
+        }
+    }
 
-    let mut line = [b' '; 47];
-    line[0..5].copy_from_slice(b"LAST ");
-    decimal(&mut line[5..9], last_cycles / 480);
-    line[9..11].copy_from_slice(b"us");
-    line[11..16].copy_from_slice(b" MAX ");
-    decimal(&mut line[16..20], max_cycles / 480);
-    line[20..22].copy_from_slice(b"us");
-    line[22..30].copy_from_slice(b" BUDGET ");
-    decimal(&mut line[30..34], budget_cycles / 480);
-    line[34..36].copy_from_slice(b"us");
-    line[36..41].copy_from_slice(b" OVR ");
-    decimal(&mut line[41..47], overruns);
+    let (successes, failures, error_status) = crate::dma2d::glyph_diagnostics();
+    let mut line = [b' '; 30];
+    line[0] = b'L';
+    decimal(&mut line[1..5], last_cycles / 480);
+    line[6] = b'M';
+    decimal(&mut line[7..11], max_cycles / 480);
+    line[12..14].copy_from_slice(b"OK");
+    decimal(&mut line[14..17], successes % 1000);
+    line[18..20].copy_from_slice(b"ER");
+    decimal(&mut line[20..23], failures % 1000);
+    line[24..26].copy_from_slice(b"IS");
+    hex(&mut line[26..30], error_status);
 
     let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
-    let row_start = 2 * TEXT_COLUMNS;
+    let row_start = TEXT_COLUMNS;
     for (column, character) in line.into_iter().enumerate() {
         let cell = &mut cells[row_start + column];
         cell.character = character;
@@ -348,10 +356,10 @@ pub fn set_timing_diagnostic(
     }
 }
 
-/// Draw one text row directly from flash-resident A8 glyphs using DMA2D.
-/// The CPU performs no per-pixel expansion or framebuffer writes.
+/// Draw row 1 with CPU pixel writes for readable diagnostics; all other
+/// rows use the flash-resident A8 glyphs and DMA2D.
 pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
-    const FRAMEBUFFER_PITCH: u16 = 1920;
+    const FRAMEBUFFER_PITCH: usize = 1920;
 
     let row = stripe_index as usize;
     if row >= TEXT_ROWS {
@@ -361,22 +369,47 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
     let cells = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) };
     let cpu_start = cortex_m::peripheral::DWT::cycle_count();
 
-    // Limit this diagnostic pass to the first 30 cells to reduce DMA2D load.
-    for column in 0..30 {
-        let cell = cells[row * TEXT_COLUMNS + column];
-        let glyph_index = (cell.character - 32) as usize;
-        let source = GLYPHS_A8[glyph_index].as_ptr();
-        let destination = unsafe { buffer.add(column * CELL_WIDTH) };
+    if row == 1 {
+        // CPU rendering is deliberately restricted to the diagnostic row.
+        for column in 0..30 {
+            let cell = cells[row * TEXT_COLUMNS + column];
+            let glyph_index = (cell.character - 32) as usize;
+            let glyph = &GLYPHS[glyph_index];
+            for y in 0..FONT_HEIGHT {
+                let bits = glyph[y];
+                for x in 0..FONT_WIDTH {
+                    let color = if bits & (0x8000 >> (x + FONT_X_OFFSET)) != 0 {
+                        cell.foreground
+                    } else {
+                        cell.background
+                    };
+                    unsafe {
+                        core::ptr::write_volatile(
+                            buffer.add(y * FRAMEBUFFER_PITCH + column * CELL_WIDTH + x),
+                            color,
+                        );
+                    }
+                }
+            }
+        }
+    } else {
+        // Limit DMA2D rendering to the first 30 cells for this diagnostic.
+        for column in 0..30 {
+            let cell = cells[row * TEXT_COLUMNS + column];
+            let glyph_index = (cell.character - 32) as usize;
+            let source = GLYPHS_A8[glyph_index].as_ptr();
+            let destination = unsafe { buffer.add(column * CELL_WIDTH) };
 
-        let _ = crate::dma2d::blend_a8_glyph(
-            source,
-            destination,
-            FONT_WIDTH as u16,
-            FONT_HEIGHT as u16,
-            FRAMEBUFFER_PITCH,
-            cell.foreground,
-            cell.background,
-        );
+            let _ = crate::dma2d::blend_a8_glyph(
+                source,
+                destination,
+                FONT_WIDTH as u16,
+                FONT_HEIGHT as u16,
+                FRAMEBUFFER_PITCH as u16,
+                cell.foreground,
+                cell.background,
+            );
+        }
     }
 
     cortex_m::peripheral::DWT::cycle_count().wrapping_sub(cpu_start)
