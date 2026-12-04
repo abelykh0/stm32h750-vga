@@ -20,6 +20,7 @@ const BGCOLR: usize = 0x28;
 const CR_MODE_MEMORY_TO_MEMORY: u32 = 0b000 << 16;
 const CR_MODE_MEMORY_TO_MEMORY_BLEND_FIXED_BG: u32 = 0b101 << 16;
 const INPUT_FORMAT_A8: u32 = 0b1001;
+const INPUT_FORMAT_RGB565: u32 = 0b0010;
 const INPUT_FORMAT_RGB888: u32 = 0b0001;
 const OPFCCR: usize = 0x34;
 const OCOLR: usize = 0x38;
@@ -311,6 +312,8 @@ pub fn copy_rgb565_pitched(
     write_register(CR, 0);
     write_register(FGMAR, source as u32);
     write_register(FGOR, 0);
+    // Explicitly select RGB565 input; the previous glyph operation leaves A8 here.
+    write_register(FGPFCCR, INPUT_FORMAT_RGB565);
     write_register(OPFCCR, OUTPUT_FORMAT_RGB565);
     write_register(OMAR, destination as u32);
     write_register(OOR, (destination_pitch - width) as u32);
