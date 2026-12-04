@@ -285,15 +285,10 @@ pub fn init() {
     }
 }
 
-/// Draw one 24-line text row. The full row is cleared, eight RGB332
-/// swatches are filled by DMA2D, and the 64 binary-label glyphs are copied
-/// through the same pitched RGB565 DMA2D path used by the working glyph test.
+/// Draw one 24-line text row. Every one of the 160 text cells follows
+/// the identical CPU-expand + DMA2D-pitched-copy path, independent of its
+/// character, foreground, or background color.
 pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
-    const GROUP_CELLS: usize = 19;
-    const LABEL_CELLS: usize = 8;
-    const BAR_CELLS: usize = GROUP_CELLS - LABEL_CELLS;
-    const LEFT_MARGIN: usize = 1;
-    const TEXT_BG: u16 = 0x0010;
     const FRAMEBUFFER_PITCH: u16 = 1920;
 
     let row = stripe_index as usize;
@@ -302,64 +297,37 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
     }
 
     let cells = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) };
+    let source = unsafe {
+        core::ptr::addr_of_mut!(TEST_RGB565_GLYPH.0).cast::<u16>()
+    };
     let cpu_start = cortex_m::peripheral::DWT::cycle_count();
 
-    let _ = crate::dma2d::fill_rgb565_pitched(
-        buffer,
-        (TEXT_COLUMNS * CELL_WIDTH) as u16,
-        CELL_HEIGHT as u16,
-        FRAMEBUFFER_PITCH,
-        TEXT_BG,
-    );
+    for column in 0..TEXT_COLUMNS {
+        let cell = cells[row * TEXT_COLUMNS + column];
+        let glyph_index = (cell.character - 32) as usize;
+        let destination = unsafe { buffer.add(column * CELL_WIDTH) };
 
-    if row < 32 {
-        let source = unsafe {
-            core::ptr::addr_of_mut!(TEST_RGB565_GLYPH.0).cast::<u16>()
-        };
-
-        for group in 0..8 {
-            let first = row * TEXT_COLUMNS + LEFT_MARGIN + group * GROUP_CELLS;
-            let label = &cells[first..first + LABEL_CELLS];
-
-            for (digit, cell) in label.iter().enumerate() {
-                let glyph_index = (cell.character - 32) as usize;
-                let destination = unsafe {
-                    buffer.add((LEFT_MARGIN + group * GROUP_CELLS + digit) * CELL_WIDTH)
+        for y in 0..FONT_HEIGHT {
+            let bits = GLYPHS[glyph_index][y];
+            for x in 0..FONT_WIDTH {
+                let pixel = if bits & (0x8000 >> x) != 0 {
+                    cell.foreground
+                } else {
+                    cell.background
                 };
-
-                for y in 0..FONT_HEIGHT {
-                    let bits = GLYPHS[glyph_index][y];
-                    for x in 0..FONT_WIDTH {
-                        let pixel = if bits & (0x8000 >> x) != 0 {
-                            cell.foreground
-                        } else {
-                            cell.background
-                        };
-                        unsafe { source.add(y * FONT_WIDTH + x).write(pixel) };
-                    }
-                }
-
-                let _ = crate::dma2d::copy_rgb565_pitched(
-                    source,
-                    destination,
-                    FONT_WIDTH as u16,
-                    FONT_HEIGHT as u16,
-                    FRAMEBUFFER_PITCH,
-                );
+                unsafe { source.add(y * FONT_WIDTH + x).write(pixel) };
             }
-
-            let color = cells[first + LABEL_CELLS].background;
-            let bar_x = LEFT_MARGIN + group * GROUP_CELLS + LABEL_CELLS;
-            let bar_destination = unsafe { buffer.add(bar_x * CELL_WIDTH) };
-            let _ = crate::dma2d::fill_rgb565_pitched(
-                bar_destination,
-                (BAR_CELLS * CELL_WIDTH) as u16,
-                CELL_HEIGHT as u16,
-                FRAMEBUFFER_PITCH,
-                color,
-            );
         }
+
+        let _ = crate::dma2d::copy_rgb565_pitched(
+            source,
+            destination,
+            FONT_WIDTH as u16,
+            FONT_HEIGHT as u16,
+            FRAMEBUFFER_PITCH,
+        );
     }
 
     cortex_m::peripheral::DWT::cycle_count().wrapping_sub(cpu_start)
 }
+
