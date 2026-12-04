@@ -17,6 +17,7 @@ const BGPFCCR: usize = 0x24;
 const BGCOLR: usize = 0x28;
 
 // RM0433 DMA2D_CR.MODE = 101: memory-to-memory blend with fixed BG.
+const CR_MODE_MEMORY_TO_MEMORY: u32 = 0b000 << 16;
 const CR_MODE_MEMORY_TO_MEMORY_BLEND_FIXED_BG: u32 = 0b101 << 16;
 const INPUT_FORMAT_A8: u32 = 0b1001;
 const INPUT_FORMAT_RGB888: u32 = 0b0001;
@@ -278,6 +279,59 @@ pub fn blend_a8_glyph_contiguous_then_copy(
     }
     cortex_m::asm::dsb();
     true
+}
+
+/// Copy an RGB565 image into a wider RGB565 framebuffer using DMA2D M2M.
+/// Both source and destination use the same pixel format; no PFC or blending.
+pub fn copy_rgb565_pitched(
+    source: *const u16,
+    destination: *mut u16,
+    width: u16,
+    height: u16,
+    destination_pitch: u16,
+) -> bool {
+    if source.is_null()
+        || destination.is_null()
+        || width == 0
+        || height == 0
+        || destination_pitch < width
+        || width > 0x3FFF
+        || height > 0x1FFF
+        || destination_pitch - width > 0x3FFF
+    {
+        return false;
+    }
+
+    while read_register(CR) & CR_START != 0 {
+        core::hint::spin_loop();
+    }
+
+    write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
+    // LOM=0: FGOR and OOR are measured in pixels.
+    write_register(CR, 0);
+    write_register(FGMAR, source as u32);
+    write_register(FGOR, 0);
+    write_register(OPFCCR, OUTPUT_FORMAT_RGB565);
+    write_register(OMAR, destination as u32);
+    write_register(OOR, (destination_pitch - width) as u32);
+    write_register(NLR, ((height as u32) << 16) | width as u32);
+
+    cortex_m::asm::dsb();
+    write_register(CR, CR_MODE_MEMORY_TO_MEMORY | CR_START);
+
+    loop {
+        let status = read_register(ISR);
+        if status & (ISR_TRANSFER_ERROR | ISR_CONFIGURATION_ERROR) != 0 {
+            write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
+            return false;
+        }
+        if status & ISR_TRANSFER_COMPLETE != 0 {
+            write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
+            cortex_m::asm::dsb();
+            return true;
+        }
+        core::hint::spin_loop();
+    }
 }
 
 /// Composite an A8 glyph over a solid RGB565 background using DMA2D's
