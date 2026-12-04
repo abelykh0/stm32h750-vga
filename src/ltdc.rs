@@ -192,6 +192,8 @@ pub fn init(
     // LTDC pin mapping supplied for this board. All signals use AF14.
     // PA1 is reserved for the board LED; LTDC_R2 is not connected.
     let gpioa = gpioa.split(ccdr.peripheral.GPIOA);
+    // PA1 drives the board LED; configure it after LTDC pins are assigned.
+    let _led = gpioa.pa1.into_push_pull_output();
     let gpiob = gpiob.split(ccdr.peripheral.GPIOB);
     let gpioc = gpioc.split(ccdr.peripheral.GPIOC);
     let gpiod = gpiod.split(ccdr.peripheral.GPIOD);
@@ -241,4 +243,18 @@ pub fn init(
 
     let framebuffer = prepare_framebuffer();
     configure_layer(&display, framebuffer);
+}
+
+ 
+/// Toggle the board LED at 1 Hz (500 ms per state).
+///
+/// PA1 is configured as a push-pull output in `init()`. Toggling the output
+/// register avoids assuming whether the board LED is active-high or active-low.
+pub fn blink_led() -> ! {
+    let gpioa = unsafe { &*pac::GPIOA::ptr() };
+
+    loop {
+        gpioa.odr.modify(|r, w| w.odr1().bit(!r.odr1().bit()));
+        cortex_m::asm::delay(240_000_000);
+    }
 }
