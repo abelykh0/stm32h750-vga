@@ -191,7 +191,9 @@ pub fn fill_rgb565_pitched_bytes(
     write_register(OPFCCR, OUTPUT_FORMAT_RGB565);
     write_register(OCOLR, color as u32);
     write_register(OMAR, destination as u32);
-    write_register(OOR, (destination_pitch - width - 12) as u32);
+    // LOM=0: OOR is the pixel gap after the 12-pixel glyph.
+    // 1920-pixel framebuffer: (12 + 1908) * 2 = 3840 bytes per row.
+    write_register(OOR, (destination_pitch - width) as u32);
     write_register(NLR, ((height as u32) << 16) | width as u32);
 
     cortex_m::asm::dsb();
