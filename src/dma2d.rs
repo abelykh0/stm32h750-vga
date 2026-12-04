@@ -140,7 +140,7 @@ pub fn fill_rgb565_pitched(
     write_register(OCOLR, output_color);
     write_register(OMAR, destination as u32);
     // LOM=0: OOR is measured in pixels, not bytes.
-    write_register(OOR, (destination_pitch - width) as u32);
+    write_register(OOR, ((destination_pitch - width) as u32) * 2);
     write_register(NLR, ((height as u32) << 16) | width as u32);
 
     cortex_m::asm::dsb();
@@ -316,8 +316,8 @@ pub fn blend_a8_glyph(
     };
 
     write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
-    // CR.LOM=0: OOR is measured in pixels. For a 1920-pixel
-    // framebuffer and 12-pixel glyph, OOR=1908 gives a 1920-pixel row stride.
+    // Empirical offset under test: user observed aligned glyphs with
+    // the byte-scaled value while keeping CR.LOM=0.
     let mode = CR_MODE_MEMORY_TO_MEMORY_BLEND_FIXED_BG;
     write_register(CR, mode);
     write_register(FGMAR, source as u32);
