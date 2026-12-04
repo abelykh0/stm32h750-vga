@@ -86,14 +86,6 @@ fn configure_layer(display: &hal_ltdc::Ltdc, framebuffer: u32) {
     layer.cr.modify(|_, w| w.len().clear_bit().cluten().clear_bit());
     layer.pfcr.modify(|_, w| w.pf().bits(LTDC_PIXEL_FORMAT_L8));
 
-    // Opaque layer blending: C = 1.0 * layer + 0.0 * background.
-    // BF1=100 selects constant alpha; BF2=101 selects 1 - constant alpha.
-    layer.cacr.write(|w| w.consta().bits(0xff));
-    layer.bfcr.write(|w| unsafe {
-        w.bf1().bits(0b100);
-        w.bf2().bits(0b101)
-    });
-
     // CLUTWR contains address in bits 31:24 and RGB in bits 23:0.
     // Alpha is supplied by the layer's alpha/blending configuration, not CLUTWR.
     for (index, &argb) in L8_CLUT.iter().enumerate() {
