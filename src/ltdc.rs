@@ -14,6 +14,7 @@ use stm32h7xx_hal::{
 const H_SYNC: u16 = 44;
 const H_BACK_PORCH: u16 = 148;
 const H_ACTIVE: u16 = 1920;
+const H_ACTIVE_START: u16 = H_SYNC + H_BACK_PORCH + 1;
 const H_FRONT_PORCH: u16 = 88;
 
 const V_SYNC: u16 = 5;
@@ -27,7 +28,7 @@ const FRAMEBUFFER_WIDTH: usize = H_ACTIVE as usize;
 const STRIPE_HEIGHT: usize = 10;
 const STRIPE_COUNT: u16 = V_ACTIVE / STRIPE_HEIGHT as u16;
 const V_ACTIVE_START: u16 = V_SYNC + V_BACK_PORCH + 1;
-const STRIPE_BUFFER_LINES: usize = STRIPE_HEIGHT + 1;
+const STRIPE_BUFFER_LINES: usize = STRIPE_HEIGHT;
 const STRIPE_BUFFER_SIZE: usize = FRAMEBUFFER_WIDTH * STRIPE_BUFFER_LINES;
 
 #[repr(C, align(32))]
@@ -67,20 +68,10 @@ fn prepare_framebuffers() -> (u32, u32) {
         )
     };
 
-    // The .axisram section is NOLOAD, so initialize both buffers explicitly.
-    // Red starts with BLACK; blue is preloaded with the next stripe, B01.
-    // Each guard row matches the color immediately preceding that buffer.
+    // Each buffer contains exactly the ten visible rows of one stripe.
     unsafe {
-        red.write_bytes(0x3F, FRAMEBUFFER_WIDTH); // Previous stripe: WHITE.
-        red.add(FRAMEBUFFER_WIDTH).write_bytes(
-            COLOR_SEQUENCE[0],
-            FRAMEBUFFER_WIDTH * STRIPE_HEIGHT,
-        );
-        blue.write_bytes(COLOR_SEQUENCE[0], FRAMEBUFFER_WIDTH); // Guard: BLACK.
-        blue.add(FRAMEBUFFER_WIDTH).write_bytes(
-            COLOR_SEQUENCE[1],
-            FRAMEBUFFER_WIDTH * STRIPE_HEIGHT,
-        );
+        red.write_bytes(COLOR_SEQUENCE[0], STRIPE_BUFFER_SIZE);
+        blue.write_bytes(COLOR_SEQUENCE[1], STRIPE_BUFFER_SIZE);
     }
 
     (blue as u32, red as u32)
@@ -99,16 +90,10 @@ pub fn service_buffer_updates() {
     } else {
         BLUE_BUFFER_ADDRESS.load(Ordering::Relaxed)
     };
-    let guard_color = ((request >> 8) & 0x3F) as u8;
-    let stripe_color = ((request >> 16) & 0x3F) as u8;
+    let stripe_color = ((request >> 8) & 0x3F) as u8;
 
-    let buffer = buffer_address as *mut u8;
     unsafe {
-        buffer.write_bytes(guard_color, FRAMEBUFFER_WIDTH);
-        buffer.add(FRAMEBUFFER_WIDTH).write_bytes(
-            stripe_color,
-            FRAMEBUFFER_WIDTH * STRIPE_HEIGHT,
-        );
+        (buffer_address as *mut u8).write_bytes(stripe_color, STRIPE_BUFFER_SIZE);
     }
 }
 fn reload_immediately(display: &hal_ltdc::Ltdc) {
@@ -164,7 +149,7 @@ fn configure_layer(display: &hal_ltdc::Ltdc, framebuffer: u32) {
     reload_immediately(display);
 
     layer.whpcr.write(|w| {
-        w.whstpos().bits(H_SYNC + H_BACK_PORCH + 1);
+        w.whstpos().bits(H_ACTIVE_START);
         w.whsppos().bits(H_SYNC + H_BACK_PORCH + H_ACTIVE)
     });
     // Keep the LTDC layer window at the full display height. The ISR
@@ -279,12 +264,13 @@ pub fn init(
     TOTAL_STRIPES.store(0, Ordering::Relaxed);
     PENDING_REFILL.store(0, Ordering::Relaxed);
     REFILL_OVERRUNS.store(0, Ordering::Relaxed);
-    // Skip the red buffer's guard row for the initial stripe.
-    configure_layer(&display, red_framebuffer + FRAMEBUFFER_WIDTH as u32);
+    // The initial stripe starts directly at row zero; no guard row is used.
+    configure_layer(&display, red_framebuffer);
 
     // Generate line events continuously; the ISR changes the displayed
     // 10-line buffer only when the raster reaches a stripe boundary.
-    let first_event = V_ACTIVE_START + STRIPE_HEIGHT as u16;
+    // Interrupt one raster line before the first switch.
+    let first_event = V_ACTIVE_START + STRIPE_HEIGHT as u16 - 1;
     display.inner().lipcr.write(|w| w.lipos().bits(first_event));
     display.inner().icr.write(|w| w.clif().set_bit());
     display.inner().ier.modify(|_, w| w.lie().set_bit());
@@ -332,8 +318,7 @@ fn LTDC() {
         let refill_is_blue = stripe & 1 == 0;
         let request = 0x8000_0000
             | (refill_is_blue as u32)
-            | ((current_color as u32) << 8)
-            | ((following_color as u32) << 16);
+            | ((following_color as u32) << 8);
         if PENDING_REFILL
             .compare_exchange(0, request, Ordering::AcqRel, Ordering::Relaxed)
             .is_err()
@@ -341,30 +326,36 @@ fn LTDC() {
             REFILL_OVERRUNS.fetch_add(1, Ordering::Relaxed);
         }
 
-        // Bias CFBAR so the current raster line maps to the buffer's guard
-        // row. If the address changes mid-scanline, the guard keeps the
-        // remainder of that line in the previous stripe's color. The next
-        // raster line naturally advances to the first data row.
-        let framebuffer = if stripe == 0 {
-            // The active line counter has reset at frame start. Start at the
-            // first data row so the top scanline is the new frame's color,
-            // not the previous frame's guard color.
-            buffer + FRAMEBUFFER_WIDTH as u32
+        // This interrupt is one line early. Arm the following event now,
+        // then wait until the target line is in horizontal blanking, before
+        // its active pixels begin. CPSR reports the live raster coordinates.
+        let target_line = V_ACTIVE_START + stripe * STRIPE_HEIGHT as u16;
+        let next_stripe = if stripe + 1 == STRIPE_COUNT {
+            0
         } else {
-            let line_offset = stripe as u32 * STRIPE_HEIGHT as u32;
-            buffer.wrapping_sub(line_offset * FRAMEBUFFER_WIDTH as u32)
+            stripe + 1
         };
-        ltdc.layer1.cfbar.write(|w| w.cfbadd().bits(framebuffer));
-
-        // Schedule the next 10-line boundary, wrapping at the next frame.
-        let next_event = if stripe + 1 == STRIPE_COUNT {
-            V_ACTIVE_START
-        } else {
-            V_ACTIVE_START + (stripe + 1) * STRIPE_HEIGHT as u16
-        };
-        ltdc.lipcr.write(|w| w.lipos().bits(next_event));
+        let next_target_line = V_ACTIVE_START + next_stripe * STRIPE_HEIGHT as u16;
+        ltdc.lipcr.write(|w| w.lipos().bits(next_target_line - 1));
         ltdc.ier.modify(|_, w| w.lie().set_bit());
 
-        ltdc.srcr.write(|w| w.imr().set_bit());
+        // Wait through the preceding line. On the target line, update CFBAR
+        // during its horizontal back porch (before active pixels begin).
+        loop {
+            let position = ltdc.cpsr.read().bits();
+            let x = (position >> 16) as u16;
+            let y = position as u16;
+            if y == target_line && x < H_ACTIVE_START {
+                break;
+            }
+            core::hint::spin_loop();
+        }
+
+        // The target line now maps directly to row zero of this 10-line
+        // buffer; no guard row or scanline compensation is required.
+        let framebuffer = buffer.wrapping_sub(
+            stripe as u32 * STRIPE_HEIGHT as u32 * FRAMEBUFFER_WIDTH as u32,
+        );
+        ltdc.layer1.cfbar.write(|w| w.cfbadd().bits(framebuffer));        ltdc.srcr.write(|w| w.imr().set_bit());
     }
 }
