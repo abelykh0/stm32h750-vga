@@ -26,11 +26,11 @@ The LTDC GPIO signals use the supplied board mapping and AF14. PA1 is reassigned
 
 ## Layer 1 CLUT
 
-Layer 1 is prepared for 8-bit indexed color (L8). A 256-entry palette is generated at compile time using the supplied C algorithm and loaded into the LTDC CLUT. The CLUT is enabled, but the layer itself remains disabled until a framebuffer address, dimensions, and window are defined.
+Layer 1 is prepared for 8-bit indexed color (L8). A 256-entry palette is generated at compile time using the supplied C algorithm and loaded into the LTDC CLUT. The CLUT is enabled and Layer 1 displays an eight-bar L8 test pattern in the top 1920×20 pixels. The 38,400-byte framebuffer is placed in AXI SRAM at `0x24000000`, which is accessible to the LTDC bus master; the CPU stack and ordinary data remain in DTCM. The rest of the active display area uses the black LTDC background.
 
 The palette uses the index's low six bits: bits 0–1 select red, bits 2–3 select green, and bits 4–5 select blue. Each channel is expanded using the exact shifts in the original code; this is not a full-range 0–255 expansion.
 
-No external SDRAM initialization or framebuffer allocation is assumed.
+No external SDRAM is required for this test pattern.
 
 ## Build
 
