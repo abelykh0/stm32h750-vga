@@ -14,11 +14,10 @@ const FGOR: usize = 0x10;
 const FGPFCCR: usize = 0x1C;
 const FGCOLR: usize = 0x20;
 const BGPFCCR: usize = 0x24;
-const BGMAR: usize = 0x14;
-const BGOR: usize = 0x18;
+const BGCOLR: usize = 0x28;
 
-// RM0433 DMA2D_CR.MODE = 010: memory-to-memory with PFC and blending.
-const CR_MODE_MEMORY_TO_MEMORY_BLEND: u32 = 0b010 << 16;
+// RM0433 DMA2D_CR.MODE = 101: memory-to-memory blend with fixed BG.
+const CR_MODE_MEMORY_TO_MEMORY_BLEND_FIXED_BG: u32 = 0b101 << 16;
 const INPUT_FORMAT_A8: u32 = 0b1001;
 const INPUT_FORMAT_RGB888: u32 = 0b0001;
 const OPFCCR: usize = 0x34;
@@ -138,12 +137,10 @@ pub fn fill_rgb565_pitched(
     }
 }
 
-/// Composite an A8 glyph over an RGB565 background using normal DMA2D blending.
-///
-/// The existing destination rectangle is copied to a small AXI-SRAM snapshot
-/// first. DMA2D then reads that snapshot as its background layer and writes
-/// the blended result to the destination, avoiding overlapping DMA2D reads
-/// and writes. This is intentionally a diagnostic implementation.
+/// Composite an A8 glyph over a solid RGB565 background using DMA2D's
+/// fixed-background blend mode. A8 supplies per-pixel coverage; FGCOLR and
+/// BGCOLR supply the two colors. This avoids a second memory fetch and any
+/// CPU snapshot of the destination rectangle.
 pub fn blend_a8_glyph(
     source: *const u8,
     destination: *mut u16,
@@ -151,7 +148,7 @@ pub fn blend_a8_glyph(
     height: u16,
     destination_pitch: u16,
     foreground: u16,
-    _background: u16,
+    background: u16,
 ) -> bool {
     if source.is_null()
         || destination.is_null()
@@ -166,17 +163,6 @@ pub fn blend_a8_glyph(
         core::hint::spin_loop();
     }
 
-    let scratch = unsafe { core::ptr::addr_of_mut!(GLYPH_BACKGROUND.0).cast::<u16>() };
-    for y in 0..height as usize {
-        unsafe {
-            core::ptr::copy_nonoverlapping(
-                destination.add(y * destination_pitch as usize),
-                scratch.add(y * width as usize),
-                width as usize,
-            );
-        }
-    }
-
     let rgb888 = |color: u16| -> u32 {
         let red5 = ((color >> 11) & 0x1F) as u32;
         let green6 = ((color >> 5) & 0x3F) as u32;
@@ -188,21 +174,20 @@ pub fn blend_a8_glyph(
     };
 
     write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
-    write_register(CR, CR_MODE_MEMORY_TO_MEMORY_BLEND);
+    write_register(CR, CR_MODE_MEMORY_TO_MEMORY_BLEND_FIXED_BG);
     write_register(FGMAR, source as u32);
     write_register(FGOR, 0);
     write_register(FGPFCCR, INPUT_FORMAT_A8);
     write_register(FGCOLR, rgb888(foreground));
-    write_register(BGMAR, scratch as u32);
-    write_register(BGOR, 0);
-    write_register(BGPFCCR, OUTPUT_FORMAT_RGB565);
+    write_register(BGPFCCR, INPUT_FORMAT_RGB888);
+    write_register(BGCOLR, rgb888(background));
     write_register(OPFCCR, OUTPUT_FORMAT_RGB565);
     write_register(OMAR, destination as u32);
     write_register(OOR, (destination_pitch - width) as u32);
     write_register(NLR, ((height as u32) << 16) | width as u32);
 
     cortex_m::asm::dsb();
-    write_register(CR, CR_MODE_MEMORY_TO_MEMORY_BLEND | CR_START);
+    write_register(CR, CR_MODE_MEMORY_TO_MEMORY_BLEND_FIXED_BG | CR_START);
 
     loop {
         let status = read_register(ISR);
