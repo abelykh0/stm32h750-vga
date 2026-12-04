@@ -24,7 +24,13 @@ The timing generator is configured for 1920×1080 at 60 Hz:
 
 The LTDC GPIO signals use the supplied board mapping and AF14. PA1 is reassigned from the board LED to LTDC_R2.
 
-The current implementation initializes the pixel clock, LTDC timing generator, and pins. It does not yet configure a framebuffer layer or CLUT: those require the actual framebuffer dimensions/address and memory configuration. No external SDRAM initialization is assumed.
+## Layer 1 CLUT
+
+Layer 1 is prepared for 8-bit indexed color (L8). A 256-entry palette is generated at compile time using the supplied C algorithm and loaded into the LTDC CLUT. The CLUT is enabled, but the layer itself remains disabled until a framebuffer address, dimensions, and window are defined.
+
+The palette uses the index's low six bits: bits 0–1 select red, bits 2–3 select green, and bits 4–5 select blue. Each channel is expanded using the exact shifts in the original code; this is not a full-range 0–255 expansion.
+
+No external SDRAM initialization or framebuffer allocation is assumed.
 
 ## Build
 
