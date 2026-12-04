@@ -64,11 +64,6 @@ fn prepare_framebuffers() -> (u32, u32) {
 }
 
 
-/// Most recent CPU cycle count for one stripe render.
-pub fn last_draw_cycles() -> u32 {
-    LAST_DRAW_CYCLES.load(Ordering::Relaxed)
-}
-
 
 /// Refill the buffer that the LTDC has just stopped displaying.
 pub fn service_buffer_updates() {
@@ -84,10 +79,7 @@ pub fn service_buffer_updates() {
     };
     let stripe_index = ((request >> 8) & 0x3F) as u16;
     let buffer = buffer_address as *mut u16;
-    // The renderer reports CPU glyph-expansion cycles only; DMA2D performs
-    // background fills independently in hardware.
-    let cpu_cycles = crate::font::draw_stripe(buffer, stripe_index);
-    LAST_DRAW_CYCLES.store(cpu_cycles, Ordering::Relaxed);
+    let _cpu_cycles = crate::font::draw_stripe(buffer, stripe_index);
 }
 fn reload_immediately(display: &hal_ltdc::Ltdc) {
     display.inner().srcr.write(|w| w.imr().set_bit());
