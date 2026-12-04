@@ -67,26 +67,13 @@ fn prepare_framebuffers() -> (u32, u32) {
     let blue_guard = unsafe { red.add(STRIPE_BUFFER_SIZE) };
     let blue = unsafe { blue_guard.add(FRAMEBUFFER_ROW_BYTES) };
 
-    // Initial diagnostic background: uniform dark blue across both buffers.
-    // The renderer draws only the first 30 cells when a stripe is refilled.
-    let _ = crate::dma2d::fill_rgb565_pitched(
-        red as *mut u16,
-        H_ACTIVE,
-        STRIPE_HEIGHT as u16,
-        H_ACTIVE,
-        0x0010,
-    );
-    let _ = crate::dma2d::fill_rgb565_pitched(
-        blue as *mut u16,
-        H_ACTIVE,
-        STRIPE_HEIGHT as u16,
-        H_ACTIVE,
-        0x0010,
-    );
-
-    // Previous initial text rendering is intentionally disabled for this test.
-    // crate::font::draw_stripe(red as *mut u16, 0);
-    // crate::font::draw_stripe(blue as *mut u16, 1);
+    // Render the first two stripes before the first refill request arrives.
+    // Start each render at its private guard row so the LTDC transition
+    // can consume the boundary scanline without repeating a glyph row.
+    unsafe {
+        crate::font::draw_stripe((red as *mut u16).sub(FRAMEBUFFER_WIDTH), 0);
+        crate::font::draw_stripe((blue as *mut u16).sub(FRAMEBUFFER_WIDTH), 1);
+    }
 
     (blue as u32, red as u32)
 }
@@ -107,7 +94,12 @@ pub fn service_buffer_updates() {
     };
     let stripe_index = ((request >> 8) & 0x3F) as u16;
     let buffer = buffer_address as *mut u16;
-    let draw_cycles = crate::font::draw_stripe(buffer, stripe_index);
+    // Render from the guard row: the first scanline is available at the
+    // stripe boundary, followed by the remaining 23 rows in the buffer.
+    let draw_cycles = crate::font::draw_stripe(
+        unsafe { buffer.sub(FRAMEBUFFER_WIDTH) },
+        stripe_index,
+    );
     // Exclude the CPU-rendered diagnostic row from DMA2D stripe timing.
     if stripe_index != 1 {
         LAST_DRAW_CYCLES.store(draw_cycles, Ordering::Relaxed);
@@ -343,10 +335,14 @@ fn LTDC() {
         // At frame start this is the shared row before red; when the frame
         // parity selects blue, it is red's final row. The line offset then
         // advances from the guard to row zero of the selected stripe.
-        // Test B: keep the stripe-relative line offset, but remove the
-        // one-row guard bias. This isolates the CFBAR row-address adjustment.
+        // Bias CFBAR by one guard row as well as the stripe's vertical
+        // offset. The LTDC's boundary-line fetch then lands on the guard,
+        // and the following scanline starts at data row zero.
+        let guard_offset = FRAMEBUFFER_ROW_BYTES as u32;
         let line_offset = stripe as u32 * STRIPE_HEIGHT as u32 * FRAMEBUFFER_ROW_BYTES as u32;
-        let framebuffer = buffer.wrapping_sub(line_offset);
+        let framebuffer = buffer
+            .wrapping_sub(guard_offset)
+            .wrapping_sub(line_offset);
         ltdc.layer1.cfbar.write(|w| w.cfbadd().bits(framebuffer));
 
         // Schedule the next 24-line boundary, wrapping at the next frame.
