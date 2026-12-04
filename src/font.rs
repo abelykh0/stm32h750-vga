@@ -351,33 +351,6 @@ pub fn init() {
     }
 }
 
-/// CPU fallback for a single glyph when DMA2D reports a transfer error.
-fn draw_glyph_cpu(buffer: *mut u16, glyph_x: usize, glyph_index: usize, foreground: u16) {
-    let glyph_rows = &GLYPHS[glyph_index];
-    for y in 0..FONT_HEIGHT {
-        let bits = glyph_rows[y];
-        let mut x = 0;
-        while x < FONT_WIDTH {
-            if bits & (0x8000 >> x) == 0 {
-                x += 1;
-                continue;
-            }
-            let run_start = x;
-            while x < FONT_WIDTH && bits & (0x8000 >> x) != 0 {
-                x += 1;
-            }
-            let run_width = x - run_start;
-            let pixels = unsafe {
-                core::slice::from_raw_parts_mut(
-                    buffer.add(y * 1920 + glyph_x + run_start),
-                    run_width,
-                )
-            };
-            pixels.fill(foreground);
-        }
-    }
-}
-
 /// Draw one character row (one 24-line LTDC stripe).
 ///
 /// `buffer` points to the guard row immediately before the stripe's
@@ -391,54 +364,28 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
     }
 
     let cells = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) };
-
-    // Backgrounds are constant across each character cell. Merge adjacent
-    // cells with identical backgrounds into one pitched DMA2D rectangle.
-    let mut column = 0;
-    while column < TEXT_COLUMNS {
-        let background = cells[row * TEXT_COLUMNS + column].background;
-        let run_start = column;
-        column += 1;
-        while column < TEXT_COLUMNS
-            && cells[row * TEXT_COLUMNS + column].background == background
-        {
-            column += 1;
-        }
-
-        let run_width = (column - run_start) * CELL_WIDTH;
-        let destination = unsafe { buffer.add(run_start * CELL_WIDTH) };
-        let filled = crate::dma2d::fill_rgb565_pitched(
-            destination,
-            run_width as u16,
-            CELL_HEIGHT as u16,
-            1920,
-            background,
-        );
-
-        // Keep a safe fallback if DMA2D reports a transfer error.
-        if !filled {
-            for y in 0..CELL_HEIGHT {
-                let line = unsafe {
-                    core::slice::from_raw_parts_mut(
-                        destination.add(y * 1920),
-                        run_width,
-                    )
-                };
-                line.fill(background);
-            }
-        }
-    }
-
-    // Keep the offset experiment to one DMA2D glyph per stripe. The stripe
-    // deadline is only 24 scanlines (~355 us); issuing 160 synchronous DMA2D
-    // transfers per stripe can leave the inactive buffer only partly rendered.
-    // Render the remaining glyphs on the CPU so the stripe is complete.
     let cpu_start = cortex_m::peripheral::DWT::cycle_count();
+
+    // Clear the entire stripe with DMA2D. Never fall back to CPU framebuffer
+    // writes: a partial CPU refill can be exposed when LTDC reuses the buffer.
+    let background = cells[row * TEXT_COLUMNS].background;
+    let _ = crate::dma2d::fill_rgb565_pitched(
+        buffer,
+        (TEXT_COLUMNS * CELL_WIDTH) as u16,
+        CELL_HEIGHT as u16,
+        1920,
+        background,
+    );
+
+    // Expand each 1-bit glyph into one reusable RGB565 source tile, then let
+    // DMA2D perform every framebuffer write using the destination pitch.
+    // copy_rgb565_pitched is synchronous, so the tile is not reused until the
+    // previous transfer has completed.
+    let source = unsafe {
+        core::ptr::addr_of_mut!(TEST_RGB565_GLYPH.0).cast::<u16>()
+    };
     for column in 0..TEXT_COLUMNS {
         let cell = cells[row * TEXT_COLUMNS + column];
-        let cell_x = column * CELL_WIDTH;
-        let glyph_x = cell_x + FONT_X_OFFSET;
-        let destination = unsafe { buffer.add(glyph_x) };
         let code = if (32..=126).contains(&cell.character) {
             cell.character
         } else {
@@ -446,35 +393,29 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
         };
         let glyph_index = (code - 32) as usize;
 
-        if column == 0 {
-            // Expand only the first glyph into the reusable RGB565 source tile.
-            let source = unsafe {
-                core::ptr::addr_of_mut!(TEST_RGB565_GLYPH.0).cast::<u16>()
-            };
-            for y in 0..FONT_HEIGHT {
-                let bits = GLYPHS[glyph_index][y];
-                for x in 0..FONT_WIDTH {
-                    let pixel = if bits & (0x8000 >> x) != 0 {
-                        cell.foreground
-                    } else {
-                        cell.background
-                    };
-                    unsafe { source.add(y * FONT_WIDTH + x).write(pixel) };
-                }
+        for y in 0..FONT_HEIGHT {
+            let bits = GLYPHS[glyph_index][y];
+            for x in 0..FONT_WIDTH {
+                let pixel = if bits & (0x8000 >> x) != 0 {
+                    cell.foreground
+                } else {
+                    cell.background
+                };
+                unsafe { source.add(y * FONT_WIDTH + x).write(pixel) };
             }
-
-            if !crate::dma2d::copy_rgb565_pitched(
-                source,
-                destination,
-                FONT_WIDTH as u16,
-                FONT_HEIGHT as u16,
-                1920,
-            ) {
-                draw_glyph_cpu(buffer, glyph_x, glyph_index, cell.foreground);
-            }
-        } else {
-            draw_glyph_cpu(buffer, glyph_x, glyph_index, cell.foreground);
         }
+
+        let destination = unsafe {
+            buffer.add(column * CELL_WIDTH + FONT_X_OFFSET)
+        };
+        // On transfer error leave this glyph blank; do not draw it on CPU.
+        let _ = crate::dma2d::copy_rgb565_pitched(
+            source,
+            destination,
+            FONT_WIDTH as u16,
+            FONT_HEIGHT as u16,
+            1920,
+        );
     }
 
     cortex_m::peripheral::DWT::cycle_count().wrapping_sub(cpu_start)
