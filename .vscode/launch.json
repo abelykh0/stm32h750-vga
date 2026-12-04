@@ -1,0 +1,21 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "STM32H750: Debug",
+      "type": "probe-rs-debug",
+      "request": "launch",
+      "preLaunchTask": "cargo build (debug)",
+      "chip": "STM32H750VBTx",
+      "flashingConfig": {
+        "flashingEnabled": true
+      },
+      "coreConfigs": [
+        {
+          "coreIndex": 0,
+          "programBinary": "${workspaceFolder}/target/thumbv7em-none-eabihf/debug/stm32h750-blinky"
+        }
+      ]
+    }
+  ]
+}
