@@ -6,10 +6,20 @@ use stm32h7xx_hal::{
     ltdc as hal_ltdc,
     pac,
     prelude::*,
-    rcc::Ccdr,
+    rcc::{Ccdr, PllConfigStrategy, Rcc},
 };
 
 const PIXEL_CLOCK_HZ: u32 = 148_500_000;
+
+/// Add the LTDC pixel-clock requirement to the RCC builder.
+///
+/// The HAL starts PLL3 so the LTDC peripheral can be initialized. Its
+/// automatically selected dividers are replaced with the fixed values in
+/// `configure_pixel_pll()` immediately before LTDC setup.
+pub fn configure_rcc(rcc: Rcc) -> Rcc {
+    rcc.pll3_strategy(PllConfigStrategy::Iterative)
+        .pll3_r_ck(PIXEL_CLOCK_HZ.Hz())
+}
 
 const H_SYNC: u16 = 44;
 const H_BACK_PORCH: u16 = 148;
