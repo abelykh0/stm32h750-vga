@@ -17,8 +17,8 @@ const BGPFCCR: usize = 0x24;
 const BGMAR: usize = 0x14;
 const BGOR: usize = 0x18;
 
-// RM0433 DMA2D_CR.MODE = 011: memory-to-memory with PFC and blending.
-const CR_MODE_MEMORY_TO_MEMORY_BLEND: u32 = 0b011 << 16;
+// RM0433 DMA2D_CR.MODE = 010: memory-to-memory with PFC and blending.
+const CR_MODE_MEMORY_TO_MEMORY_BLEND: u32 = 0b010 << 16;
 const INPUT_FORMAT_A8: u32 = 0b1001;
 const INPUT_FORMAT_RGB888: u32 = 0b0001;
 const OPFCCR: usize = 0x34;
