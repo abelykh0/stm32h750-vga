@@ -41,6 +41,23 @@ static mut RED_BUFFER: StripeBuffer = StripeBuffer([0; STRIPE_BUFFER_SIZE]);
 static BLUE_BUFFER_ADDRESS: AtomicU32 = AtomicU32::new(0);
 static RED_BUFFER_ADDRESS: AtomicU32 = AtomicU32::new(0);
 static CURRENT_STRIPE: AtomicU16 = AtomicU16::new(0);
+static CURRENT_COLOR: AtomicU16 = AtomicU16::new(0);
+static PENDING_REFILL: AtomicU32 = AtomicU32::new(0);
+static REFILL_OVERRUNS: AtomicU32 = AtomicU32::new(0);
+
+const COLOR_SEQUENCE: [u8; 11] = [
+    0x00, // BLACK
+    0x10, // B01
+    0x20, // B10
+    0x30, // B11
+    0x01, // R01
+    0x02, // R10
+    0x03, // R11
+    0x04, // G01
+    0x08, // G10
+    0x0C, // G11
+    0x3F, // WHITE
+];
 
 fn prepare_framebuffers() -> (u32, u32) {
     let (blue, red) = unsafe {
@@ -51,37 +68,49 @@ fn prepare_framebuffers() -> (u32, u32) {
     };
 
     // The .axisram section is NOLOAD, so initialize both buffers explicitly.
+    // Red starts with BLACK; blue is preloaded with the next stripe, B01.
+    // Each guard row matches the color immediately preceding that buffer.
     unsafe {
-        // Each buffer starts with one guard row in the previous stripe's
-        // color, followed by ten rows in this buffer's color.
-        blue.write_bytes(0x30, STRIPE_BUFFER_SIZE); // Default blue contents.
-        red.write_bytes(0x03, STRIPE_BUFFER_SIZE);  // Red stripe contents.
-        red.write_bytes(0x03, FRAMEBUFFER_WIDTH);   // Match the first red data row.
-        blue.write_bytes(0x10, FRAMEBUFFER_WIDTH);  // Match the first blue data row (B01).
-
-        // Test pattern in the ten visible rows of the second (blue) buffer.
-        // Index layout is xxBBGGRR: B in bits 5:4, G in 3:2, R in 1:0.
-        let row_colors = [
-            0x10, // B01
-            0x20, // B10
-            0x30, // B11
-            0x04, // G01
-            0x08, // G10
-            0x0C, // G11
-            0x01, // R01
-            0x08, // G10
-            0x0C, // G11
-            0x3F, // WHITE
-        ];
-        for (row, color) in row_colors.into_iter().enumerate() {
-            blue.add(FRAMEBUFFER_WIDTH * (row + 1))
-                .write_bytes(color, FRAMEBUFFER_WIDTH);
-        }
+        red.write_bytes(0x3F, FRAMEBUFFER_WIDTH); // Previous stripe: WHITE.
+        red.add(FRAMEBUFFER_WIDTH).write_bytes(
+            COLOR_SEQUENCE[0],
+            FRAMEBUFFER_WIDTH * STRIPE_HEIGHT,
+        );
+        blue.write_bytes(COLOR_SEQUENCE[0], FRAMEBUFFER_WIDTH); // Guard: BLACK.
+        blue.add(FRAMEBUFFER_WIDTH).write_bytes(
+            COLOR_SEQUENCE[1],
+            FRAMEBUFFER_WIDTH * STRIPE_HEIGHT,
+        );
     }
 
     (blue as u32, red as u32)
 }
 
+
+/// Refill the buffer that the LTDC has just stopped displaying.
+pub fn service_buffer_updates() {
+    let request = PENDING_REFILL.swap(0, Ordering::AcqRel);
+    if request == 0 {
+        return;
+    }
+
+    let buffer_address = if request & 1 == 0 {
+        RED_BUFFER_ADDRESS.load(Ordering::Relaxed)
+    } else {
+        BLUE_BUFFER_ADDRESS.load(Ordering::Relaxed)
+    };
+    let guard_color = ((request >> 8) & 0x3F) as u8;
+    let stripe_color = ((request >> 16) & 0x3F) as u8;
+
+    let buffer = buffer_address as *mut u8;
+    unsafe {
+        buffer.write_bytes(guard_color, FRAMEBUFFER_WIDTH);
+        buffer.add(FRAMEBUFFER_WIDTH).write_bytes(
+            stripe_color,
+            FRAMEBUFFER_WIDTH * STRIPE_HEIGHT,
+        );
+    }
+}
 fn reload_immediately(display: &hal_ltdc::Ltdc) {
     display.inner().srcr.write(|w| w.imr().set_bit());
 
@@ -248,6 +277,9 @@ pub fn init(
     BLUE_BUFFER_ADDRESS.store(blue_framebuffer, Ordering::Relaxed);
     RED_BUFFER_ADDRESS.store(red_framebuffer, Ordering::Relaxed);
     CURRENT_STRIPE.store(0, Ordering::Relaxed);
+    CURRENT_COLOR.store(0, Ordering::Relaxed);
+    PENDING_REFILL.store(0, Ordering::Relaxed);
+    REFILL_OVERRUNS.store(0, Ordering::Relaxed);
     // Skip the red buffer's guard row for the initial stripe.
     configure_layer(&display, red_framebuffer + FRAMEBUFFER_WIDTH as u32);
 
@@ -277,11 +309,32 @@ fn LTDC() {
         let stripe = if next >= STRIPE_COUNT { 0 } else { next };
         CURRENT_STRIPE.store(stripe, Ordering::Relaxed);
 
+        let color_index = (CURRENT_COLOR.load(Ordering::Relaxed) + 1)
+            % COLOR_SEQUENCE.len() as u16;
+        CURRENT_COLOR.store(color_index, Ordering::Relaxed);
+        let current_color = COLOR_SEQUENCE[color_index as usize];
+        let following_color =
+            COLOR_SEQUENCE[(color_index as usize + 1) % COLOR_SEQUENCE.len()];
+
         let buffer = if stripe & 1 == 0 {
             RED_BUFFER_ADDRESS.load(Ordering::Relaxed)
         } else {
             BLUE_BUFFER_ADDRESS.load(Ordering::Relaxed)
         };
+
+        // The buffer not selected for this stripe has just become inactive.
+        // Prepare it for the stripe after the one currently being displayed.
+        let refill_is_blue = stripe & 1 == 0;
+        let request = 0x8000_0000
+            | (refill_is_blue as u32)
+            | ((current_color as u32) << 8)
+            | ((following_color as u32) << 16);
+        if PENDING_REFILL
+            .compare_exchange(0, request, Ordering::AcqRel, Ordering::Relaxed)
+            .is_err()
+        {
+            REFILL_OVERRUNS.fetch_add(1, Ordering::Relaxed);
+        }
 
         // Bias CFBAR so the current raster line maps to the buffer's guard
         // row. If the address changes mid-scanline, the guard keeps the
