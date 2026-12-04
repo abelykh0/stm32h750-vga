@@ -46,6 +46,7 @@ static RED_BUFFER_ADDRESS: AtomicU32 = AtomicU32::new(0);
 static TOTAL_STRIPES: AtomicU32 = AtomicU32::new(0);
 static PENDING_REFILL: AtomicU32 = AtomicU32::new(0);
 static REFILL_OVERRUNS: AtomicU32 = AtomicU32::new(0);
+static LAST_DRAW_CYCLES: AtomicU32 = AtomicU32::new(0);
 
 
 fn prepare_framebuffers() -> (u32, u32) {
@@ -65,6 +66,11 @@ fn prepare_framebuffers() -> (u32, u32) {
 }
 
 
+/// Most recent CPU cycle count for one stripe render.
+pub fn last_draw_cycles() -> u32 {
+    LAST_DRAW_CYCLES.load(Ordering::Relaxed)
+}
+
 /// Refill the buffer that the LTDC has just stopped displaying.
 pub fn service_buffer_updates() {
     let request = PENDING_REFILL.swap(0, Ordering::AcqRel);
@@ -79,11 +85,16 @@ pub fn service_buffer_updates() {
     };
     let stripe_index = ((request >> 8) & 0x3F) as u16;
     let buffer = buffer_address as *mut u16;
+    let start = cortex_m::peripheral::DWT::cycle_count();
     unsafe {
         // Fill all 24 rows that LTDC reads from this buffer. The guard row
         // is retained in the allocation but is not part of the displayed data.
         crate::font::draw_stripe(buffer, stripe_index);
     }
+    LAST_DRAW_CYCLES.store(
+        cortex_m::peripheral::DWT::cycle_count().wrapping_sub(start),
+        Ordering::Relaxed,
+    );
 }
 fn reload_immediately(display: &hal_ltdc::Ltdc) {
     display.inner().srcr.write(|w| w.imr().set_bit());
