@@ -37,22 +37,6 @@ const IFCR_CLEAR_TRANSFER_FLAGS: u32 = ISR_TRANSFER_COMPLETE | ISR_TRANSFER_ERRO
 const IFCR_CLEAR_GLYPH_FLAGS: u32 = IFCR_CLEAR_TRANSFER_FLAGS | ISR_CONFIGURATION_ERROR;
 const OUTPUT_FORMAT_RGB565: u32 = 0b0010;
 
-use core::sync::atomic::{AtomicU32, Ordering};
-
-const DIAG_REGISTER_COUNT: usize = 11;
-static DIAG_REGISTERS: [AtomicU32; DIAG_REGISTER_COUNT] =
-    [const { AtomicU32::new(0) }; DIAG_REGISTER_COUNT];
-
-/// Return the captured register configuration from the direct pitched glyph
-/// transfer (not the later contiguous-scratch transfers).
-pub fn diagnostic_registers() -> [u32; DIAG_REGISTER_COUNT] {
-    let mut values = [0u32; DIAG_REGISTER_COUNT];
-    for (index, value) in values.iter_mut().enumerate() {
-        *value = DIAG_REGISTERS[index].load(Ordering::Relaxed);
-    }
-    values
-}
-
 #[repr(align(32))]
 struct GlyphBackground([u16; 12 * 24]);
 
@@ -367,21 +351,29 @@ pub fn copy_rgb565_pitched(
         return false;
     }
 
+    // Mirror ST AN5051 §7.3: HAL_DMA2D_Init, HAL_DMA2D_ConfigLayer,
+    // then HAL_DMA2D_Start for an RGB565-to-RGB565 M2M transfer.
+    // Init: Mode=M2M, ColorMode=RGB565, OutputOffset=pitch-width.
+    // ConfigLayer(FG): InputColorMode=RGB565, InputOffset=0.
+    // Start: NLR, OMAR, FGMAR, then enable.
     while read_register(CR) & CR_START != 0 {
         core::hint::spin_loop();
     }
-
     write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
-    // LOM=0: FGOR and OOR are measured in pixels.
-    write_register(CR, 0);
-    write_register(FGMAR, source as u32);
-    write_register(FGOR, 0);
-    // Explicitly select RGB565 input; the previous glyph operation leaves A8 here.
-    write_register(FGPFCCR, INPUT_FORMAT_RGB565);
+
+    // HAL_DMA2D_Init equivalent.
+    write_register(CR, CR_MODE_MEMORY_TO_MEMORY);
     write_register(OPFCCR, OUTPUT_FORMAT_RGB565);
-    write_register(OMAR, destination as u32);
     write_register(OOR, (destination_pitch - width) as u32);
+
+    // HAL_DMA2D_ConfigLayer equivalent for foreground layer 1.
+    write_register(FGPFCCR, INPUT_FORMAT_RGB565);
+    write_register(FGOR, 0);
+
+    // HAL_DMA2D_Start equivalent.
     write_register(NLR, ((height as u32) << 16) | width as u32);
+    write_register(OMAR, destination as u32);
+    write_register(FGMAR, source as u32);
 
     cortex_m::asm::dsb();
     write_register(CR, CR_MODE_MEMORY_TO_MEMORY | CR_START);
@@ -452,15 +444,6 @@ pub fn blend_a8_glyph(
     write_register(OMAR, destination as u32);
     write_register(OOR, ((destination_pitch - width) as u32) * 2);
     write_register(NLR, ((height as u32) << 16) | width as u32);
-
-    // Preserve the direct-output configuration before subsequent glyphs
-    // overwrite DMA2D's live registers with the contiguous-tile settings.
-    if destination_pitch != width {
-        let offsets = [CR, FGMAR, FGOR, FGPFCCR, FGCOLR, BGPFCCR, BGCOLR, OPFCCR, OMAR, OOR, NLR];
-        for (index, offset) in offsets.iter().enumerate() {
-            DIAG_REGISTERS[index].store(read_register(*offset), Ordering::Relaxed);
-        }
-    }
 
     cortex_m::asm::dsb();
     write_register(CR, mode | CR_START);
