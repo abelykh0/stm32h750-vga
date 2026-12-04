@@ -497,7 +497,7 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
         let destination = unsafe { buffer.add(glyph_x) };
         let rendered = if column == 0 {
             // Use the alternating red/blue row pattern only for the first cell.
-            crate::dma2d::copy_rgb565_pitched(
+            crate::dma2d::copy_rgb565_contiguous_then_copy(
                 TEST_RGB565_GLYPH.0.as_ptr(),
                 destination,
                 FONT_WIDTH as u16,
