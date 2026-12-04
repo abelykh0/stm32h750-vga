@@ -151,7 +151,7 @@ fn main() -> ! {
     assert_eq!(ccdr.clocks.pll3_r_ck().unwrap().raw(), PIXEL_CLOCK_HZ);
 
     // LTDC pin mapping supplied for this board. All signals use AF14.
-    // PA1 is intentionally reassigned from the board LED to LTDC_R2.
+    // PA1 is reserved for the board LED; LTDC_R2 is not connected.
     let gpioa = dp.GPIOA.split(ccdr.peripheral.GPIOA);
     let gpiob = dp.GPIOB.split(ccdr.peripheral.GPIOB);
     let gpioc = dp.GPIOC.split(ccdr.peripheral.GPIOC);
@@ -159,7 +159,7 @@ fn main() -> ! {
     let gpioe = dp.GPIOE.split(ccdr.peripheral.GPIOE);
 
     let _ltdc_pc0 = gpioc.pc0.into_alternate::<14>().speed(Speed::VeryHigh); // R5
-    let _ltdc_pa1 = gpioa.pa1.into_alternate::<14>().speed(Speed::VeryHigh); // R2
+    let mut led = gpioa.pa1.into_push_pull_output();
     let _ltdc_pa3 = gpioa.pa3.into_alternate::<14>().speed(Speed::VeryHigh); // B5
     let _ltdc_pa4 = gpioa.pa4.into_alternate::<14>().speed(Speed::VeryHigh); // VSYNC
     let _ltdc_pa5 = gpioa.pa5.into_alternate::<14>().speed(Speed::VeryHigh); // R4
@@ -206,6 +206,9 @@ fn main() -> ! {
 
     let mut delay = cp.SYST.delay(ccdr.clocks);
     loop {
-        delay.delay_ms(1000_u16);
+        led.set_high();
+        delay.delay_ms(500_u16);
+        led.set_low();
+        delay.delay_ms(500_u16);
     }
 }
