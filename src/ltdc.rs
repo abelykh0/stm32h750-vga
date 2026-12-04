@@ -310,12 +310,6 @@ fn LTDC() {
         // frame, but the color sequence deliberately does not.
         let total = TOTAL_STRIPES.fetch_add(1, Ordering::Relaxed) + 1;
         let stripe = (total % STRIPE_COUNT as u32) as u16;
-        let next_stripe = if stripe + 1 == STRIPE_COUNT {
-            0
-        } else {
-            stripe + 1
-        };
-
         // Three slots rotate in stripe order. Since 45 is divisible by 3,
         // this mapping remains aligned across frame boundaries.
         let active_slot = (total % STRIPE_BUFFER_COUNT as u32) as usize;
