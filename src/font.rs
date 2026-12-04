@@ -245,6 +245,11 @@ pub fn init() {
 }
 
 /// Draw one character row (one 24-line LTDC stripe).
+///
+/// This renderer uses CPU stores because each cell row is separated by the
+/// full framebuffer pitch. DMA2D's current solid-fill helper assumes tightly
+/// packed rows and is therefore unsuitable for a 16x24 cell in a 1920-pixel
+/// stripe buffer.
 pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) {
     let row = stripe_index as usize;
     if row >= TEXT_ROWS {
@@ -255,37 +260,24 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) {
     for column in 0..TEXT_COLUMNS {
         let cell = cells[row * TEXT_COLUMNS + column];
         let cell_x = column * CELL_WIDTH;
-        let cell_pixels = cell_x;
-
-        // Paint this cell's stored background before its glyph.
-        let background = unsafe { buffer.add(cell_pixels) };
-        if !crate::dma2d::fill_rgb565(
-            background,
-            CELL_WIDTH as u16,
-            CELL_HEIGHT as u16,
-            cell.background,
-        ) {
-            unsafe {
-                for y in 0..CELL_HEIGHT {
-                    core::slice::from_raw_parts_mut(
-                        buffer.add(y * 1920 + cell_pixels),
-                        CELL_WIDTH,
-                    ).fill(cell.background);
-                }
-            }
-        }
-
+        let glyph_x = cell_x + FONT_X_OFFSET;
         let code = if (32..=126).contains(&cell.character) {
             cell.character
         } else {
             b'?'
         };
         let glyph_rows = &GLYPHS[(code - 32) as usize];
-        let glyph_x = cell_x + FONT_X_OFFSET;
 
-        for y in 0..FONT_HEIGHT {
+        for y in 0..CELL_HEIGHT {
+            let line = unsafe {
+                core::slice::from_raw_parts_mut(
+                    buffer.add(y * 1920 + cell_x),
+                    CELL_WIDTH,
+                )
+            };
+            line.fill(cell.background);
+
             let bits = glyph_rows[y];
-            let row_start = y * 1920 + glyph_x;
             let mut x = 0;
             while x < FONT_WIDTH {
                 if bits & (0x8000 >> x) == 0 {
@@ -298,19 +290,13 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) {
                     x += 1;
                 }
                 let run_width = x - run_start;
-                let destination = unsafe { buffer.add(row_start + run_start) };
-
-                if !crate::dma2d::fill_rgb565(
-                    destination,
-                    run_width as u16,
-                    1,
-                    cell.foreground,
-                ) {
-                    unsafe {
-                        core::slice::from_raw_parts_mut(destination, run_width)
-                            .fill(cell.foreground);
-                    }
-                }
+                let foreground = unsafe {
+                    core::slice::from_raw_parts_mut(
+                        buffer.add(y * 1920 + glyph_x + run_start),
+                        run_width,
+                    )
+                };
+                foreground.fill(cell.foreground);
             }
         }
     }
