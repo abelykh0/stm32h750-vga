@@ -25,7 +25,7 @@ const LTDC_PIXEL_FORMAT_RGB565: u8 = 2;
 const BYTES_PER_PIXEL: usize = 2;
 
 const FRAMEBUFFER_WIDTH: usize = H_ACTIVE as usize;
-const STRIPE_HEIGHT: usize = 28;
+const STRIPE_HEIGHT: usize = 24;
 // Ceiling division: 38 full 28-line stripes plus a final 16-line stripe.
 const STRIPE_COUNT: u16 = (V_ACTIVE + STRIPE_HEIGHT as u16 - 1) / STRIPE_HEIGHT as u16;
 const V_ACTIVE_START: u16 = V_SYNC + V_BACK_PORCH + 1;
