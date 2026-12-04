@@ -231,18 +231,40 @@ const GLYPHS: [[u16; FONT_HEIGHT]; 96] = [
     [0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0xFFF0, 0xFFF0, 0xFFF0, 0xFFF0, 0xFFF0, 0xFFF0, 0xFFF0, 0xFFF0, 0xFFF0, 0xFFF0, 0xFFF0, 0xFFF0],
 ];
 
-// Expand the 1-bit source glyphs into an A8 coverage table at compile time.
-// Each pixel is either transparent (0) or fully covered (255); colors remain
-// per TextCell and are supplied independently to DMA2D for every character.
-const GLYPH_PIXELS: usize = FONT_WIDTH * FONT_HEIGHT;
-// 12×24 RGB565 staging tile. The CPU expands each bitmap into this aligned
-// AXI-SRAM buffer; DMA2D performs the framebuffer transfer.
-#[repr(align(32))]
-struct TestRgb565Glyph([u16; GLYPH_PIXELS]);
+// Pre-expand the 1-bit font into packed A4 coverage at compile time.
+// The immutable table resides in flash (.rodata), not RAM. Each row is
+// 12 pixels = 6 bytes; pixel 0 occupies the low nibble, pixel 1 the high nibble.
+const A4_GLYPH_BYTES: usize = FONT_WIDTH * FONT_HEIGHT / 2;
 
-// AXI SRAM is linked as NOLOAD, so initialize this DMA source at runtime.
-#[unsafe(link_section = ".axisram")]
-static mut TEST_RGB565_GLYPH: TestRgb565Glyph = TestRgb565Glyph([0; GLYPH_PIXELS]);
+const fn build_a4_glyphs() -> [[u8; A4_GLYPH_BYTES]; 96] {
+    let mut output = [[0u8; A4_GLYPH_BYTES]; 96];
+    let mut glyph = 0;
+    while glyph < 96 {
+        let mut y = 0;
+        while y < FONT_HEIGHT {
+            let mut x = 0;
+            while x < FONT_WIDTH {
+                let alpha = if GLYPHS[glyph][y] & (0x8000 >> x) != 0 {
+                    0x0F
+                } else {
+                    0x00
+                };
+                let index = y * (FONT_WIDTH / 2) + x / 2;
+                if x & 1 == 0 {
+                    output[glyph][index] |= alpha;
+                } else {
+                    output[glyph][index] |= alpha << 4;
+                }
+                x += 1;
+            }
+            y += 1;
+        }
+        glyph += 1;
+    }
+    output
+}
+
+static GLYPHS_A4: [[u8; A4_GLYPH_BYTES]; 96] = build_a4_glyphs();
 
 /// Initialize a 256-color RGB332 palette test:
 /// 8 columns × 32 rows; each entry shows its 8-bit binary index and a color bar.
@@ -336,9 +358,8 @@ pub fn set_timing_diagnostic(
     }
 }
 
-/// Draw one 24-line text row. Every one of the 160 text cells follows
-/// the identical CPU-expand + DMA2D-pitched-copy path, independent of its
-/// character, foreground, or background color.
+/// Draw one text row directly from flash-resident A4 glyphs using DMA2D.
+/// The CPU performs no per-pixel expansion or framebuffer writes.
 pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
     const FRAMEBUFFER_PITCH: u16 = 1920;
 
@@ -348,34 +369,22 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
     }
 
     let cells = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) };
-    let source = unsafe {
-        core::ptr::addr_of_mut!(TEST_RGB565_GLYPH.0).cast::<u16>()
-    };
     let cpu_start = cortex_m::peripheral::DWT::cycle_count();
 
     for column in 0..TEXT_COLUMNS {
         let cell = cells[row * TEXT_COLUMNS + column];
         let glyph_index = (cell.character - 32) as usize;
+        let source = GLYPHS_A4[glyph_index].as_ptr();
         let destination = unsafe { buffer.add(column * CELL_WIDTH) };
 
-        for y in 0..FONT_HEIGHT {
-            let bits = GLYPHS[glyph_index][y];
-            for x in 0..FONT_WIDTH {
-                let pixel = if bits & (0x8000 >> x) != 0 {
-                    cell.foreground
-                } else {
-                    cell.background
-                };
-                unsafe { source.add(y * FONT_WIDTH + x).write(pixel) };
-            }
-        }
-
-        let _ = crate::dma2d::copy_rgb565_pitched(
+        let _ = crate::dma2d::blend_a4_glyph_pitched(
             source,
             destination,
             FONT_WIDTH as u16,
             FONT_HEIGHT as u16,
             FRAMEBUFFER_PITCH,
+            cell.foreground,
+            cell.background,
         );
     }
 
