@@ -13,6 +13,11 @@ use stm32h7xx_hal::pac;
 fn main() -> ! {
     let dp = pac::Peripherals::take().unwrap();
 
+    // Enable the Cortex-M7 cycle counter for stripe-render timing.
+    let mut core = cortex_m::Peripherals::take().unwrap();
+    core.DCB.enable_trace();
+    core.DWT.enable_cycle_counter();
+
     // Board power, PLLs, and system/peripheral clocks.
     let ccdr = board::init(dp.RCC, dp.PWR, &dp.SYSCFG);
 
@@ -31,10 +36,17 @@ fn main() -> ! {
         ccdr,
     );
 
-    // The LTDC interrupt switches buffers every ten lines. Refill the
-    // buffer that has just become inactive as soon as the request appears.
+    // Refresh the on-screen timing readout once per second, not on every stripe.
+    // At 480 MHz this interval is 480 million cycles; wrapping subtraction
+    // keeps the throttle correct across the 32-bit DWT counter rollover.
+    let mut last_status_update = cortex_m::peripheral::DWT::cycle_count();
     loop {
         ltdc::service_buffer_updates();
+        let now = cortex_m::peripheral::DWT::cycle_count();
+        if now.wrapping_sub(last_status_update) >= 480_000_000 {
+            font::set_status_cycles(ltdc::last_draw_cycles());
+            last_status_update = now;
+        }
         core::hint::spin_loop();
     }
 }
