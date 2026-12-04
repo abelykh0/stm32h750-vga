@@ -27,7 +27,7 @@ const BYTES_PER_PIXEL: usize = 2;
 const FRAMEBUFFER_WIDTH: usize = H_ACTIVE as usize;
 const STRIPE_HEIGHT: usize = crate::font::CELL_HEIGHT;
 const STRIPE_COUNT: u16 = crate::font::TEXT_ROWS as u16;
-const CPU_HZ: u64 = 240_000_000;
+const CPU_HZ: u64 = 480_000_000;
 const PIXEL_CLOCK_HZ: u64 = 148_500_000;
 const H_TOTAL: u64 =
     (H_SYNC + H_BACK_PORCH + H_ACTIVE + H_FRONT_PORCH) as u64;
