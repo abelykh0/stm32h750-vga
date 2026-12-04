@@ -49,7 +49,7 @@ fn main() -> ! {
         dp.GPIOD,
         dp.GPIOE,
         dp.LTDC,
-        &ccdr,
+        ccdr,
     );
 
     // Leave the display running; no application loop is needed yet.
