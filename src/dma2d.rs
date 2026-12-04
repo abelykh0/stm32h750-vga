@@ -329,7 +329,7 @@ pub fn blend_a8_glyph(
     write_register(BGCOLR, rgb888(background));
     write_register(OPFCCR, OUTPUT_FORMAT_RGB565);
     write_register(OMAR, destination as u32);
-    write_register(OOR, (((destination_pitch - width) as u32) * 2 - 24) / 2);
+    write_register(OOR, ((destination_pitch - width) as u32) * 2 - 24);
     write_register(NLR, ((height as u32) << 16) | width as u32);
 
     // Preserve the direct-output configuration before subsequent glyphs
