@@ -326,12 +326,8 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
         }
     }
 
-    // Expand each packed 1-bit glyph into the A8 coverage format supported
-    // by DMA2D. DMA2D then composites the fixed foreground/background colors
-    // directly into the RGB565 stripe buffer.
-    let glyph_a8 = core::ptr::addr_of_mut!(GLYPH_A8).cast::<u8>();
-    let mut cpu_cycles = 0u32;
-
+    // Measure CPU glyph expansion separately from DMA2D execution/wait time.
+    let cpu_start = cortex_m::peripheral::DWT::cycle_count();
     for column in 0..TEXT_COLUMNS {
         let cell = cells[row * TEXT_COLUMNS + column];
         let cell_x = column * CELL_WIDTH;
@@ -343,43 +339,30 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
         };
         let glyph_rows = &GLYPHS[(code - 32) as usize];
 
-        let cpu_start = cortex_m::peripheral::DWT::cycle_count();
-        for y in 0..FONT_HEIGHT {
+        for y in 0..CELL_HEIGHT {
             let bits = glyph_rows[y];
-            for x in 0..FONT_WIDTH {
-                let coverage = if bits & (0x8000 >> x) != 0 { 0xFF } else { 0x00 };
-                unsafe { glyph_a8.add(y * FONT_WIDTH + x).write(coverage) };
-            }
-        }
-        cpu_cycles = cpu_cycles.wrapping_add(
-            cortex_m::peripheral::DWT::cycle_count().wrapping_sub(cpu_start),
-        );
-
-        let destination = unsafe { buffer.add(glyph_x) };
-        let rendered = crate::dma2d::blend_a8_glyph(
-            glyph_a8,
-            destination,
-            FONT_WIDTH as u16,
-            FONT_HEIGHT as u16,
-            1920,
-            cell.foreground,
-            cell.background,
-        );
-
-        // Preserve the previous CPU renderer as a transfer-error fallback.
-        if !rendered {
-            for y in 0..FONT_HEIGHT {
-                let bits = glyph_rows[y];
-                for x in 0..FONT_WIDTH {
-                    if bits & (0x8000 >> x) != 0 {
-                        unsafe {
-                            destination.add(y * 1920 + x).write(cell.foreground);
-                        }
-                    }
+            let mut x = 0;
+            while x < FONT_WIDTH {
+                if bits & (0x8000 >> x) == 0 {
+                    x += 1;
+                    continue;
                 }
+
+                let run_start = x;
+                while x < FONT_WIDTH && bits & (0x8000 >> x) != 0 {
+                    x += 1;
+                }
+                let run_width = x - run_start;
+                let foreground = unsafe {
+                    core::slice::from_raw_parts_mut(
+                        buffer.add(y * 1920 + glyph_x + run_start),
+                        run_width,
+                    )
+                };
+                foreground.fill(cell.foreground);
             }
         }
     }
 
-    cpu_cycles
+    cortex_m::peripheral::DWT::cycle_count().wrapping_sub(cpu_start)
 }
