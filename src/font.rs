@@ -429,8 +429,8 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
         }
     }
 
-    // Keep the proven CPU glyph renderer active while the DMA2D A8 path is
-    // isolated. DMA2D continues to fill cell backgrounds as before.
+    // DMA2D fills cell backgrounds and copies each RGB565 glyph directly
+    // into the framebuffer using the ST AN5051 output-offset configuration.
     let cpu_start = cortex_m::peripheral::DWT::cycle_count();
     for column in 0..TEXT_COLUMNS {
         let cell = cells[row * TEXT_COLUMNS + column];
