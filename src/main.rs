@@ -23,12 +23,13 @@ fn main() -> ! {
     // Configure the board LED independently of LTDC.
     let gpioa = dp.GPIOA.split(ccdr.peripheral.GPIOA);
     let mut led = gpioa.pa1.into_push_pull_output();
+    let mut delay = cp.SYST.delay(ccdr.clocks);
 
     // Keep the LED blinking while LTDC initialization is disabled.
     loop {
         let _ = led.set_high();
-        cortex_m::asm::delay(240_000_000);
+        delay.delay_ms(1000_u16);
         let _ = led.set_low();
-        cortex_m::asm::delay(240_000_000);
+        delay.delay_ms(1000_u16);
     }
 }
