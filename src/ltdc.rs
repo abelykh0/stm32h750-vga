@@ -41,7 +41,6 @@ const _: () = assert!(crate::font::TEXT_ROWS * STRIPE_HEIGHT == V_ACTIVE as usiz
 const V_ACTIVE_START: u16 = V_SYNC + V_BACK_PORCH + 1;
 // Each stripe buffer has its own guard row, followed by 24 rendered rows.
 const FRAMEBUFFER_ROW_BYTES: usize = FRAMEBUFFER_WIDTH * BYTES_PER_PIXEL;
-const STRIPE_BUFFER_SIZE: usize = FRAMEBUFFER_ROW_BYTES * STRIPE_HEIGHT;
 const STRIPE_BUFFER_COUNT: usize = 3;
 // One independent guard row precedes each 24-line stripe buffer.
 const STRIPE_STORAGE_SIZE: usize =
