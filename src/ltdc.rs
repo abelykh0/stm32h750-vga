@@ -18,30 +18,23 @@ const V_BACK_PORCH: u16 = 36;
 const V_ACTIVE: u16 = 1080;
 const V_FRONT_PORCH: u16 = 4;
 
-const LTDC_PIXEL_FORMAT_L8: u8 = 5;
+const LTDC_PIXEL_FORMAT_RGB565: u8 = 2;
 
 const FRAMEBUFFER_WIDTH: usize = H_ACTIVE as usize;
 const FRAMEBUFFER_HEIGHT: usize = 40;
 const FRAMEBUFFER_SIZE: usize = FRAMEBUFFER_WIDTH * FRAMEBUFFER_HEIGHT;
-const TEST_CLUT_INDEX: u8 = 3;
+const TEST_PIXEL_RGB565: u16 = 0xf800; // Full red in RGB565.
 
 #[unsafe(link_section = ".axisram")]
-static mut FRAMEBUFFER: [u8; FRAMEBUFFER_SIZE] = [0; FRAMEBUFFER_SIZE];
-
-const fn prepare_clut() -> [u32; 256] {
-    // Diagnostic: every possible L8 index must resolve to full red.
-    [0x00ff_0000; 256]
-}
-
-static L8_CLUT: [u32; 256] = prepare_clut();
+static mut FRAMEBUFFER: [u16; FRAMEBUFFER_SIZE] = [0; FRAMEBUFFER_SIZE];
 
 fn prepare_framebuffer() -> u32 {
-    // Fill the entire test layer with CLUT index 3.
-    let framebuffer = core::ptr::addr_of_mut!(FRAMEBUFFER).cast::<u8>();
+    // Fill the entire test layer with opaque red RGB565 pixels.
+    let framebuffer = core::ptr::addr_of_mut!(FRAMEBUFFER).cast::<u16>();
 
     for offset in 0..FRAMEBUFFER_SIZE {
         unsafe {
-            framebuffer.add(offset).write_volatile(TEST_CLUT_INDEX);
+            framebuffer.add(offset).write_volatile(TEST_PIXEL_RGB565);
         }
     }
 
@@ -49,7 +42,7 @@ fn prepare_framebuffer() -> u32 {
 }
 
 fn configure_layer(display: &hal_ltdc::Ltdc, framebuffer: u32) {
-    // LTDC background outside the 40-line CLUT test layer: opaque red (RGB 255,0,0).
+    // LTDC background outside the 40-line test layer: opaque red.
     display.inner().bccr.write(|w| {
         w.bcred().bits(255);
         w.bcgreen().bits(0);
@@ -58,26 +51,12 @@ fn configure_layer(display: &hal_ltdc::Ltdc, framebuffer: u32) {
 
     let layer = &display.inner().layer1;
 
-    // Disable the layer in hardware before writing the CLUT. LEN is shadowed,
-    // so request a reload now; clearing LEN alone does not immediately stop fetches.
+    // Disable the layer and CLUT before changing pixel format.
     layer.cr.modify(|_, w| w.len().clear_bit().cluten().clear_bit());
     display.inner().srcr.write(|w| w.imr().set_bit());
 
-    layer.pfcr.modify(|_, w| w.pf().bits(LTDC_PIXEL_FORMAT_L8));
-
-    // CLUTWR contains address in bits 31:24 and RGB in bits 23:0.
-    // Alpha is supplied by the layer's alpha/blending configuration, not CLUTWR.
-    for (index, &argb) in L8_CLUT.iter().enumerate() {
-        layer.clutwr.write(|w| {
-            w.clutadd().bits(index as u8);
-            w.red().bits((argb >> 16) as u8);
-            w.green().bits((argb >> 8) as u8);
-            w.blue().bits(argb as u8)
-        });
-    }
-
-    // Enable the CLUT only after all 256 entries have been loaded.
-    layer.cr.modify(|_, w| w.cluten().set_bit());
+    // RGB565 bypasses the CLUT entirely.
+    layer.pfcr.modify(|_, w| w.pf().bits(LTDC_PIXEL_FORMAT_RGB565));
 
     layer.whpcr.write(|w| {
         w.whstpos().bits(H_SYNC + H_BACK_PORCH + 1);
@@ -90,10 +69,15 @@ fn configure_layer(display: &hal_ltdc::Ltdc, framebuffer: u32) {
     });
     layer.cfbar.write(|w| w.cfbadd().bits(framebuffer));
     layer.cfblr.write(|w| {
-        w.cfbp().bits(FRAMEBUFFER_WIDTH as u16);
-        w.cfbll().bits((FRAMEBUFFER_WIDTH + 7) as u16)
+        let pitch = (FRAMEBUFFER_WIDTH * 2) as u16;
+        w.cfbp().bits(pitch);
+        w.cfbll().bits(pitch + 7)
     });
     layer.cfblnr.write(|w| w.cfblnbr().bits(FRAMEBUFFER_HEIGHT as u16));
+
+    // Make constant alpha fully opaque for this diagnostic.
+    layer.cacr.write(|w| w.consta().bits(255));
+
     // Enable the configured layer, then commit all shadow-register changes.
     layer.cr.modify(|_, w| w.len().set_bit());
     display.inner().srcr.write(|w| w.imr().set_bit());
