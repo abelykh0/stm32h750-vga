@@ -616,10 +616,15 @@ pub fn blend_a4_glyph_pitched(
     write_register(FGOR, 0);
     write_register(FGPFCCR, INPUT_FORMAT_A4);
     write_register(FGCOLR, rgb888(foreground));
+    // Fixed-color background does not fetch BGMAR, but clear both memory
+    // background registers to match the validated contiguous configuration.
+    write_register(0x14, 0); // BGMAR
+    write_register(0x18, 0); // BGOR
     write_register(BGPFCCR, INPUT_FORMAT_RGB888);
     write_register(BGCOLR, rgb888(background));
     write_register(OPFCCR, OUTPUT_FORMAT_RGB565);
     write_register(OMAR, destination as u32);
+    // LOM=0: OOR is the 1908-pixel gap after each 12-pixel glyph row.
     write_register(OOR, (destination_pitch - width) as u32);
     write_register(NLR, ((height as u32) << 16) | width as u32);
 
