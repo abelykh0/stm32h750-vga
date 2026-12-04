@@ -298,6 +298,44 @@ pub fn init() {
     }
 }
 
+/// Update the reserved bottom text row with the most recent stripe timing.
+pub fn set_timing_diagnostic(
+    last_cycles: u32,
+    max_cycles: u32,
+    budget_cycles: u32,
+    overruns: u32,
+) {
+    fn decimal(output: &mut [u8], value: u32) {
+        let mut value = value;
+        for digit in output.iter_mut().rev() {
+            *digit = b'0' + (value % 10) as u8;
+            value /= 10;
+        }
+    }
+
+    let mut line = [b' '; 47];
+    line[0..5].copy_from_slice(b"LAST ");
+    decimal(&mut line[5..9], last_cycles / 240);
+    line[9..11].copy_from_slice(b"us");
+    line[11..16].copy_from_slice(b" MAX ");
+    decimal(&mut line[16..20], max_cycles / 240);
+    line[20..22].copy_from_slice(b"us");
+    line[22..30].copy_from_slice(b" BUDGET ");
+    decimal(&mut line[30..34], budget_cycles / 240);
+    line[34..36].copy_from_slice(b"us");
+    line[36..41].copy_from_slice(b" OVR ");
+    decimal(&mut line[41..47], overruns);
+
+    let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
+    let row_start = (TEXT_ROWS - 1) * TEXT_COLUMNS;
+    for (column, character) in line.into_iter().enumerate() {
+        let cell = &mut cells[row_start + column];
+        cell.character = character;
+        cell.foreground = 0xFFFF;
+        cell.background = 0x0010;
+    }
+}
+
 /// Draw one 24-line text row. Every one of the 160 text cells follows
 /// the identical CPU-expand + DMA2D-pitched-copy path, independent of its
 /// character, foreground, or background color.
