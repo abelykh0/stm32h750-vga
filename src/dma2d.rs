@@ -139,7 +139,7 @@ pub fn fill_rgb565_pitched(
     write_register(OPFCCR, OUTPUT_FORMAT_RGB565);
     write_register(OCOLR, output_color);
     write_register(OMAR, destination as u32);
-    write_register(OOR, (destination_pitch - width) as u32);
+    write_register(OOR, ((destination_pitch - width) as u32) * 2);
     write_register(NLR, ((height as u32) << 16) | width as u32);
 
     cortex_m::asm::dsb();
@@ -313,7 +313,10 @@ pub fn blend_a8_glyph(
     };
 
     write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
-    write_register(CR, CR_MODE_MEMORY_TO_MEMORY_BLEND_FIXED_BG);
+    // Test byte-based line offsets (RM0433 DMA2D_CR.LOM = 1).
+    // FGOR is zero; OOR is therefore the framebuffer row gap in bytes.
+    let mode = CR_MODE_MEMORY_TO_MEMORY_BLEND_FIXED_BG | (1 << 6);
+    write_register(CR, mode);
     write_register(FGMAR, source as u32);
     write_register(FGOR, 0);
     write_register(FGPFCCR, INPUT_FORMAT_A8);
@@ -335,7 +338,7 @@ pub fn blend_a8_glyph(
     }
 
     cortex_m::asm::dsb();
-    write_register(CR, CR_MODE_MEMORY_TO_MEMORY_BLEND_FIXED_BG | CR_START);
+    write_register(CR, mode | CR_START);
 
     loop {
         let status = read_register(ISR);
