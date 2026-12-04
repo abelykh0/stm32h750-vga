@@ -313,8 +313,13 @@ fn LTDC() {
         // the final frame segment is partial by design.
         let color_index = stripe as usize % COLOR_SEQUENCE.len();
         let current_color = COLOR_SEQUENCE[color_index];
+        let next_stripe = if stripe + 1 == STRIPE_COUNT {
+            0
+        } else {
+            stripe + 1
+        };
         let following_color =
-            COLOR_SEQUENCE[(color_index + 1) % COLOR_SEQUENCE.len()];
+            COLOR_SEQUENCE[next_stripe as usize % COLOR_SEQUENCE.len()];
 
         let buffer = if stripe & 1 == 0 {
             RED_BUFFER_ADDRESS.load(Ordering::Relaxed)
