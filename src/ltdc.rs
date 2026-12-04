@@ -152,7 +152,7 @@ fn configure_layer(display: &hal_ltdc::Ltdc, framebuffer: u32) {
         w.whsppos().bits(H_SYNC + H_BACK_PORCH + H_ACTIVE)
     });
     // Keep the LTDC layer window at the full display height. The ISR
-    // changes only CFBAR at 28-line boundaries and compensates for the
+    // changes only CFBAR at 24-line boundaries and compensates for the
     // LTDC's line offset when selecting each small stripe buffer.
     layer.wvpcr.write(|w| {
         w.wvstpos().bits(V_ACTIVE_START);
@@ -269,9 +269,13 @@ pub fn init(
         cortex_m::peripheral::DWT::cycle_count(),
         Ordering::Relaxed,
     );
-    // Buffer addresses point to the first visible row; each has a private
-    // guard row immediately before it.
-    configure_layer(&display, red_framebuffer);
+    // Start the first frame on red's guard row, matching the destination
+    // used by draw_stripe() for stripe zero. The LTDC then consumes the
+    // guard plus the following 23 rows for the first 24-line stripe.
+    configure_layer(
+        &display,
+        red_framebuffer.wrapping_sub(FRAMEBUFFER_ROW_BYTES as u32),
+    );
 
     // Generate line events continuously; the ISR changes the displayed
     // stripe buffer only when the raster reaches a 24-line boundary.
