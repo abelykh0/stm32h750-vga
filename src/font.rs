@@ -375,9 +375,8 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
         }
     }
 
-    // DMA2D reads the pre-expanded A8 glyph directly from flash. The cell's
-    // own colors are supplied for every transfer, so adjacent cells may use
-    // unrelated foreground/background combinations.
+    // Keep the proven CPU glyph renderer active while the DMA2D A8 path is
+    // isolated. DMA2D continues to fill cell backgrounds as before.
     let cpu_start = cortex_m::peripheral::DWT::cycle_count();
     for column in 0..TEXT_COLUMNS {
         let cell = cells[row * TEXT_COLUMNS + column];
@@ -388,24 +387,12 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
         } else {
             b'?'
         };
-        let glyph_index = (code - 32) as usize;
-        let glyph_a8 = GLYPHS_A8[glyph_index].as_ptr();
-        let destination = unsafe { buffer.add(glyph_x) };
-
-        // The background fill above initializes the full 16-pixel cell.
-        // Fixed-background blending then writes the 12-pixel glyph area.
-        if !crate::dma2d::blend_a8_glyph(
-            glyph_a8,
-            destination,
-            FONT_WIDTH as u16,
-            FONT_HEIGHT as u16,
-            1920,
+        draw_glyph_cpu(
+            buffer,
+            glyph_x,
+            (code - 32) as usize,
             cell.foreground,
-            cell.background,
-        ) {
-            // Preserve legibility if DMA2D rejects a transfer configuration.
-            draw_glyph_cpu(buffer, glyph_x, glyph_index, cell.foreground);
-        }
+        );
     }
 
     cortex_m::peripheral::DWT::cycle_count().wrapping_sub(cpu_start)
