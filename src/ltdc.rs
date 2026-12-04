@@ -269,9 +269,10 @@ fn LTDC() {
         // frame, but the color sequence deliberately does not.
         let total = TOTAL_STRIPES.fetch_add(1, Ordering::Relaxed) + 1;
         let stripe = (total % STRIPE_COUNT as u32) as u16;
-        if stripe == STRIPE_COUNT - 1 {
-            STATUS_UPDATE_WINDOW.store(true, Ordering::Release);
-        }
+        // This is a one-stripe-wide window, not a latched notification.
+        // Clear it at the next boundary so a delayed diagnostic cannot
+        // overwrite text after stripe 44 has already been prepared again.
+        STATUS_UPDATE_WINDOW.store(stripe == STRIPE_COUNT - 1, Ordering::Release);
         // Restart the requested color pattern at the top of each frame.
         // 108 stripes do not divide evenly into an 11-color sequence, so
         // the final frame segment is partial by design.
