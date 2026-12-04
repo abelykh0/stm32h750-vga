@@ -228,6 +228,28 @@ const GLYPHS: [[u16; FONT_HEIGHT]; 95] = [
     [0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x3860, 0x6c60, 0xc6c0, 0xc380, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000],
 ];
 
+/// Replace the final text row with a fixed-width stripe-render timing readout.
+pub fn set_status_cycles(cycles: u32) {
+    const PREFIX: &[u8] = b"LAST STRIPE DRAW: ";
+    let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
+    let row = &mut cells[(TEXT_ROWS - 1) * TEXT_COLUMNS..TEXT_ROWS * TEXT_COLUMNS];
+    for cell in row.iter_mut() {
+        *cell = EMPTY_CELL;
+    }
+    for (index, byte) in PREFIX.iter().enumerate() {
+        row[index].character = *byte;
+    }
+    let mut value = cycles;
+    let mut digits = [b'0'; 10];
+    for digit in digits.iter_mut().rev() {
+        *digit = b'0' + (value % 10) as u8;
+        value /= 10;
+    }
+    for (index, byte) in digits.iter().enumerate() {
+        row[PREFIX.len() + index].character = *byte;
+    }
+}
+
 /// Initialize the 120x45 character grid. Each cell stores its character
 /// and independent RGB565 foreground/background colors.
 pub fn init() {
