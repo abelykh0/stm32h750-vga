@@ -380,7 +380,8 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
         for column in 0..3 {
             let cell = cells[row * TEXT_COLUMNS + column];
             let glyph_index = (cell.character - 32) as usize;
-            let destination = unsafe { buffer.add(column * CELL_WIDTH) };
+            // Shift the test triplet one cell right to test whether x=0 is clipped.
+            let destination = unsafe { buffer.add((column + 1) * CELL_WIDTH) };
 
             if column < 2 {
                 // Use the previously working CPU renderer for the first
