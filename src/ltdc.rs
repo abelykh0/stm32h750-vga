@@ -110,6 +110,9 @@ fn configure_layer(display: &hal_ltdc::Ltdc, framebuffer: u32) {
     }
 
     layer.cr.modify(|_, w| w.cluten().set_bit());
+    // Latch CLUT enable while the layer is still disabled. Then configure
+    // and enable the layer in a separate shadow-register reload.
+    reload_immediately(display);
 
     layer.whpcr.write(|w| {
         w.whstpos().bits(H_SYNC + H_BACK_PORCH + 1);
