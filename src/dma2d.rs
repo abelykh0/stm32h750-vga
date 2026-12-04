@@ -1,6 +1,6 @@
 //! Synchronous DMA2D operations for the RGB565 stripe buffers.
 //!
-//! This module provides synchronous solid fills and A8 glyph compositing.
+//! This module provides synchronous solid fills and A4 glyph compositing.
 //! It does not alter LTDC configuration or own any framebuffer memory.
 
 use core::ptr::{read_volatile, write_volatile};
@@ -43,7 +43,7 @@ static GLYPH_SUCCESS_COUNT: AtomicU32 = AtomicU32::new(0);
 static GLYPH_FAILURE_COUNT: AtomicU32 = AtomicU32::new(0);
 static LAST_GLYPH_ERROR_STATUS: AtomicU32 = AtomicU32::new(0);
 
-/// Return cumulative A8 DMA2D results and the most recent captured error ISR.
+/// Return cumulative DMA2D glyph results and the most recent captured error ISR.
 pub fn glyph_diagnostics() -> (u32, u32, u32) {
     (
         GLYPH_SUCCESS_COUNT.load(Ordering::Relaxed),
@@ -503,6 +503,8 @@ pub fn blend_a4_glyph_pitched(
         || destination_pitch < width
         || destination_pitch - width > 0x3FFF
     {
+        GLYPH_FAILURE_COUNT.fetch_add(1, Ordering::Relaxed);
+        LAST_GLYPH_ERROR_STATUS.store(0x0000_8000, Ordering::Relaxed);
         return false;
     }
 
@@ -543,10 +545,13 @@ pub fn blend_a4_glyph_pitched(
     loop {
         let status = read_register(ISR);
         if status & (ISR_TRANSFER_ERROR | ISR_CONFIGURATION_ERROR) != 0 {
+            LAST_GLYPH_ERROR_STATUS.store(status, Ordering::Relaxed);
+            GLYPH_FAILURE_COUNT.fetch_add(1, Ordering::Relaxed);
             write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
             return false;
         }
         if status & ISR_TRANSFER_COMPLETE != 0 {
+            GLYPH_SUCCESS_COUNT.fetch_add(1, Ordering::Relaxed);
             write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
             cortex_m::asm::dsb();
             return true;
