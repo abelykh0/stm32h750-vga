@@ -335,62 +335,6 @@ const fn make_test_glyph() -> [u8; GLYPH_A8_SIZE] {
 #[unsafe(link_section = ".axisram")]
 static TEST_A8_GLYPH: TestA8Glyph = TestA8Glyph(make_test_glyph());
 
-/// Replace the startup pangram with a two-row diagnostic.
-/// Row 0 shows CPU glyph cycles. Row 1 shows the 11 captured DMA2D
-/// registers as fixed-width 8-digit hexadecimal values, in this order:
-/// CR, FGMAR, FGOR, FGPFCCR, FGCOLR, BGPFCCR, BGCOLR, OPFCCR, OMAR, OOR, NLR.
-/// The diagnostic remains in the single text buffer and updates once per second.
-static mut DIAGNOSTICS_INITIALIZED: bool = false;
-
-pub fn set_diagnostics(cycles: u32, registers: [u32; 11]) {
-    let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
-
-    // Clear the startup pangram only once. Subsequent updates touch just
-    // the two diagnostic rows, so the readout is stable and inexpensive.
-    let initialized = unsafe { core::ptr::addr_of_mut!(DIAGNOSTICS_INITIALIZED).read() };
-    if !initialized {
-        cells.fill(EMPTY_CELL);
-        unsafe { core::ptr::addr_of_mut!(DIAGNOSTICS_INITIALIZED).write(true) };
-    }
-
-    let row0 = &mut cells[0..TEXT_COLUMNS];
-    let mut cursor = 0;
-    for byte in b"CPU GLYPH CYCLES: " {
-        row0[cursor].character = *byte;
-        cursor += 1;
-    }
-    let mut value = cycles;
-    let mut digits = [b'0'; 10];
-    for digit in digits.iter_mut().rev() {
-        *digit = b'0' + (value % 10) as u8;
-        value /= 10;
-    }
-    for byte in digits {
-        row0[cursor].character = byte;
-        cursor += 1;
-    }
-
-    // One compact register row: 11 values × 8 hex digits plus separators
-    // fits in 120 character cells. The register order is documented above.
-    let row1 = &mut cells[TEXT_COLUMNS..2 * TEXT_COLUMNS];
-    cursor = 0;
-    for (index, register) in registers.iter().enumerate() {
-        for shift in (0..8).rev() {
-            let nibble = ((register >> (shift * 4)) & 0xF) as u8;
-            row1[cursor].character = if nibble < 10 {
-                b'0' + nibble
-            } else {
-                b'A' + nibble - 10
-            };
-            cursor += 1;
-        }
-        if index + 1 < registers.len() {
-            row1[cursor].character = b' ';
-            cursor += 1;
-        }
-    }
-}
-
 /// Initialize the 160x45 character grid. Each cell stores its character
 /// and independent RGB565 foreground/background colors.
 pub fn init() {
@@ -501,8 +445,8 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
         let glyph_index = (code - 32) as usize;
 
         // Expand this cell's real 1-bit glyph into a reusable RGB565 tile.
-        // DMA2D then performs the memory-to-memory copy; the CPU only packs
-        // the source pixels and places the completed tile's rows.
+        // DMA2D copies the RGB565 tile directly into the framebuffer using
+        // the ST-style output line offset; the CPU only packs source pixels.
         let source = unsafe {
             core::ptr::addr_of_mut!(TEST_RGB565_GLYPH.0).cast::<u16>()
         };
@@ -518,7 +462,7 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
             }
         }
 
-        if !crate::dma2d::copy_rgb565_contiguous_then_copy(
+        if !crate::dma2d::copy_rgb565_pitched(
             source,
             destination,
             FONT_WIDTH as u16,
