@@ -437,7 +437,7 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
                 destination,
                 FONT_WIDTH as u16,
                 FONT_HEIGHT as u16,
-                1920,
+                1908,
                 cell.foreground,
             );
             if !rendered {
