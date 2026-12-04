@@ -20,6 +20,9 @@ fn main() -> ! {
     // Initialize the synchronous RGB565 fill accelerator.
     dma2d::init(dp.DMA2D);
 
+    // Populate the 120x45 text grid before LTDC starts refilling stripes.
+    font::init();
+
     // Configure LTDC and its pins; retain the LED pin in the initialized
     // driver, but keep the foreground loop available for buffer refills.
     let _led = ltdc::init(
