@@ -383,19 +383,29 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
             let destination = unsafe { buffer.add(column * CELL_WIDTH) };
 
             if column == 0 {
-                // CPU reference path: write the first glyph directly into
-                // the pitched framebuffer, one destination row at a time.
+                // Use the previously working CPU renderer: write only
+                // foreground runs; the DMA2D background fill above already
+                // initialized every pixel in the cell.
                 for y in 0..FONT_HEIGHT {
                     let bits = GLYPHS[glyph_index][y];
-                    for x in 0..FONT_WIDTH {
-                        let pixel = if bits & (0x8000 >> x) != 0 {
-                            cell.foreground
-                        } else {
-                            cell.background
-                        };
-                        unsafe {
-                            destination.add(y * 1920 + x).write_volatile(pixel);
+                    let mut x = 0;
+                    while x < FONT_WIDTH {
+                        if bits & (0x8000 >> x) == 0 {
+                            x += 1;
+                            continue;
                         }
+                        let run_start = x;
+                        while x < FONT_WIDTH && bits & (0x8000 >> x) != 0 {
+                            x += 1;
+                        }
+                        let run_width = x - run_start;
+                        let pixels = unsafe {
+                            core::slice::from_raw_parts_mut(
+                                destination.add(y * 1920 + run_start),
+                                run_width,
+                            )
+                        };
+                        pixels.fill(cell.foreground);
                     }
                 }
             } else {
