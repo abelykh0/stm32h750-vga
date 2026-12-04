@@ -4,14 +4,14 @@
 //! Upstream: https://github.com/fcambus/spleen
 //!
 //! Printable ASCII (U+0020..U+007E), stored as 24 rows of 12 MSB-first pixels.
-//! Each glyph is centered in the project's 16x24 text cell.
+//! Each glyph occupies a 12x24 text cell; the text grid spans the 1920-pixel display width.
 
-const CELL_WIDTH: usize = 16;
+const CELL_WIDTH: usize = 12;
 const CELL_HEIGHT: usize = 24;
 const FONT_WIDTH: usize = 12;
 const FONT_HEIGHT: usize = 24;
-const FONT_X_OFFSET: usize = (CELL_WIDTH - FONT_WIDTH) / 2;
-const TEXT_COLUMNS: usize = 120;
+const FONT_X_OFFSET: usize = 0;
+const TEXT_COLUMNS: usize = 160;
 const TEXT_ROWS: usize = 45;
 const CELL_COUNT: usize = TEXT_COLUMNS * TEXT_ROWS;
 const MESSAGE: &[u8] = b"The quick brown fox jumps over the lazy dog. ";
@@ -320,7 +320,7 @@ pub fn set_diagnostics(cycles: u32, registers: [u32; 11]) {
     }
 }
 
-/// Initialize the 120x45 character grid. Each cell stores its character
+/// Initialize the 160x45 character grid. Each cell stores its character
 /// and independent RGB565 foreground/background colors.
 pub fn init() {
     let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
