@@ -246,9 +246,10 @@ const fn build_a4_glyphs() -> [[u8; A4_GLYPH_BYTES]; 96] {
                 let alpha = if GLYPHS[glyph][y] & (0x8000 >> x) != 0 { 0xF } else { 0 };
                 let byte_index = y * (FONT_WIDTH / 2) + x / 2;
                 if x & 1 == 0 {
-                    output[glyph][byte_index] |= alpha;
-                } else {
+                    // A4 stores the first (even-x) pixel in the high nibble.
                     output[glyph][byte_index] |= alpha << 4;
+                } else {
+                    output[glyph][byte_index] |= alpha;
                 }
                 x += 1;
             }
