@@ -4,6 +4,7 @@
 mod board;
 mod ltdc;
 mod font;
+mod dma2d;
 
 use cortex_m_rt::entry;
 use panic_halt as _;
@@ -20,6 +21,10 @@ fn main() -> ! {
 
     // Board power, PLLs, and system/peripheral clocks.
     let ccdr = board::init(dp.RCC, dp.PWR, &dp.SYSCFG);
+
+    // Initialize DMA2D before the LTDC renderer starts using it.
+    let dma2d = dp.DMA2D;
+    dma2d::init(dma2d);
 
     // Populate the 120x45 text grid before LTDC starts refilling stripes.
     font::init();
