@@ -366,7 +366,7 @@ pub fn set_timing_diagnostic(
 }
 
 /// Draw row 1 with CPU pixel writes for readable diagnostics; all other
-/// rows use the flash-resident A8 glyphs and DMA2D.
+/// rows use flash-resident A4 glyphs and DMA2D.
 pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
     const FRAMEBUFFER_PITCH: usize = 1920;
 
@@ -409,12 +409,10 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
             let source = GLYPHS_A4[glyph_index].as_ptr();
             let destination = unsafe { buffer.add(column * CELL_WIDTH) };
 
-            let _ = crate::dma2d::blend_a4_glyph_pitched(
+            let _ = crate::dma2d::blend_a4_glyph_contiguous_then_copy(
                 source,
                 destination,
-                FONT_WIDTH as u16,
-                FONT_HEIGHT as u16,
-                FRAMEBUFFER_PITCH as u16,
+                FRAMEBUFFER_PITCH,
                 cell.foreground,
                 cell.background,
             );
