@@ -32,17 +32,18 @@ const fn prepare_clut() -> [u32; 256] {
     let mut i = 0usize;
 
     while i < clut.len() {
-        // Match the original RGB666 palette packing exactly (xxBBGGRR -> ARGB).
-        let palette_r = (i as u32) & 0x0003;
-        let r = (palette_r << 3) << 16;
+        // Source index: xxBBGGRR, with two bits per channel.
+        // Expand each 2-bit component to the full 8-bit ARGB channel range.
+        let index = i as u32;
+        let palette_r = index & 0x03;
+        let palette_g = (index >> 2) & 0x03;
+        let palette_b = (index >> 4) & 0x03;
 
-        let palette_g = (i as u32) & 0x000c;
-        let g = (palette_g << 1) << 8;
+        let r = palette_r * 85;
+        let g = palette_g * 85;
+        let b = palette_b * 85;
 
-        let palette_b = (i as u32) & 0x0030;
-        let b = palette_b >> 2;
-
-        clut[i] = 0xff00_0000 | r | g | b;
+        clut[i] = 0xff00_0000 | (r << 16) | (g << 8) | b;
         i += 1;
     }
 
