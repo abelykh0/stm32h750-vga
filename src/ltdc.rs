@@ -69,6 +69,13 @@ fn prepare_framebuffer() -> u32 {
         }
     }
 
+    // Override the first 10 pixels with white (RGB222 = 0b11_11_11).
+    for x in 0..10 {
+        unsafe {
+            framebuffer.add(x).write_volatile(0xff);
+        }
+    }
+
     framebuffer as u32
 }
 
