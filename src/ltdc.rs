@@ -25,9 +25,12 @@ const LTDC_PIXEL_FORMAT_RGB565: u8 = 2;
 const BYTES_PER_PIXEL: usize = 2;
 
 const FRAMEBUFFER_WIDTH: usize = H_ACTIVE as usize;
-const STRIPE_HEIGHT: usize = 24;
-// Ceiling division: 38 full 28-line stripes plus a final 16-line stripe.
-const STRIPE_COUNT: u16 = V_ACTIVE / STRIPE_HEIGHT as u16;
+const STRIPE_HEIGHT: usize = crate::font::CELL_HEIGHT;
+const STRIPE_COUNT: u16 = crate::font::TEXT_ROWS as u16;
+
+// Keep the text grid, glyph geometry, and LTDC active area in lockstep.
+const _: () = assert!(crate::font::TEXT_COLUMNS * crate::font::CELL_WIDTH == H_ACTIVE as usize);
+const _: () = assert!(crate::font::TEXT_ROWS * STRIPE_HEIGHT == V_ACTIVE as usize);
 const V_ACTIVE_START: u16 = V_SYNC + V_BACK_PORCH + 1;
 // Each stripe buffer has its own guard row, followed by 24 rendered rows.
 const FRAMEBUFFER_ROW_BYTES: usize = FRAMEBUFFER_WIDTH * BYTES_PER_PIXEL;
@@ -238,7 +241,7 @@ pub fn init(
 }
 
 
-/// Select a 10-line source buffer while keeping the LTDC window full-height.
+/// Select a 24-line source buffer while keeping the LTDC window full-height.
 #[allow(non_snake_case)]
 #[interrupt]
 fn LTDC() {
@@ -252,9 +255,6 @@ fn LTDC() {
         // frame, but the color sequence deliberately does not.
         let total = TOTAL_STRIPES.fetch_add(1, Ordering::Relaxed) + 1;
         let stripe = (total % STRIPE_COUNT as u32) as u16;
-        // Restart the requested color pattern at the top of each frame.
-        // 108 stripes do not divide evenly into an 11-color sequence, so
-        // the final frame segment is partial by design.
         let next_stripe = if stripe + 1 == STRIPE_COUNT {
             0
         } else {
