@@ -231,29 +231,6 @@ const GLYPHS: [[u16; FONT_HEIGHT]; 95] = [
 // Each pixel is either transparent (0) or fully covered (255); colors remain
 // per TextCell and are supplied independently to DMA2D for every character.
 const GLYPH_A8_SIZE: usize = FONT_WIDTH * FONT_HEIGHT;
-const fn make_a8_glyphs() -> [[u8; GLYPH_A8_SIZE]; 95] {
-    let mut output = [[0u8; GLYPH_A8_SIZE]; 95];
-    let mut glyph = 0;
-    while glyph < 95 {
-        let mut y = 0;
-        while y < FONT_HEIGHT {
-            let bits = GLYPHS[glyph][y];
-            let mut x = 0;
-            while x < FONT_WIDTH {
-                output[glyph][y * FONT_WIDTH + x] =
-                    if bits & (0x8000 >> x) != 0 { 255 } else { 0 };
-                x += 1;
-            }
-            y += 1;
-        }
-        glyph += 1;
-    }
-    output
-}
-
-// 95 glyphs × 12 × 24 bytes = 27,360 bytes in flash.
-static GLYPHS_A8: [[u8; GLYPH_A8_SIZE]; 95] = make_a8_glyphs();
-
 // RGB565 source for the simple memory-to-memory stride test, generated from
 // the real Spleen 'T' glyph. This bypasses A8 and blending.
 #[repr(align(32))]
@@ -281,59 +258,6 @@ const fn make_test_rgb565_glyph() -> [u16; GLYPH_A8_SIZE] {
 #[unsafe(link_section = ".axisram")]
 static mut TEST_RGB565_GLYPH: TestRgb565Glyph = TestRgb565Glyph([0; GLYPH_A8_SIZE]);
 
-// Diagnostic source: one explicit 24-row A8 pattern. Each row is either
-// fully covered (red) or transparent (blue), making vertical row loss visible.
-#[repr(align(32))]
-struct TestA8Glyph([u8; GLYPH_A8_SIZE]);
-
-const fn make_test_glyph() -> [u8; GLYPH_A8_SIZE] {
-    // 1 = A8 255 (red); 0 = A8 0 (blue).
-    const ROWS: [u16; FONT_HEIGHT] = [
-        0b111111111111,
-        0b000000000000,
-        0b111111111111,
-        0b111111111111,
-        0b000000000000,
-        0b000000000000,
-        0b000000000000,
-        0b111111111111,
-        0b111111111111,
-        0b111111111111,
-        0b111111111111,
-        0b000000000000,
-        0b000000000000,
-        0b000000000000,
-        0b111111111111,
-        0b111111111111,
-        0b000000000000,
-        0b111111111111,
-        0b000000000000,
-        0b111111111111,
-        0b000000000000,
-        0b111111111111,
-        0b000000000000,
-        0b000000000000,
-    ];
-
-    let mut pixels = [0u8; GLYPH_A8_SIZE];
-    let mut y = 0;
-    while y < FONT_HEIGHT {
-        let mut x = 0;
-        while x < FONT_WIDTH {
-            pixels[y * FONT_WIDTH + x] =
-                if ROWS[y] & (1 << (FONT_WIDTH - 1 - x)) != 0 { 255 } else { 0 };
-            x += 1;
-        }
-        y += 1;
-    }
-    pixels
-}
-
-// Place the object itself in AXI SRAM; the alignment wrapper guarantees
-// the DMA2D A8 source address is 32-byte aligned.
-#[unsafe(link_section = ".axisram")]
-static TEST_A8_GLYPH: TestA8Glyph = TestA8Glyph(make_test_glyph());
-
 /// Initialize the text grid once, before LTDC starts:
 /// row 0 = "ABC", row 1 = "DEF"; all remaining cells are blank.
 pub fn init() {
@@ -342,16 +266,27 @@ pub fn init() {
         *cell = EMPTY_CELL;
     }
 
-    for (column, character) in b"ABC".iter().copied().enumerate() {
-        cells[column].character = character;
-    }
-    for (column, character) in b"DEF".iter().copied().enumerate() {
-        cells[TEXT_COLUMNS + column].character = character;
+    // Distinct RGB565 foreground colors exercise the full color path.
+    const ROW_COLORS: [[u16; 3]; 2] = [
+        [0xF800, 0x07E0, 0x001F], // red, green, blue
+        [0xFFE0, 0x07FF, 0xF81F], // yellow, cyan, magenta
+    ];
+    for row in 0..2 {
+        for column in 0..3 {
+            let cell = &mut cells[row * TEXT_COLUMNS + column];
+            cell.character = if row == 0 {
+                b"ABC"[column]
+            } else {
+                b"DEF"[column]
+            };
+            cell.foreground = ROW_COLORS[row][column];
+            cell.background = 0x0000;
+        }
     }
 }
 
-/// Draw one 24-line text row. The first two glyphs are written by the CPU;
-/// the third glyph uses DMA2D's pitched RGB565 copy path.
+/// Draw one 24-line text row. Glyph pixels are expanded to RGB565 in
+/// an aligned scratch tile, then copied to the framebuffer by DMA2D.
 pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
     let row = stripe_index as usize;
     if row >= TEXT_ROWS {
@@ -370,8 +305,8 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
         background,
     );
 
-    // Only the two test lines contain text. The text buffer is initialized
-    // once before LTDC starts and is never modified by the renderer.
+    // Keep the one-cell left margin that made all six glyphs visible.
+    // Every test glyph now uses the same DMA2D pitched-copy path.
     if row < 2 {
         let source = unsafe {
             core::ptr::addr_of_mut!(TEST_RGB565_GLYPH.0).cast::<u16>()
@@ -380,56 +315,27 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
         for column in 0..3 {
             let cell = cells[row * TEXT_COLUMNS + column];
             let glyph_index = (cell.character - 32) as usize;
-            // Shift the test triplet one cell right to test whether x=0 is clipped.
             let destination = unsafe { buffer.add((column + 1) * CELL_WIDTH) };
 
-            if column < 2 {
-                // Use the previously working CPU renderer for the first
-                // two cells: write foreground runs over the DMA2D background.
-                for y in 0..FONT_HEIGHT {
-                    let bits = GLYPHS[glyph_index][y];
-                    let mut x = 0;
-                    while x < FONT_WIDTH {
-                        if bits & (0x8000 >> x) == 0 {
-                            x += 1;
-                            continue;
-                        }
-                        let run_start = x;
-                        while x < FONT_WIDTH && bits & (0x8000 >> x) != 0 {
-                            x += 1;
-                        }
-                        let run_width = x - run_start;
-                        let pixels = unsafe {
-                            core::slice::from_raw_parts_mut(
-                                destination.add(y * 1920 + run_start),
-                                run_width,
-                            )
-                        };
-                        pixels.fill(cell.foreground);
-                    }
+            for y in 0..FONT_HEIGHT {
+                let bits = GLYPHS[glyph_index][y];
+                for x in 0..FONT_WIDTH {
+                    let pixel = if bits & (0x8000 >> x) != 0 {
+                        cell.foreground
+                    } else {
+                        cell.background
+                    };
+                    unsafe { source.add(y * FONT_WIDTH + x).write(pixel) };
                 }
-            } else {
-                // Prepare a tightly packed RGB565 source tile; DMA2D writes
-                // it into the framebuffer using the 1920-pixel destination pitch.
-                for y in 0..FONT_HEIGHT {
-                    let bits = GLYPHS[glyph_index][y];
-                    for x in 0..FONT_WIDTH {
-                        let pixel = if bits & (0x8000 >> x) != 0 {
-                            cell.foreground
-                        } else {
-                            cell.background
-                        };
-                        unsafe { source.add(y * FONT_WIDTH + x).write(pixel) };
-                    }
-                }
-                let _ = crate::dma2d::copy_rgb565_pitched(
-                    source,
-                    destination,
-                    FONT_WIDTH as u16,
-                    FONT_HEIGHT as u16,
-                    1920,
-                );
             }
+
+            let _ = crate::dma2d::copy_rgb565_pitched(
+                source,
+                destination,
+                FONT_WIDTH as u16,
+                FONT_HEIGHT as u16,
+                1920,
+            );
         }
     }
 
