@@ -81,7 +81,7 @@ fn configure_pixel_pll() {
     while rcc.cr.read().pll3rdy().bit_is_set() {}
 
     // PLL3 input = 25 MHz / 10 = 2.5 MHz.
-    rcc.pllckselr.modify(|_, w| unsafe { w.divm3().bits(10) });
+    rcc.pllckselr.modify(|_, w| w.divm3().bits(10));
 
     // DIVN3 and DIVR3 are stored as divider minus one.
     rcc.pll3divr.modify(|_, w| unsafe {
@@ -184,7 +184,7 @@ pub fn init(
     gpiod: pac::GPIOD,
     gpioe: pac::GPIOE,
     ltdc_peripheral: pac::LTDC,
-    ccdr: &Ccdr,
+    ccdr: Ccdr,
 ) {
     // Configure the exact 148.5 MHz PLL3 R output before touching LTDC.
     configure_pixel_pll();
