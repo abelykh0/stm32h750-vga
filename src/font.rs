@@ -429,8 +429,10 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
         }
     }
 
-    // DMA2D fills cell backgrounds and copies each RGB565 glyph directly
-    // into the framebuffer using the ST AN5051 output-offset configuration.
+    // Keep the offset experiment to one DMA2D glyph per stripe. The stripe
+    // deadline is only 24 scanlines (~355 us); issuing 160 synchronous DMA2D
+    // transfers per stripe can leave the inactive buffer only partly rendered.
+    // Render the remaining glyphs on the CPU so the stripe is complete.
     let cpu_start = cortex_m::peripheral::DWT::cycle_count();
     for column in 0..TEXT_COLUMNS {
         let cell = cells[row * TEXT_COLUMNS + column];
@@ -444,31 +446,33 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
         };
         let glyph_index = (code - 32) as usize;
 
-        // Expand this cell's real 1-bit glyph into a reusable RGB565 tile.
-        // DMA2D copies the RGB565 tile directly into the framebuffer using
-        // the ST-style output line offset; the CPU only packs source pixels.
-        let source = unsafe {
-            core::ptr::addr_of_mut!(TEST_RGB565_GLYPH.0).cast::<u16>()
-        };
-        for y in 0..FONT_HEIGHT {
-            let bits = GLYPHS[glyph_index][y];
-            for x in 0..FONT_WIDTH {
-                let pixel = if bits & (0x8000 >> x) != 0 {
-                    cell.foreground
-                } else {
-                    cell.background
-                };
-                unsafe { source.add(y * FONT_WIDTH + x).write(pixel) };
+        if column == 0 {
+            // Expand only the first glyph into the reusable RGB565 source tile.
+            let source = unsafe {
+                core::ptr::addr_of_mut!(TEST_RGB565_GLYPH.0).cast::<u16>()
+            };
+            for y in 0..FONT_HEIGHT {
+                let bits = GLYPHS[glyph_index][y];
+                for x in 0..FONT_WIDTH {
+                    let pixel = if bits & (0x8000 >> x) != 0 {
+                        cell.foreground
+                    } else {
+                        cell.background
+                    };
+                    unsafe { source.add(y * FONT_WIDTH + x).write(pixel) };
+                }
             }
-        }
 
-        if !crate::dma2d::copy_rgb565_pitched(
-            source,
-            destination,
-            FONT_WIDTH as u16,
-            FONT_HEIGHT as u16,
-            1920,
-        ) {
+            if !crate::dma2d::copy_rgb565_pitched(
+                source,
+                destination,
+                FONT_WIDTH as u16,
+                FONT_HEIGHT as u16,
+                1920,
+            ) {
+                draw_glyph_cpu(buffer, glyph_x, glyph_index, cell.foreground);
+            }
+        } else {
             draw_glyph_cpu(buffer, glyph_x, glyph_index, cell.foreground);
         }
     }
