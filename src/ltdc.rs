@@ -141,52 +141,37 @@ pub fn init(
     // PE3 is the board LED; PA1 is reserved by the board and is not used as LTDC_R2.
     let led = gpioe.pe3.into_push_pull_output();
 
-    // Configure LTDC pins in the same order as the board pin-assignment table.
-    // All configured signals use AF14, push-pull output, no pull-up/down, very-high speed.
+    // RGB data pins use AF14, push-pull, no pull-up/down, very-high speed.
 
-    // PD6  — LTDC_B2
-    let _ltdc_pd6 = gpiod.pd6.into_alternate::<14>().speed(Speed::VeryHigh);
-    // PD10 — LTDC_B3
-    let _ltdc_pd10 = gpiod.pd10.into_alternate::<14>().speed(Speed::VeryHigh);
-    // PE12 — LTDC_B4
-    let _ltdc_pe12 = gpioe.pe12.into_alternate::<14>().speed(Speed::VeryHigh);
-    // PA3  — LTDC_B5
-    let _ltdc_pa3 = gpioa.pa3.into_alternate::<14>().speed(Speed::VeryHigh);
-    // PB8  — LTDC_B6
-    let _ltdc_pb8 = gpiob.pb8.into_alternate::<14>().speed(Speed::VeryHigh);
-    // PB9  — LTDC_B7
-    let _ltdc_pb9 = gpiob.pb9.into_alternate::<14>().speed(Speed::VeryHigh);
-    // PE14 — LTDC_CLK
-    let _ltdc_pe14 = gpioe.pe14.into_alternate::<14>().speed(Speed::VeryHigh);
-    // PE13 — LTDC_DE
-    let _ltdc_pe13 = gpioe.pe13.into_alternate::<14>().speed(Speed::VeryHigh);
-    // PA6  — LTDC_G2
-    let _ltdc_pa6 = gpioa.pa6.into_alternate::<14>().speed(Speed::VeryHigh);
-    // PE11 — LTDC_G3
-    let _ltdc_pe11 = gpioe.pe11.into_alternate::<14>().speed(Speed::VeryHigh);
-    // PB10 — LTDC_G4
-    let _ltdc_pb10 = gpiob.pb10.into_alternate::<14>().speed(Speed::VeryHigh);
-    // PB11 — LTDC_G5
-    let _ltdc_pb11 = gpiob.pb11.into_alternate::<14>().speed(Speed::VeryHigh);
-    // PC7  — LTDC_G6
-    let _ltdc_pc7 = gpioc.pc7.into_alternate::<14>().speed(Speed::VeryHigh);
-    // PD3  — LTDC_G7
-    let _ltdc_pd3 = gpiod.pd3.into_alternate::<14>().speed(Speed::VeryHigh);
-    // PC6  — LTDC_HSYNC
-    let _ltdc_pc6 = gpioc.pc6.into_alternate::<14>().speed(Speed::VeryHigh);
-    // PA1  — LTDC_R2: intentionally not configured; reserved for the board LED.
-    // PB0  — LTDC_R3
-    let _ltdc_pb0 = gpiob.pb0.into_alternate::<14>().speed(Speed::VeryHigh);
-    // PA5  — LTDC_R4
-    let _ltdc_pa5 = gpioa.pa5.into_alternate::<14>().speed(Speed::VeryHigh);
-    // PC0  — LTDC_R5
-    let _ltdc_pc0 = gpioc.pc0.into_alternate::<14>().speed(Speed::VeryHigh);
-    // PA8  — LTDC_R6
-    let _ltdc_pa8 = gpioa.pa8.into_alternate::<14>().speed(Speed::VeryHigh);
-    // PE15 — LTDC_R7
-    let _ltdc_pe15 = gpioe.pe15.into_alternate::<14>().speed(Speed::VeryHigh);
-    // PA4  — LTDC_VSYNC
-    let _ltdc_pa4 = gpioa.pa4.into_alternate::<14>().speed(Speed::VeryHigh);
+    // Red
+    // PA1  — LTDC_R2: intentionally not configured; reserved on this board.
+    let _ltdc_r3 = gpiob.pb0.into_alternate::<14>().speed(Speed::VeryHigh); // PB0
+    let _ltdc_r4 = gpioa.pa5.into_alternate::<14>().speed(Speed::VeryHigh); // PA5
+    let _ltdc_r5 = gpioc.pc0.into_alternate::<14>().speed(Speed::VeryHigh); // PC0
+    let _ltdc_r6 = gpioa.pa8.into_alternate::<14>().speed(Speed::VeryHigh); // PA8
+    let _ltdc_r7 = gpioe.pe15.into_alternate::<14>().speed(Speed::VeryHigh); // PE15
+
+    // Green
+    let _ltdc_g2 = gpioa.pa6.into_alternate::<14>().speed(Speed::VeryHigh); // PA6
+    let _ltdc_g3 = gpioe.pe11.into_alternate::<14>().speed(Speed::VeryHigh); // PE11
+    let _ltdc_g4 = gpiob.pb10.into_alternate::<14>().speed(Speed::VeryHigh); // PB10
+    let _ltdc_g5 = gpiob.pb11.into_alternate::<14>().speed(Speed::VeryHigh); // PB11
+    let _ltdc_g6 = gpioc.pc7.into_alternate::<14>().speed(Speed::VeryHigh); // PC7
+    let _ltdc_g7 = gpiod.pd3.into_alternate::<14>().speed(Speed::VeryHigh); // PD3
+
+    // Blue
+    let _ltdc_b2 = gpiod.pd6.into_alternate::<14>().speed(Speed::VeryHigh); // PD6
+    let _ltdc_b3 = gpiod.pd10.into_alternate::<14>().speed(Speed::VeryHigh); // PD10
+    let _ltdc_b4 = gpioe.pe12.into_alternate::<14>().speed(Speed::VeryHigh); // PE12
+    let _ltdc_b5 = gpioa.pa3.into_alternate::<14>().speed(Speed::VeryHigh); // PA3
+    let _ltdc_b6 = gpiob.pb8.into_alternate::<14>().speed(Speed::VeryHigh); // PB8
+    let _ltdc_b7 = gpiob.pb9.into_alternate::<14>().speed(Speed::VeryHigh); // PB9
+
+    // LTDC control signals; same AF14 and GPIO electrical settings.
+    let _ltdc_clk = gpioe.pe14.into_alternate::<14>().speed(Speed::VeryHigh); // PE14
+    let _ltdc_de = gpioe.pe13.into_alternate::<14>().speed(Speed::VeryHigh); // PE13
+    let _ltdc_hsync = gpioc.pc6.into_alternate::<14>().speed(Speed::VeryHigh); // PC6
+    let _ltdc_vsync = gpioa.pa4.into_alternate::<14>().speed(Speed::VeryHigh); // PA4
 
     let mut display =
         hal_ltdc::Ltdc::new(ltdc_peripheral, ccdr.peripheral.LTDC, &ccdr.clocks);
