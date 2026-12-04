@@ -78,9 +78,7 @@ fn prepare_framebuffer() -> u32 {
     framebuffer as u32
 }
 
-/// Load the palette into LTDC Layer 1 and enable its CLUT.
-///
-/// Configure Layer 1 as an L8 window covering only the top 1920x20 pixels.
+/// Configure Layer 1's L8 palette, framebuffer, and 1920x20 window.
 fn configure_layer(display: &ltdc::Ltdc, framebuffer: u32) {
     // PAC register access uses interior mutability; no mutable peripheral borrow is needed.
     let layer = &display.inner().layer1;
