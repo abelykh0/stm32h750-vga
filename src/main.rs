@@ -65,7 +65,7 @@ static L8_CLUT: [u32; 256] = prepare_clut();
 /// Fill a small indexed-color test pattern in the top 20 framebuffer rows.
 fn prepare_framebuffer() -> u32 {
     const COLORS: [u8; 8] = [0x00, 0x03, 0x0c, 0x0f, 0x30, 0x33, 0x3c, 0x3f];
-    let framebuffer = unsafe { core::ptr::addr_of_mut!(FRAMEBUFFER).cast::<u8>() };
+    let framebuffer = core::ptr::addr_of_mut!(FRAMEBUFFER).cast::<u8>();
 
     for y in 0..FRAMEBUFFER_HEIGHT {
         for x in 0..FRAMEBUFFER_WIDTH {
@@ -98,12 +98,12 @@ fn configure_layer(display: &ltdc::Ltdc, framebuffer: u32) {
 
     // Window coordinates are inclusive and include sync + back porch.
     layer.whpcr.write(|w| {
-        w.hstpos().bits((H_SYNC + H_BACK_PORCH + 1) as u16);
-        w.hsppos().bits((H_SYNC + H_BACK_PORCH + H_ACTIVE) as u16)
+        w.whstpos().bits((H_SYNC + H_BACK_PORCH + 1) as u16);
+        w.whsppos().bits((H_SYNC + H_BACK_PORCH + H_ACTIVE) as u16)
     });
     layer.wvpcr.write(|w| {
-        w.vstpos().bits((V_SYNC + V_BACK_PORCH + 1) as u16);
-        w.vsppos().bits((V_SYNC + V_BACK_PORCH + FRAMEBUFFER_HEIGHT as u16) as u16)
+        w.wvstpos().bits((V_SYNC + V_BACK_PORCH + 1) as u16);
+        w.wvsppos().bits((V_SYNC + V_BACK_PORCH + FRAMEBUFFER_HEIGHT as u16) as u16)
     });
     layer.cfbar.write(|w| w.cfbadd().bits(framebuffer));
     layer.cfblr.write(|w| {
