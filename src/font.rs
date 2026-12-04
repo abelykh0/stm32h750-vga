@@ -224,9 +224,9 @@ const GLYPHS: [[u16; FONT_HEIGHT]; 96] = [
     // 125 '}'
     [0x0000, 0x7800, 0x0c00, 0x0600, 0x0600, 0x0600, 0x0600, 0x0600, 0x0600, 0x0600, 0x0300, 0x01c0, 0x01c0, 0x0300, 0x0600, 0x0600, 0x0600, 0x0600, 0x0600, 0x0600, 0x0600, 0x0c00, 0x7800, 0x0000],
     // 126 '~'
+    [0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x3860, 0x6c60, 0xc6c0, 0xc380, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000],
     // 127 custom '▄' lower-half block
     [0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0xFFF0, 0xFFF0, 0xFFF0, 0xFFF0, 0xFFF0, 0xFFF0, 0xFFF0, 0xFFF0, 0xFFF0, 0xFFF0, 0xFFF0, 0xFFF0],
-    [0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x3860, 0x6c60, 0xc6c0, 0xc380, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000],
 ];
 
 // Expand the 1-bit source glyphs into an A8 coverage table at compile time.
@@ -247,7 +247,7 @@ static mut TEST_RGB565_GLYPH: TestRgb565Glyph = TestRgb565Glyph([0; GLYPH_PIXELS
 pub fn init() {
     const GROUP_CELLS: usize = 19;
     const LABEL_CELLS: usize = 8;
-    const BAR_CELLS: usize = GROUP_CELLS - LABEL_CELLS;
+    const BAR_CELLS: usize = 8;
     const LEFT_MARGIN: usize = 1;
     const TEXT_BG: u16 = 0x0010;
 
@@ -271,15 +271,24 @@ pub fn init() {
         let blue5 = blue2 * 31 / 3;
         let color = ((red5 << 11) | (green6 << 5) | blue5) as u16;
 
+        // Each palette entry is a 19-character field: |, eight binary
+        // digits, |, eight lower-half block characters, |.
+        for border in [0, 9, 18] {
+            let cell = &mut cells[first + border];
+            cell.character = b'|';
+            cell.foreground = 0x7BEF;
+            cell.background = TEXT_BG;
+        }
+
         for bit in 0..LABEL_CELLS {
-            let cell = &mut cells[first + bit];
+            let cell = &mut cells[first + 1 + bit];
             cell.character = if index & (1 << (7 - bit)) != 0 { b'1' } else { b'0' };
             cell.foreground = 0xFFFF;
             cell.background = TEXT_BG;
         }
 
         for offset in 0..BAR_CELLS {
-            let cell = &mut cells[first + LABEL_CELLS + offset];
+            let cell = &mut cells[first + 10 + offset];
             cell.character = 127; // custom lower-half block glyph (▄)
             cell.foreground = color;
             cell.background = TEXT_BG;
