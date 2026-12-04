@@ -428,17 +428,18 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
         };
         let glyph_index = (code - 32) as usize;
 
-        // Control test: replace the first three glyphs with solid 12x24
-        // DMA2D rectangles using byte-mode output line offsets. This isolates
-        // output address stepping from A8 input and alpha blending.
+        // Test direct A8 font rendering in DMA2D with the 12-pixel
+        // reduced output offset under investigation.
         if stripe_index == 0 && column < 3 {
             let destination = unsafe { buffer.add(glyph_x) };
-            let rendered = crate::dma2d::fill_rgb565_pitched(
+            let rendered = crate::dma2d::blend_a8_glyph(
+                GLYPHS_A8[glyph_index].as_ptr(),
                 destination,
                 FONT_WIDTH as u16,
                 FONT_HEIGHT as u16,
-                1908,
+                1920,
                 cell.foreground,
+                cell.background,
             );
             if !rendered {
                 draw_glyph_cpu(buffer, glyph_x, glyph_index, cell.foreground);
