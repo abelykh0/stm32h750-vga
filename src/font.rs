@@ -10,7 +10,6 @@ pub const CELL_WIDTH: usize = 12;
 pub const CELL_HEIGHT: usize = 24;
 const FONT_WIDTH: usize = CELL_WIDTH;
 const FONT_HEIGHT: usize = CELL_HEIGHT;
-const FONT_X_OFFSET: usize = 0;
 pub const TEXT_COLUMNS: usize = 160;
 pub const TEXT_ROWS: usize = 45;
 
@@ -264,27 +263,6 @@ const fn build_a4_glyphs() -> [[u8; A4_GLYPH_BYTES]; 96] {
 // Total table size: 96 glyphs × 144 bytes = 13,824 bytes in flash.
 static GLYPHS_A4: [[u8; A4_GLYPH_BYTES]; 96] = build_a4_glyphs();
 
-const fn build_a4_test_glyphs() -> [[u8; A4_GLYPH_BYTES]; 3] {
-    let mut output = [[0u8; A4_GLYPH_BYTES]; 3];
-    let mut y = 0;
-    while y < FONT_HEIGHT {
-        let mut byte = 0;
-        while byte < FONT_WIDTH / 2 {
-            // Test 0: fully opaque; Test 1: alternating opaque/transparent
-            // pixels; Test 2: opaque upper half and transparent lower half.
-            output[0][y * (FONT_WIDTH / 2) + byte] = 0xFF;
-            output[1][y * (FONT_WIDTH / 2) + byte] = 0xF0;
-            output[2][y * (FONT_WIDTH / 2) + byte] = if y < FONT_HEIGHT / 2 { 0xFF } else { 0x00 };
-            byte += 1;
-        }
-        y += 1;
-    }
-    output
-}
-
-// Reserved text-buffer character codes 128..130 select these DMA2D test masks.
-static A4_TEST_GLYPHS: [[u8; A4_GLYPH_BYTES]; 3] = build_a4_test_glyphs();
-
 /// Initialize a 256-color RGB332 palette test:
 /// 8 columns × 32 rows; each entry shows its 8-bit binary index and a color bar.
 pub fn init() {
@@ -338,11 +316,11 @@ pub fn init() {
         }
     }
 
-    // Keep the three A4 decoding patterns in an otherwise unused text row.
-    // The renderer still selects every test glyph through TEXT_BUFFER.
-    let test_row = &mut cells[40 * TEXT_COLUMNS..40 * TEXT_COLUMNS + 3];
-    for (index, cell) in test_row.iter_mut().enumerate() {
-        cell.character = 128 + index as u8;
+    // Full-width test row: all 160 text columns show the 96 standard glyphs
+    // in sequence, repeated as needed. This exercises the right edge too.
+    let test_row = &mut cells[40 * TEXT_COLUMNS..41 * TEXT_COLUMNS];
+    for (column, cell) in test_row.iter_mut().enumerate() {
+        cell.character = 32 + (column % 96) as u8;
         cell.foreground = 0xFFFF;
         cell.background = 0x0000;
     }
@@ -408,8 +386,10 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
     let cells = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) };
     let cpu_start = cortex_m::peripheral::DWT::cycle_count();
 
+    /*
+    // CPU rendering is temporarily disabled. Keep this implementation here
+    // for comparison, but route the diagnostic row through the normal A4 path.
     if row == 1 {
-        // CPU rendering is deliberately restricted to the diagnostic row.
         for column in 0..30 {
             let cell = cells[row * TEXT_COLUMNS + column];
             let glyph_index = (cell.character - 32) as usize;
@@ -417,7 +397,7 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
             for y in 0..FONT_HEIGHT {
                 let bits = glyph[y];
                 for x in 0..FONT_WIDTH {
-                    let color = if bits & (0x8000 >> (x + FONT_X_OFFSET)) != 0 {
+                    let color = if bits & (0x8000 >> x) != 0 {
                         cell.foreground
                     } else {
                         cell.background
@@ -432,25 +412,24 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
             }
         }
     } else {
-        // Limit DMA2D rendering to the first 30 cells for this diagnostic.
-        for column in 0..30 {
-            let cell = cells[row * TEXT_COLUMNS + column];
-            let source = match cell.character {
-                128..=130 => A4_TEST_GLYPHS[(cell.character - 128) as usize].as_ptr(),
-                character => GLYPHS_A4[(character - 32) as usize].as_ptr(),
-            };
-            let destination = unsafe { buffer.add(column * CELL_WIDTH) };
+    }
+    */
 
-            let _ = crate::dma2d::blend_a4_glyph_pitched(
-                source,
-                destination,
-                CELL_WIDTH as u16,
-                CELL_HEIGHT as u16,
-                FRAMEBUFFER_PITCH as u16,
-                cell.foreground,
-                cell.background,
-            );
-        }
+    // Normal A4/DMA2D rendering for every cell, including the diagnostic row.
+    for column in 0..TEXT_COLUMNS {
+        let cell = cells[row * TEXT_COLUMNS + column];
+        let source = GLYPHS_A4[(cell.character - 32) as usize].as_ptr();
+        let destination = unsafe { buffer.add(column * CELL_WIDTH) };
+
+        let _ = crate::dma2d::blend_a4_glyph_pitched(
+            source,
+            destination,
+            CELL_WIDTH as u16,
+            CELL_HEIGHT as u16,
+            FRAMEBUFFER_PITCH as u16,
+            cell.foreground,
+            cell.background,
+        );
     }
 
     cortex_m::peripheral::DWT::cycle_count().wrapping_sub(cpu_start)
