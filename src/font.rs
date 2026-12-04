@@ -327,8 +327,9 @@ pub fn set_timing_diagnostic(
     }
     fn hex(output: &mut [u8], value: u32) {
         const DIGITS: &[u8; 16] = b"0123456789ABCDEF";
+        let len = output.len();
         for (index, digit) in output.iter_mut().enumerate() {
-            let shift = (output.len() - 1 - index) * 4;
+            let shift = (len - 1 - index) * 4;
             *digit = DIGITS[((value >> shift) & 0xF) as usize];
         }
     }
