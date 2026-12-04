@@ -26,7 +26,7 @@ fn main() -> ! {
     let dma2d = dp.DMA2D;
     dma2d::init(dma2d);
 
-    // Populate the 120x45 text grid before LTDC starts refilling stripes.
+    // Populate the 160x45 text grid once, before LTDC starts rendering.
     font::init();
 
     // Configure LTDC and its pins; retain the LED pin in the initialized
