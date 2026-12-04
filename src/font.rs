@@ -402,10 +402,8 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
         // All other glyphs retain the known-readable CPU renderer.
         if stripe_index == 0 && column == 0 {
             let destination = unsafe { buffer.add(glyph_x) };
-            let rendered = crate::dma2d::fill_rgb565_pitched(
+            let rendered = crate::dma2d::fill_glyph_contiguous_then_copy(
                 destination,
-                FONT_WIDTH as u16,
-                FONT_HEIGHT as u16,
                 1920,
                 cell.foreground,
             );
