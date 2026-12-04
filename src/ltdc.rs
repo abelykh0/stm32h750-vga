@@ -55,11 +55,10 @@ fn prepare_framebuffers() -> (u32, u32) {
     let blue_guard = unsafe { red.add(STRIPE_BUFFER_SIZE) };
     let blue = unsafe { blue_guard.add(FRAMEBUFFER_ROW_BYTES) };
 
-    // Render the first two stripes before the first refill request arrives.
-    // Each renderer destination starts at that stripe's guard row.
+    // Render all 24 visible rows directly into each stripe buffer.
     unsafe {
-        crate::font::draw_stripe((red as *mut u16).sub(FRAMEBUFFER_WIDTH), 0);
-        crate::font::draw_stripe((blue as *mut u16).sub(FRAMEBUFFER_WIDTH), 1);
+        crate::font::draw_stripe(red as *mut u16, 0);
+        crate::font::draw_stripe(blue as *mut u16, 1);
     }
 
     (blue as u32, red as u32)
@@ -81,11 +80,9 @@ pub fn service_buffer_updates() {
     let stripe_index = ((request >> 8) & 0x3F) as u16;
     let buffer = buffer_address as *mut u16;
     unsafe {
-        // The row immediately before this buffer is its guard. Render the
-        // next stripe's first scanline there, followed by its remaining 23
-        // scanlines in the buffer. This prevents the previous stripe's
-        // descender row from being repeated at the top of this stripe.
-        crate::font::draw_stripe(buffer.sub(FRAMEBUFFER_WIDTH), stripe_index);
+        // Fill all 24 rows that LTDC reads from this buffer. The guard row
+        // is retained in the allocation but is not part of the displayed data.
+        crate::font::draw_stripe(buffer, stripe_index);
     }
 }
 fn reload_immediately(display: &hal_ltdc::Ltdc) {
