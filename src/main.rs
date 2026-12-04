@@ -41,20 +41,10 @@ fn main() -> ! {
         ccdr,
     );
 
-    // Refresh the on-screen timing readout once per second, not on every stripe.
-    // At 480 MHz this interval is 480 million cycles; wrapping subtraction
-    // keeps the throttle correct across the 32-bit DWT counter rollover.
-    let mut last_status_update = cortex_m::peripheral::DWT::cycle_count();
     loop {
-        // Stripe rendering is synchronous and happens only inside this call.
-        // Update the text source after it returns, never during a render.
+        // Stripe rendering records its CPU cycle count for later diagnostics.
+        // Keep the text buffer unchanged while the DMA2D offset path is tested.
         ltdc::service_buffer_updates();
-
-        let now = cortex_m::peripheral::DWT::cycle_count();
-        if now.wrapping_sub(last_status_update) >= 480_000_000 {
-            font::set_diagnostics(ltdc::last_draw_cycles(), dma2d::diagnostic_registers());
-            last_status_update = now;
-        }
         core::hint::spin_loop();
     }
 }
