@@ -127,6 +127,21 @@ fn configure_layer(display: &hal_ltdc::Ltdc, framebuffer: u32) {
     });
     layer.cfblnr.write(|w| w.cfblnbr().bits(FRAMEBUFFER_HEIGHT as u16));
 
+    // Match the working HAL layer setup while retaining our own CLUT
+    // conversion values. Alpha0 is fully opaque; default layer color is black.
+    layer.dccr.write(|w| {
+        w.dcalpha().bits(255);
+        w.dcred().bits(0);
+        w.dcgreen().bits(0);
+        w.dcblue().bits(0)
+    });
+
+    // Constant-alpha blending: BF1 = CA, BF2 = PAxCA, as in the HAL project.
+    layer.bfcr.write(|w| {
+        w.bf1().bits(4);
+        w.bf2().bits(7)
+    });
+
     // Make constant alpha fully opaque for this diagnostic.
     layer.cacr.write(|w| w.consta().bits(255));
 
