@@ -89,8 +89,11 @@ fn configure_layer(display: &hal_ltdc::Ltdc, framebuffer: u32) {
 
     let layer = &display.inner().layer1;
 
-    // Keep the layer and CLUT disabled while programming the format and palette.
+    // Disable the layer in hardware before writing the CLUT. LEN is shadowed,
+    // so request a reload now; clearing LEN alone does not immediately stop fetches.
     layer.cr.modify(|_, w| w.len().clear_bit().cluten().clear_bit());
+    display.inner().srcr.write(|w| w.imr().set_bit());
+
     layer.pfcr.modify(|_, w| w.pf().bits(LTDC_PIXEL_FORMAT_L8));
 
     // CLUTWR contains address in bits 31:24 and RGB in bits 23:0.
