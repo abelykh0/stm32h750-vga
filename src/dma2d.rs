@@ -428,7 +428,7 @@ pub fn blend_a8_glyph(
         || destination_pitch < width
     {
         GLYPH_FAILURE_COUNT.fetch_add(1, Ordering::Relaxed);
-        LAST_GLYPH_ERROR_STATUS.store(0x8000_0000, Ordering::Relaxed);
+        LAST_GLYPH_ERROR_STATUS.store(0x0000_8000, Ordering::Relaxed);
         return false;
     }
 
