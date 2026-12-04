@@ -443,7 +443,7 @@ pub fn blend_a8_glyph(
     write_register(BGCOLR, rgb888(background));
     write_register(OPFCCR, OUTPUT_FORMAT_RGB565);
     write_register(OMAR, destination as u32);
-    write_register(OOR, ((destination_pitch - width) as u32) * 2);
+    write_register(OOR, (destination_pitch - width) as u32);
     write_register(NLR, ((height as u32) << 16) | width as u32);
 
     cortex_m::asm::dsb();
@@ -502,10 +502,10 @@ pub fn blend_a4_glyph_pitched(
     };
 
     write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
-    // LOM=1 makes FGOR/OOR byte offsets. A4 rows are tightly packed:
-    // 12 pixels × 4 bits = 6 bytes, so FGOR=0. RGB565 output rows
-    // advance by 24 + 3816 = 3840 bytes.
-    let mode = CR_MODE_MEMORY_TO_MEMORY_BLEND_FIXED_BG | (1 << 6);
+    // Keep LOM=0: FGOR and OOR are measured in pixels. A4 source rows
+    // are tightly packed (12 pixels = 6 bytes), so FGOR=0. The RGB565
+    // destination skips 1908 pixels after each 12-pixel row.
+    let mode = CR_MODE_MEMORY_TO_MEMORY_BLEND_FIXED_BG;
     write_register(CR, 0);
     write_register(FGMAR, source as u32);
     write_register(FGOR, 0);
