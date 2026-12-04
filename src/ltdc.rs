@@ -1,6 +1,6 @@
 //! Board-specific LTDC pin, controller, and test-layer setup.
 
-use core::sync::atomic::{AtomicU16, AtomicU32, Ordering};
+use core::sync::atomic::{AtomicU32, Ordering};
 use stm32h7xx_hal::interrupt;
 
 use embedded_display_controller::{DisplayConfiguration, DisplayController};
