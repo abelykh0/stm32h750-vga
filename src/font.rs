@@ -246,10 +246,10 @@ pub fn init() {
 
 /// Draw one character row (one 24-line LTDC stripe).
 ///
-/// This renderer uses CPU stores because each cell row is separated by the
-/// full framebuffer pitch. DMA2D's current solid-fill helper assumes tightly
-/// packed rows and is therefore unsuitable for a 16x24 cell in a 1920-pixel
-/// stripe buffer.
+/// `buffer` points to the guard row immediately before the stripe's
+/// 23-row visible storage. The guard is the stripe's first scanline; the
+/// remaining 23 scanlines follow it. This matches the LTDC's one-line
+/// prefetch bias and keeps the final glyph row at the bottom of the stripe.
 pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) {
     let row = stripe_index as usize;
     if row >= TEXT_ROWS {
