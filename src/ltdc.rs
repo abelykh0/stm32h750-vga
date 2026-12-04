@@ -82,15 +82,18 @@ fn prepare_framebuffers() -> (u32, u32) {
     // The shared guard is refreshed from blue's last row before each
     // blue-to-red transition (except frame start, where it is not consumed).
     unsafe {
-        (storage as *mut u16).write_bytes(color_to_rgb565(0x3F), FRAMEBUFFER_WIDTH);
-        (red as *mut u16).write_bytes(
-            color_to_rgb565(COLOR_SEQUENCE[0]),
+        core::slice::from_raw_parts_mut(storage as *mut u16, FRAMEBUFFER_WIDTH)
+            .fill(color_to_rgb565(0x3F));
+        core::slice::from_raw_parts_mut(
+            red as *mut u16,
             STRIPE_BUFFER_SIZE / BYTES_PER_PIXEL,
-        );
-        (blue as *mut u16).write_bytes(
-            color_to_rgb565(COLOR_SEQUENCE[1]),
+        )
+        .fill(color_to_rgb565(COLOR_SEQUENCE[0]));
+        core::slice::from_raw_parts_mut(
+            blue as *mut u16,
             STRIPE_BUFFER_SIZE / BYTES_PER_PIXEL,
-        );
+        )
+        .fill(color_to_rgb565(COLOR_SEQUENCE[1]));
     }
 
     (blue as u32, red as u32)
@@ -126,7 +129,8 @@ pub fn service_buffer_updates() {
             );
         }
 
-        buffer.write_bytes(stripe_color, STRIPE_BUFFER_SIZE / BYTES_PER_PIXEL);
+        core::slice::from_raw_parts_mut(buffer, STRIPE_BUFFER_SIZE / BYTES_PER_PIXEL)
+            .fill(stripe_color);
     }
 }
 fn reload_immediately(display: &hal_ltdc::Ltdc) {
