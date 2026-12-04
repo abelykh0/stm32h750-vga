@@ -85,16 +85,10 @@ pub fn service_buffer_updates() {
     };
     let stripe_index = ((request >> 8) & 0x3F) as u16;
     let buffer = buffer_address as *mut u16;
-    let start = cortex_m::peripheral::DWT::cycle_count();
-    unsafe {
-        // Fill all 24 rows that LTDC reads from this buffer. The guard row
-        // is retained in the allocation but is not part of the displayed data.
-        crate::font::draw_stripe(buffer, stripe_index);
-    }
-    LAST_DRAW_CYCLES.store(
-        cortex_m::peripheral::DWT::cycle_count().wrapping_sub(start),
-        Ordering::Relaxed,
-    );
+    // The renderer reports CPU glyph-expansion cycles only; DMA2D performs
+    // background fills independently in hardware.
+    let cpu_cycles = unsafe { crate::font::draw_stripe(buffer, stripe_index) };
+    LAST_DRAW_CYCLES.store(cpu_cycles, Ordering::Relaxed);
 }
 fn reload_immediately(display: &hal_ltdc::Ltdc) {
     display.inner().srcr.write(|w| w.imr().set_bit());
