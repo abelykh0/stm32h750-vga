@@ -9,6 +9,15 @@ use stm32h7xx_hal::pac;
 const CR: usize = 0x00;
 const ISR: usize = 0x04;
 const IFCR: usize = 0x08;
+const FGMAR: usize = 0x0C;
+const FGOR: usize = 0x10;
+const FGPFCCR: usize = 0x1C;
+const FGCOLR: usize = 0x20;
+const BGPFCCR: usize = 0x24;
+const BGCOLR: usize = 0x28;
+
+const CR_MODE_MEMORY_TO_MEMORY_BLEND_FIXED_BG: u32 = 0b101 << 16;
+const INPUT_FORMAT_A8: u32 = 0b1001;
 const OPFCCR: usize = 0x34;
 const OCOLR: usize = 0x38;
 const OMAR: usize = 0x3C;
@@ -101,6 +110,76 @@ pub fn fill_rgb565_pitched(
 
     cortex_m::asm::dsb();
     write_register(CR, CR_MODE_REGISTER_TO_MEMORY | CR_START);
+
+    loop {
+        let status = read_register(ISR);
+        if status & ISR_TRANSFER_ERROR != 0 {
+            write_register(IFCR, IFCR_CLEAR_TRANSFER_FLAGS);
+            return false;
+        }
+        if status & ISR_TRANSFER_COMPLETE != 0 {
+            write_register(IFCR, IFCR_CLEAR_TRANSFER_FLAGS);
+            cortex_m::asm::dsb();
+            return true;
+        }
+        core::hint::spin_loop();
+    }
+}
+
+/// Composite an A8 glyph over a fixed RGB565 background using DMA2D.
+///
+/// The A8 source supplies per-pixel coverage; FGCOLR supplies the glyph
+/// color and BGCOLR supplies the cell background. The output is RGB565.
+pub fn blend_a8_glyph(
+    source: *const u8,
+    destination: *mut u16,
+    width: u16,
+    height: u16,
+    destination_pitch: u16,
+    foreground: u16,
+    background: u16,
+) -> bool {
+    if source.is_null()
+        || destination.is_null()
+        || width == 0
+        || height == 0
+        || destination_pitch < width
+        || width > 0x3FFF
+        || height > 0x1FFF
+        || destination_pitch - width > 0x3FFF
+    {
+        return false;
+    }
+
+    while read_register(CR) & CR_START != 0 {
+        core::hint::spin_loop();
+    }
+
+    let rgb888 = |color: u16| -> u32 {
+        let red5 = ((color >> 11) & 0x1F) as u32;
+        let green6 = ((color >> 5) & 0x3F) as u32;
+        let blue5 = (color & 0x1F) as u32;
+        let red = (red5 << 3) | (red5 >> 2);
+        let green = (green6 << 2) | (green6 >> 4);
+        let blue = (blue5 << 3) | (blue5 >> 2);
+        (red << 16) | (green << 8) | blue
+    };
+
+    write_register(IFCR, IFCR_CLEAR_TRANSFER_FLAGS);
+    write_register(CR, CR_MODE_MEMORY_TO_MEMORY_BLEND_FIXED_BG);
+    write_register(FGMAR, source as u32);
+    write_register(FGOR, 0);
+    write_register(FGPFCCR, INPUT_FORMAT_A8);
+    write_register(FGCOLR, rgb888(foreground));
+    write_register(BGPFCCR, OUTPUT_FORMAT_RGB565);
+    write_register(BGCOLR, rgb888(background));
+    write_register(OPFCCR, OUTPUT_FORMAT_RGB565);
+    write_register(OMAR, destination as u32);
+    write_register(OOR, (destination_pitch - width) as u32);
+    write_register(NLR, ((height as u32) << 16) | width as u32);
+
+    cortex_m::asm::dsb();
+    write_register(CR, CR_MODE_MEMORY_TO_MEMORY_BLEND_FIXED_BG | CR_START);
 
     loop {
         let status = read_register(ISR);
