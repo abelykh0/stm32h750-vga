@@ -255,24 +255,22 @@ const fn make_a8_glyphs() -> [[u8; GLYPH_A8_SIZE]; 95] {
 // 95 glyphs × 12 × 24 bytes = 27,360 bytes in flash.
 static GLYPHS_A8: [[u8; GLYPH_A8_SIZE]; 95] = make_a8_glyphs();
 
-// Diagnostic RGB565 source for the simple memory-to-memory stride test.
-// This deliberately bypasses A8, blending, and all pixel-format conversion.
+// RGB565 source for the simple memory-to-memory stride test, generated from
+// the real Spleen 'T' glyph. This bypasses A8 and blending.
 #[repr(align(32))]
 struct TestRgb565Glyph([u16; GLYPH_A8_SIZE]);
 
 const fn make_test_rgb565_glyph() -> [u16; GLYPH_A8_SIZE] {
-    const ROWS: [bool; FONT_HEIGHT] = [
-        true, false, true, true, false, false, false, true,
-        true, true, true, false, false, false, true, true,
-        false, true, false, true, false, true, false, true,
-    ];
+    // Render the actual first pangram character ('T') into RGB565.
+    // Red foreground and blue background make the glyph outline obvious.
+    const GLYPH_INDEX: usize = (b'T' - 32) as usize;
     let mut pixels = [0u16; GLYPH_A8_SIZE];
     let mut y = 0;
     while y < FONT_HEIGHT {
-        let color = if ROWS[y] { 0xF800 } else { 0x001F };
         let mut x = 0;
         while x < FONT_WIDTH {
-            pixels[y * FONT_WIDTH + x] = color;
+            let set = GLYPHS[GLYPH_INDEX][y] & (0x8000 >> x) != 0;
+            pixels[y * FONT_WIDTH + x] = if set { 0xF800 } else { 0x001F };
             x += 1;
         }
         y += 1;
@@ -502,7 +500,7 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
         let glyph_x = cell_x + FONT_X_OFFSET;
         let destination = unsafe { buffer.add(glyph_x) };
         let rendered = if column == 0 {
-            // Use the alternating red/blue row pattern only for the first cell.
+            // Use the real 'T' glyph in red on blue only for the first cell.
             crate::dma2d::copy_rgb565_contiguous_then_copy(
                 unsafe { core::ptr::addr_of_mut!(TEST_RGB565_GLYPH.0).cast::<u16>() },
                 destination,
@@ -533,7 +531,7 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
         };
         if !rendered && column == 0 {
             // Keep the diagnostic cell visibly distinct if DMA2D fails.
-            draw_glyph_cpu(buffer, glyph_x, 0, 0xF800);
+            draw_glyph_cpu(buffer, glyph_x, (b'T' - 32) as usize, 0xF800);
         }
     }
 
