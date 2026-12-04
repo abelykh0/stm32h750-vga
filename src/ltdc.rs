@@ -116,34 +116,15 @@ pub fn service_buffer_updates() {
 
     let buffer = buffer_address as *mut u16;
     unsafe {
-        let red = RED_BUFFER_ADDRESS.load(Ordering::Relaxed) as *mut u16;
-        let blue = BLUE_BUFFER_ADDRESS.load(Ordering::Relaxed) as *mut u16;
-
-        // The first line after a stripe boundary is fetched from the previous
-        // buffer's final row. When blue has just become active, red's final
-        // row is still being used as that guard and must not be overwritten.
-        // Refill only red rows 0..26; refresh its guard row later, after red
-        // becomes active again.
-        let fill_height = if request & 1 == 0 {
-            (STRIPE_HEIGHT - 1) as u16
-        } else {
-            STRIPE_HEIGHT as u16
-        };
-
-        if request & 1 != 0 {
-            // Blue has just become inactive. Preserve its final row in the
-            // shared guard for the upcoming blue-to-red transition.
+        // When refilling red after a blue stripe, prepare the shared guard
+        // with blue's last row. This is done in the main loop, ahead of the
+        // next blue-to-red switch, rather than copying inside the LTDC ISR.
+        if request & 1 == 0 {
+            let blue = BLUE_BUFFER_ADDRESS.load(Ordering::Relaxed) as *const u16;
+            let red = RED_BUFFER_ADDRESS.load(Ordering::Relaxed) as *mut u16;
             core::ptr::copy_nonoverlapping(
                 blue.add((STRIPE_HEIGHT - 1) * FRAMEBUFFER_WIDTH),
                 red.sub(FRAMEBUFFER_WIDTH),
-                FRAMEBUFFER_WIDTH,
-            );
-
-            // Red is now active, so its final row is no longer the current
-            // transition guard. Prepare it for the next red-to-blue switch.
-            core::ptr::copy_nonoverlapping(
-                red.add((STRIPE_HEIGHT - 2) * FRAMEBUFFER_WIDTH),
-                red.add((STRIPE_HEIGHT - 1) * FRAMEBUFFER_WIDTH),
                 FRAMEBUFFER_WIDTH,
             );
         }
@@ -151,15 +132,12 @@ pub fn service_buffer_updates() {
         if !crate::dma2d::fill_rgb565(
             buffer,
             FRAMEBUFFER_WIDTH as u16,
-            fill_height,
+            STRIPE_HEIGHT as u16,
             stripe_color,
         ) {
-            // Fall back to the CPU fill if DMA2D reports a transfer error.
-            core::slice::from_raw_parts_mut(
-                buffer,
-                FRAMEBUFFER_WIDTH * fill_height as usize,
-            )
-            .fill(stripe_color);
+            // Fall back to the known-good CPU fill if DMA2D reports an error.
+            core::slice::from_raw_parts_mut(buffer, STRIPE_BUFFER_SIZE / BYTES_PER_PIXEL)
+                .fill(stripe_color);
         }
     }
 }
