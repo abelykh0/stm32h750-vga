@@ -394,12 +394,6 @@ pub fn set_diagnostics(cycles: u32, registers: [u32; 11]) {
 /// Initialize the 160x45 character grid. Each cell stores its character
 /// and independent RGB565 foreground/background colors.
 pub fn init() {
-    // .axisram is NOLOAD: explicitly populate the DMA2D test source.
-    unsafe {
-        core::ptr::addr_of_mut!(TEST_RGB565_GLYPH.0)
-            .write(make_test_rgb565_glyph());
-    }
-
     let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
     for row in 0..TEXT_ROWS {
         for column in 0..TEXT_COLUMNS {
@@ -499,39 +493,39 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
         let cell_x = column * CELL_WIDTH;
         let glyph_x = cell_x + FONT_X_OFFSET;
         let destination = unsafe { buffer.add(glyph_x) };
-        let rendered = if column == 0 {
-            // Use the real 'T' glyph in red on blue only for the first cell.
-            crate::dma2d::copy_rgb565_contiguous_then_copy(
-                unsafe { core::ptr::addr_of_mut!(TEST_RGB565_GLYPH.0).cast::<u16>() },
-                destination,
-                FONT_WIDTH as u16,
-                FONT_HEIGHT as u16,
-                1920,
-            )
+        let code = if (32..=126).contains(&cell.character) {
+            cell.character
         } else {
-            let code = if (32..=126).contains(&cell.character) {
-                cell.character
-            } else {
-                b'?'
-            };
-            let glyph_index = (code - 32) as usize;
-            let result = crate::dma2d::blend_a8_glyph(
-                GLYPHS_A8[glyph_index].as_ptr(),
-                destination,
-                FONT_WIDTH as u16,
-                FONT_HEIGHT as u16,
-                1920,
-                cell.foreground,
-                cell.background,
-            );
-            if !result {
-                draw_glyph_cpu(buffer, glyph_x, glyph_index, cell.foreground);
-            }
-            true
+            b'?'
         };
-        if !rendered && column == 0 {
-            // Keep the diagnostic cell visibly distinct if DMA2D fails.
-            draw_glyph_cpu(buffer, glyph_x, (b'T' - 32) as usize, 0xF800);
+        let glyph_index = (code - 32) as usize;
+
+        // Expand this cell's real 1-bit glyph into a reusable RGB565 tile.
+        // DMA2D then performs the memory-to-memory copy; the CPU only packs
+        // the source pixels and places the completed tile's rows.
+        let source = unsafe {
+            core::ptr::addr_of_mut!(TEST_RGB565_GLYPH.0).cast::<u16>()
+        };
+        for y in 0..FONT_HEIGHT {
+            let bits = GLYPHS[glyph_index][y];
+            for x in 0..FONT_WIDTH {
+                let pixel = if bits & (0x8000 >> x) != 0 {
+                    cell.foreground
+                } else {
+                    cell.background
+                };
+                unsafe { source.add(y * FONT_WIDTH + x).write(pixel) };
+            }
+        }
+
+        if !crate::dma2d::copy_rgb565_contiguous_then_copy(
+            source,
+            destination,
+            FONT_WIDTH as u16,
+            FONT_HEIGHT as u16,
+            1920,
+        ) {
+            draw_glyph_cpu(buffer, glyph_x, glyph_index, cell.foreground);
         }
     }
 
