@@ -6,7 +6,7 @@ mod ltdc;
 
 use cortex_m_rt::entry;
 use panic_halt as _;
-use stm32h7xx_hal::{hal::digital::v2::OutputPin, pac, prelude::*};
+use stm32h7xx_hal::pac;
 
 #[entry]
 fn main() -> ! {
@@ -16,10 +16,9 @@ fn main() -> ! {
     // Board power, PLLs, and system/peripheral clocks.
     let ccdr = board::init(dp.RCC, dp.PWR, &dp.SYSCFG);
 
-    let mut delay = cp.SYST.delay(ccdr.clocks);
-
-    // Configure LTDC and its pins; retain PE3 for the board LED.
-    let mut led = ltdc::init(
+    // Configure LTDC and its pins; retain the LED pin in the initialized
+    // driver, but keep the foreground loop available for buffer refills.
+    let _led = ltdc::init(
         dp.GPIOA,
         dp.GPIOB,
         dp.GPIOC,
@@ -29,10 +28,10 @@ fn main() -> ! {
         ccdr,
     );
 
+    // The LTDC interrupt switches buffers every ten lines. Refill the
+    // buffer that has just become inactive as soon as the request appears.
     loop {
-        let _ = led.set_high();
-        delay.delay_ms(1000_u16);
-        let _ = led.set_low();
-        delay.delay_ms(1000_u16);
+        ltdc::service_buffer_updates();
+        core::hint::spin_loop();
     }
 }
