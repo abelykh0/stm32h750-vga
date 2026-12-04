@@ -230,7 +230,7 @@ const GLYPHS: [[u16; FONT_HEIGHT]; 95] = [
 
 /// Replace the final text row with a fixed-width stripe-render timing readout.
 pub fn set_status_cycles(cycles: u32) {
-    const PREFIX: &[u8] = b"LAST STRIPE DRAW: ";
+    const PREFIX: &[u8] = b"CPU GLYPH CYCLES: ";
     let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
     let row = &mut cells[(TEXT_ROWS - 1) * TEXT_COLUMNS..TEXT_ROWS * TEXT_COLUMNS];
     for cell in row.iter_mut() {
@@ -272,13 +272,53 @@ pub fn init() {
 /// 23-row visible storage. The guard is the stripe's first scanline; the
 /// remaining 23 scanlines follow it. This matches the LTDC's one-line
 /// prefetch bias and keeps the final glyph row at the bottom of the stripe.
-pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) {
+pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
     let row = stripe_index as usize;
     if row >= TEXT_ROWS {
-        return;
+        return 0;
     }
 
     let cells = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) };
+
+    // Backgrounds are constant across each character cell. Merge adjacent
+    // cells with identical backgrounds into one pitched DMA2D rectangle.
+    let mut column = 0;
+    while column < TEXT_COLUMNS {
+        let background = cells[row * TEXT_COLUMNS + column].background;
+        let run_start = column;
+        column += 1;
+        while column < TEXT_COLUMNS
+            && cells[row * TEXT_COLUMNS + column].background == background
+        {
+            column += 1;
+        }
+
+        let run_width = (column - run_start) * CELL_WIDTH;
+        let destination = unsafe { buffer.add(run_start * CELL_WIDTH) };
+        let filled = crate::dma2d::fill_rgb565_pitched(
+            destination,
+            run_width as u16,
+            CELL_HEIGHT as u16,
+            1920,
+            background,
+        );
+
+        // Keep a safe fallback if DMA2D reports a transfer error.
+        if !filled {
+            for y in 0..CELL_HEIGHT {
+                let line = unsafe {
+                    core::slice::from_raw_parts_mut(
+                        destination.add(y * 1920),
+                        run_width,
+                    )
+                };
+                line.fill(background);
+            }
+        }
+    }
+
+    // Measure CPU glyph expansion separately from DMA2D execution/wait time.
+    let cpu_start = cortex_m::peripheral::DWT::cycle_count();
     for column in 0..TEXT_COLUMNS {
         let cell = cells[row * TEXT_COLUMNS + column];
         let cell_x = column * CELL_WIDTH;
@@ -291,14 +331,6 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) {
         let glyph_rows = &GLYPHS[(code - 32) as usize];
 
         for y in 0..CELL_HEIGHT {
-            let line = unsafe {
-                core::slice::from_raw_parts_mut(
-                    buffer.add(y * 1920 + cell_x),
-                    CELL_WIDTH,
-                )
-            };
-            line.fill(cell.background);
-
             let bits = glyph_rows[y];
             let mut x = 0;
             while x < FONT_WIDTH {
@@ -322,4 +354,6 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) {
             }
         }
     }
+
+    cortex_m::peripheral::DWT::cycle_count().wrapping_sub(cpu_start)
 }
