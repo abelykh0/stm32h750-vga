@@ -45,6 +45,7 @@ static RED_BUFFER_ADDRESS: AtomicU32 = AtomicU32::new(0);
 static TOTAL_STRIPES: AtomicU32 = AtomicU32::new(0);
 static PENDING_REFILL: AtomicU32 = AtomicU32::new(0);
 static REFILL_OVERRUNS: AtomicU32 = AtomicU32::new(0);
+static HBLANK_MISSES: AtomicU32 = AtomicU32::new(0);
 
 const COLOR_SEQUENCE: [u8; 11] = [
     0x00, // BLACK
@@ -264,6 +265,7 @@ pub fn init(
     TOTAL_STRIPES.store(0, Ordering::Relaxed);
     PENDING_REFILL.store(0, Ordering::Relaxed);
     REFILL_OVERRUNS.store(0, Ordering::Relaxed);
+    HBLANK_MISSES.store(0, Ordering::Relaxed);
     // The initial stripe starts directly at row zero; no guard row is used.
     configure_layer(&display, red_framebuffer);
 
@@ -298,7 +300,6 @@ fn LTDC() {
         // 108 stripes do not divide evenly into an 11-color sequence, so
         // the final frame segment is partial by design.
         let color_index = stripe as usize % COLOR_SEQUENCE.len();
-        let current_color = COLOR_SEQUENCE[color_index];
         let next_stripe = if stripe + 1 == STRIPE_COUNT {
             0
         } else {
@@ -341,14 +342,25 @@ fn LTDC() {
 
         // Wait through the preceding line. On the target line, update CFBAR
         // during its horizontal back porch (before active pixels begin).
-        loop {
+        let event_line = target_line - 1;
+        let mut synchronized = false;
+        for _ in 0..10_000 {
             let position = ltdc.cpsr.read().bits();
             let x = (position >> 16) as u16;
             let y = position as u16;
-            if y == target_line && x < H_ACTIVE_START {
+            if y == target_line {
+                synchronized = x < H_ACTIVE_START;
+                break;
+            }
+            if y != event_line {
                 break;
             }
             core::hint::spin_loop();
+        }
+        if !synchronized {
+            // Keep the display running if the expected porch was missed.
+            // This fallback may tear, but avoids trapping in the ISR.
+            HBLANK_MISSES.fetch_add(1, Ordering::Relaxed);
         }
 
         // The target line now maps directly to row zero of this 10-line
@@ -356,6 +368,7 @@ fn LTDC() {
         let framebuffer = buffer.wrapping_sub(
             stripe as u32 * STRIPE_HEIGHT as u32 * FRAMEBUFFER_WIDTH as u32,
         );
-        ltdc.layer1.cfbar.write(|w| w.cfbadd().bits(framebuffer));        ltdc.srcr.write(|w| w.imr().set_bit());
+        ltdc.layer1.cfbar.write(|w| w.cfbadd().bits(framebuffer));
+        ltdc.srcr.write(|w| w.imr().set_bit());
     }
 }
