@@ -291,14 +291,6 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) {
         let glyph_rows = &GLYPHS[(code - 32) as usize];
 
         for y in 0..CELL_HEIGHT {
-            let line = unsafe {
-                core::slice::from_raw_parts_mut(
-                    buffer.add(y * 1920 + cell_x),
-                    CELL_WIDTH,
-                )
-            };
-            line.fill(cell.background);
-
             let bits = glyph_rows[y];
             let mut x = 0;
             while x < FONT_WIDTH {
