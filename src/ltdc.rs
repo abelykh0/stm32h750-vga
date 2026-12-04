@@ -1,25 +1,12 @@
-//! Board-specific LTDC setup and the PLL3 pixel-clock configuration.
+//! Board-specific LTDC pin, controller, and test-layer setup.
 
 use embedded_display_controller::{DisplayConfiguration, DisplayController};
 use stm32h7xx_hal::{
     gpio::Speed,
     ltdc as hal_ltdc,
     pac,
-    prelude::*,
-    rcc::{Ccdr, PllConfigStrategy, Rcc},
+    rcc::Ccdr,
 };
-
-const PIXEL_CLOCK_HZ: u32 = 148_500_000;
-
-/// Add the LTDC pixel-clock requirement to the RCC builder.
-///
-/// The HAL starts PLL3 so the LTDC peripheral can be initialized. Its
-/// automatically selected dividers are replaced with the fixed values in
-/// `configure_pixel_pll()` immediately before LTDC setup.
-pub fn configure_rcc(rcc: Rcc) -> Rcc {
-    rcc.pll3_strategy(PllConfigStrategy::Iterative)
-        .pll3_r_ck(PIXEL_CLOCK_HZ.Hz())
-}
 
 const H_SYNC: u16 = 44;
 const H_BACK_PORCH: u16 = 148;
@@ -31,18 +18,15 @@ const V_BACK_PORCH: u16 = 36;
 const V_ACTIVE: u16 = 1080;
 const V_FRONT_PORCH: u16 = 4;
 
-// LTDC layer pixel-format encoding: L8 (8-bit indexed color).
 const LTDC_PIXEL_FORMAT_L8: u8 = 5;
 
 const FRAMEBUFFER_WIDTH: usize = H_ACTIVE as usize;
 const FRAMEBUFFER_HEIGHT: usize = 20;
 const FRAMEBUFFER_SIZE: usize = FRAMEBUFFER_WIDTH * FRAMEBUFFER_HEIGHT;
 
-// LTDC fetches this buffer directly from AXI SRAM.
 #[unsafe(link_section = ".axisram")]
 static mut FRAMEBUFFER: [u8; FRAMEBUFFER_SIZE] = [0; FRAMEBUFFER_SIZE];
 
-/// Build the 256-entry opaque ARGB palette at compile time.
 const fn prepare_clut() -> [u32; 256] {
     let mut clut = [0u32; 256];
     let mut i = 0usize;
@@ -50,13 +34,10 @@ const fn prepare_clut() -> [u32; 256] {
     while i < clut.len() {
         let palette_r = (i as u32) & 0x03;
         let r = (palette_r << 3) << 16;
-
         let palette_g = (i as u32) & 0x0c;
         let g = (palette_g << 1) << 8;
-
         let palette_b = (i as u32) & 0x30;
         let b = palette_b >> 2;
-
         clut[i] = 0xff00_0000 | r | g | b;
         i += 1;
     }
@@ -66,52 +47,6 @@ const fn prepare_clut() -> [u32; 256] {
 
 static L8_CLUT: [u32; 256] = prepare_clut();
 
-/// Program the requested PLL3 R pixel clock using explicit integer dividers.
-///
-/// HSE = 25 MHz, DIVM3 = 10, DIVN3 = 297, DIVR3 = 5:
-/// 25 MHz / 10 * 297 / 5 = 148.5 MHz.
-fn configure_pixel_pll() {
-    // RCC was consumed by the HAL during clock-tree setup. Access its
-    // singleton register block to replace the HAL's automatically selected
-    // PLL3 dividers with the board's exact pixel-clock configuration.
-    let rcc = unsafe { &*pac::RCC::ptr() };
-
-    // PLL3 must be stopped before changing its source/divider configuration.
-    rcc.cr.modify(|_, w| w.pll3on().clear_bit());
-    while rcc.cr.read().pll3rdy().bit_is_set() {}
-
-    // PLL3 input = 25 MHz / 10 = 2.5 MHz.
-    rcc.pllckselr.modify(|_, w| w.divm3().bits(10));
-
-    // DIVN3 and DIVR3 are stored as divider minus one.
-    rcc.pll3divr.modify(|_, w| unsafe {
-        w.divn3().bits(296).divr3().bits(4)
-    });
-
-    // Wide VCO, 2–4 MHz PLL reference range, integer mode.
-    rcc.pllcfgr.modify(|_, w| {
-        w.pll3vcosel()
-            .wide_vco()
-            .pll3rge()
-            .range2()
-            .pll3fracen()
-            .clear_bit()
-    });
-
-    rcc.cr.modify(|_, w| w.pll3on().set_bit());
-    while rcc.cr.read().pll3rdy().bit_is_clear() {}
-
-    // Verify the programmed divider fields before enabling LTDC.
-    assert_eq!(rcc.pllckselr.read().divm3().bits(), 10);
-    assert_eq!(rcc.pll3divr.read().divn3().bits(), 296);
-    assert_eq!(rcc.pll3divr.read().divr3().bits(), 4);
-    assert!(rcc.cr.read().pll3rdy().bit_is_set());
-
-    // Keep the expected rate explicit and checked against the divider math.
-    assert_eq!(25_000_000 / 10 * 297 / 5, PIXEL_CLOCK_HZ);
-}
-
-/// Fill a small indexed-color test pattern in the top 20 framebuffer rows.
 fn prepare_framebuffer() -> u32 {
     const COLORS: [u8; 8] = [0x00, 0x03, 0x0c, 0x0f, 0x30, 0x33, 0x3c, 0x3f];
     let framebuffer = core::ptr::addr_of_mut!(FRAMEBUFFER).cast::<u8>();
@@ -135,10 +70,8 @@ fn prepare_framebuffer() -> u32 {
     framebuffer as u32
 }
 
-/// Configure Layer 1's L8 palette, framebuffer, and 1920x20 window.
 fn configure_layer(display: &hal_ltdc::Ltdc, framebuffer: u32) {
     let layer = &display.inner().layer1;
-
     layer.pfcr.modify(|_, w| w.pf().bits(LTDC_PIXEL_FORMAT_L8));
 
     for (index, &argb) in L8_CLUT.iter().enumerate() {
@@ -152,7 +85,6 @@ fn configure_layer(display: &hal_ltdc::Ltdc, framebuffer: u32) {
 
     layer.cr.modify(|_, w| w.cluten().set_bit());
 
-    // Window coordinates are inclusive and include sync + back porch.
     layer.whpcr.write(|w| {
         w.whstpos().bits(H_SYNC + H_BACK_PORCH + 1);
         w.whsppos().bits(H_SYNC + H_BACK_PORCH + H_ACTIVE)
@@ -167,16 +99,11 @@ fn configure_layer(display: &hal_ltdc::Ltdc, framebuffer: u32) {
         w.cfbp().bits(FRAMEBUFFER_WIDTH as u16);
         w.cfbll().bits((FRAMEBUFFER_WIDTH + 7) as u16)
     });
-    layer
-        .cfblnr
-        .write(|w| w.cfblnbr().bits(FRAMEBUFFER_HEIGHT as u16));
+    layer.cfblnr.write(|w| w.cfblnbr().bits(FRAMEBUFFER_HEIGHT as u16));
     layer.cr.modify(|_, w| w.len().set_bit());
-
-    // Apply shadow registers immediately.
     display.inner().srcr.modify(|_, w| w.imr().set_bit());
 }
 
-/// Initialize the board's LTDC pins, PLL3 pixel clock, controller, and test layer.
 pub fn init(
     gpioa: pac::GPIOA,
     gpiob: pac::GPIOB,
@@ -186,13 +113,7 @@ pub fn init(
     ltdc_peripheral: pac::LTDC,
     ccdr: Ccdr,
 ) {
-    // Configure the exact 148.5 MHz PLL3 R output before touching LTDC.
-    configure_pixel_pll();
-
-    // LTDC pin mapping supplied for this board. All signals use AF14.
-    // PA1 is reserved for the board LED; LTDC_R2 is not connected.
     let gpioa = gpioa.split(ccdr.peripheral.GPIOA);
-    // PA1 drives the board LED; configure it after LTDC pins are assigned.
     let _led = gpioa.pa1.into_push_pull_output();
     let gpiob = gpiob.split(ccdr.peripheral.GPIOB);
     let gpioc = gpioc.split(ccdr.peripheral.GPIOC);
@@ -245,11 +166,7 @@ pub fn init(
     configure_layer(&display, framebuffer);
 }
 
- 
 /// Toggle the board LED at 1 Hz (500 ms per state).
-///
-/// PA1 is configured as a push-pull output in `init()`. Toggling the output
-/// register avoids assuming whether the board LED is active-high or active-low.
 pub fn blink_led() -> ! {
     let gpioa = unsafe { &*pac::GPIOA::ptr() };
 
