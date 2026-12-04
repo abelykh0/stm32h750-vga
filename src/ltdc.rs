@@ -1,5 +1,7 @@
 //! Board-specific LTDC pin, controller, and test-layer setup.
 
+use core::sync::atomic::{AtomicU16, AtomicU32, Ordering};
+
 use embedded_display_controller::{DisplayConfiguration, DisplayController};
 use stm32h7xx_hal::{
     gpio::{GpioExt, Speed},
@@ -21,30 +23,34 @@ const V_FRONT_PORCH: u16 = 4;
 const LTDC_PIXEL_FORMAT_L8: u8 = 5;
 
 const FRAMEBUFFER_WIDTH: usize = H_ACTIVE as usize;
-const FRAMEBUFFER_HEIGHT: usize = 40;
-const FRAMEBUFFER_SIZE: usize = FRAMEBUFFER_WIDTH * FRAMEBUFFER_HEIGHT;
+const STRIPE_HEIGHT: usize = 10;
+const STRIPE_COUNT: u16 = V_ACTIVE / STRIPE_HEIGHT as u16;
+const V_ACTIVE_START: u16 = V_SYNC + V_BACK_PORCH + 1;
+const STRIPE_BUFFER_SIZE: usize = FRAMEBUFFER_WIDTH * STRIPE_HEIGHT;
+
+#[repr(C, align(32))]
+struct StripeBuffer([u8; STRIPE_BUFFER_SIZE]);
 
 #[unsafe(link_section = ".axisram")]
-static mut FRAMEBUFFER: [u8; FRAMEBUFFER_SIZE] = [0; FRAMEBUFFER_SIZE];
+static mut BLUE_BUFFER: StripeBuffer = StripeBuffer([0; STRIPE_BUFFER_SIZE]);
+#[unsafe(link_section = ".axisram")]
+static mut RED_BUFFER: StripeBuffer = StripeBuffer([0; STRIPE_BUFFER_SIZE]);
 
+static BLUE_BUFFER_ADDRESS: AtomicU32 = AtomicU32::new(0);
+static RED_BUFFER_ADDRESS: AtomicU32 = AtomicU32::new(0);
+static CURRENT_STRIPE: AtomicU16 = AtomicU16::new(0);
 
-fn prepare_framebuffer() -> u32 {
-    // Display all 256 CLUT indices from left (0) to right (255).
-    // 1920 pixels are distributed evenly, so each index spans 7 or 8 pixels.
-    let framebuffer = core::ptr::addr_of_mut!(FRAMEBUFFER).cast::<u8>();
+fn prepare_framebuffers() -> (u32, u32) {
+    let blue = core::ptr::addr_of_mut!(BLUE_BUFFER.0).cast::<u8>();
+    let red = core::ptr::addr_of_mut!(RED_BUFFER.0).cast::<u8>();
 
-    for y in 0..FRAMEBUFFER_HEIGHT {
-        for x in 0..FRAMEBUFFER_WIDTH {
-            let index = (x * 256 / FRAMEBUFFER_WIDTH) as u8;
-            unsafe {
-                framebuffer
-                    .add(y * FRAMEBUFFER_WIDTH + x)
-                    .write_volatile(index);
-            }
-        }
+    // The .axisram section is NOLOAD, so initialize both buffers explicitly.
+    unsafe {
+        blue.write_bytes(0x30, STRIPE_BUFFER_SIZE); // CLUT index 0x30 = pure blue.
+        red.write_bytes(0x03, STRIPE_BUFFER_SIZE);  // CLUT index 0x03 = pure red.
     }
 
-    framebuffer as u32
+    (blue as u32, red as u32)
 }
 
 fn reload_immediately(display: &hal_ltdc::Ltdc) {
@@ -57,9 +63,9 @@ fn reload_immediately(display: &hal_ltdc::Ltdc) {
 }
 
 fn configure_layer(display: &hal_ltdc::Ltdc, framebuffer: u32) {
-    // LTDC background outside the 40-line CLUT test layer: opaque red.
+    // Black background makes any missed stripe/window update visible as a gap.
     display.inner().bccr.write(|w| {
-        w.bcred().bits(255);
+        w.bcred().bits(0);
         w.bcgreen().bits(0);
         w.bcblue().bits(0)
     });
@@ -103,17 +109,18 @@ fn configure_layer(display: &hal_ltdc::Ltdc, framebuffer: u32) {
         w.whstpos().bits(H_SYNC + H_BACK_PORCH + 1);
         w.whsppos().bits(H_SYNC + H_BACK_PORCH + H_ACTIVE)
     });
+    // Only one 10-line stripe is visible at a time. The line ISR moves this
+    // window to the next stripe and changes CFBAR to the other small buffer.
     layer.wvpcr.write(|w| {
-        w.wvstpos().bits(V_SYNC + V_BACK_PORCH + 1);
-        w.wvsppos()
-            .bits(V_SYNC + V_BACK_PORCH + FRAMEBUFFER_HEIGHT as u16)
+        w.wvstpos().bits(V_ACTIVE_START);
+        w.wvsppos().bits(V_ACTIVE_START + STRIPE_HEIGHT as u16 - 1)
     });
     layer.cfbar.write(|w| w.cfbadd().bits(framebuffer));
     layer.cfblr.write(|w| {
         w.cfbp().bits(FRAMEBUFFER_WIDTH as u16);
         w.cfbll().bits((FRAMEBUFFER_WIDTH + 7) as u16)
     });
-    layer.cfblnr.write(|w| w.cfblnbr().bits(FRAMEBUFFER_HEIGHT as u16));
+    layer.cfblnr.write(|w| w.cfblnbr().bits(STRIPE_HEIGHT as u16));
 
     // Match the working HAL layer setup while retaining our own CLUT
     // conversion values. Alpha0 is fully opaque; default layer color is black.
@@ -207,8 +214,65 @@ pub fn init(
         pixel_clock_pol: true,
     });
 
-    let framebuffer = prepare_framebuffer();
-    configure_layer(&display, framebuffer);
+    let (blue_framebuffer, red_framebuffer) = prepare_framebuffers();
+    BLUE_BUFFER_ADDRESS.store(blue_framebuffer, Ordering::Relaxed);
+    RED_BUFFER_ADDRESS.store(red_framebuffer, Ordering::Relaxed);
+    CURRENT_STRIPE.store(0, Ordering::Relaxed);
+    configure_layer(&display, blue_framebuffer);
+
+    // The first stripe (lines 0..9) is already configured. Interrupt at the
+    // beginning of the next stripe, then advance the 10-line window each time.
+    let first_event = V_ACTIVE_START + STRIPE_HEIGHT as u16;
+    display.inner().lipcr.write(|w| w.lipos().bits(first_event));
+    display.inner().icr.write(|w| w.clif().set_bit());
+    display.inner().ier.modify(|_, w| w.lie().set_bit());
+    unsafe { cortex_m::peripheral::NVIC::unmask(pac::Interrupt::LTDC) };
 
     led
+}
+
+
+/// Advance the 10-line layer window and alternate the two pre-filled buffers.
+///
+/// The line event occurs at the start of each stripe's first raster line,
+/// leaving the horizontal sync/back-porch interval for the shadow reload.
+#[allow(non_snake_case)]
+#[pac::interrupt]
+fn LTDC() {
+    let ltdc = unsafe { &*pac::LTDC::ptr() };
+
+    if ltdc.isr.read().lif().bit_is_set() {
+        ltdc.icr.write(|w| w.clif().set_bit());
+
+        let next = CURRENT_STRIPE.load(Ordering::Relaxed) + 1;
+        let stripe = if next >= STRIPE_COUNT { 0 } else { next };
+        CURRENT_STRIPE.store(stripe, Ordering::Relaxed);
+
+        let y_start = V_ACTIVE_START + stripe * STRIPE_HEIGHT as u16;
+        let y_stop = y_start + STRIPE_HEIGHT as u16 - 1;
+        let framebuffer = if stripe & 1 == 0 {
+            BLUE_BUFFER_ADDRESS.load(Ordering::Relaxed)
+        } else {
+            RED_BUFFER_ADDRESS.load(Ordering::Relaxed)
+        };
+
+        let layer = &ltdc.layer1;
+        layer.wvpcr.write(|w| {
+            w.wvstpos().bits(y_start);
+            w.wvsppos().bits(y_stop)
+        });
+        layer.cfbar.write(|w| w.cfbadd().bits(framebuffer));
+
+        // Program the following stripe boundary. After the final stripe,
+        // wrap the event to the first active line of the next frame.
+        let next_event = if stripe + 1 == STRIPE_COUNT {
+            V_ACTIVE_START
+        } else {
+            V_ACTIVE_START + (stripe + 1) * STRIPE_HEIGHT as u16
+        };
+        ltdc.lipcr.write(|w| w.lipos().bits(next_event));
+
+        // Apply both shadow-register changes together.
+        ltdc.srcr.write(|w| w.imr().set_bit());
+    }
 }
