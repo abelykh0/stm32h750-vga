@@ -3,11 +3,13 @@
 //! by the "STM32H750" test string.
 
 const TEXT: &[u8] = b"STM32H750";
+// 120 columns x 45 rows: one 16x24 glyph cell per text-grid cell.
+// Place this text on stripe row 2 (y = 2 * 24).
 const TEXT_X: usize = 64;
-const TEXT_Y: usize = 64;
+const TEXT_Y: usize = 48;
 const GLYPH_WIDTH: usize = 16;
 const GLYPH_HEIGHT: usize = 24;
-const GLYPH_ADVANCE: usize = 20;
+const GLYPH_ADVANCE: usize = 16;
 
 const WHITE: u16 = 0xFFFF;
 
