@@ -1,7 +1,7 @@
 //! Synchronous DMA2D operations for the RGB565 stripe buffers.
 //!
-//! This module deliberately exposes only a register-to-memory solid fill for
-//! now. It does not alter LTDC configuration or own any framebuffer memory.
+//! This module provides synchronous solid fills and A8 glyph compositing.
+//! It does not alter LTDC configuration or own any framebuffer memory.
 
 use core::ptr::{read_volatile, write_volatile};
 use stm32h7xx_hal::pac;
@@ -28,7 +28,9 @@ const CR_START: u32 = 1 << 0;
 const CR_MODE_REGISTER_TO_MEMORY: u32 = 0b011 << 16;
 const ISR_TRANSFER_COMPLETE: u32 = 1 << 1;
 const ISR_TRANSFER_ERROR: u32 = 1 << 0;
+const ISR_CONFIGURATION_ERROR: u32 = 1 << 5;
 const IFCR_CLEAR_TRANSFER_FLAGS: u32 = ISR_TRANSFER_COMPLETE | ISR_TRANSFER_ERROR;
+const IFCR_CLEAR_GLYPH_FLAGS: u32 = IFCR_CLEAR_TRANSFER_FLAGS | ISR_CONFIGURATION_ERROR;
 const OUTPUT_FORMAT_RGB565: u32 = 0b0010;
 
 #[inline]
@@ -165,7 +167,7 @@ pub fn blend_a8_glyph(
         (red << 16) | (green << 8) | blue
     };
 
-    write_register(IFCR, IFCR_CLEAR_TRANSFER_FLAGS);
+    write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
     write_register(CR, CR_MODE_MEMORY_TO_MEMORY_BLEND_FIXED_BG);
     write_register(FGMAR, source as u32);
     write_register(FGOR, 0);
@@ -183,12 +185,12 @@ pub fn blend_a8_glyph(
 
     loop {
         let status = read_register(ISR);
-        if status & ISR_TRANSFER_ERROR != 0 {
-            write_register(IFCR, IFCR_CLEAR_TRANSFER_FLAGS);
+        if status & (ISR_TRANSFER_ERROR | ISR_CONFIGURATION_ERROR) != 0 {
+            write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
             return false;
         }
         if status & ISR_TRANSFER_COMPLETE != 0 {
-            write_register(IFCR, IFCR_CLEAR_TRANSFER_FLAGS);
+            write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
             cortex_m::asm::dsb();
             return true;
         }
