@@ -47,30 +47,6 @@ static TOTAL_STRIPES: AtomicU32 = AtomicU32::new(0);
 static PENDING_REFILL: AtomicU32 = AtomicU32::new(0);
 static REFILL_OVERRUNS: AtomicU32 = AtomicU32::new(0);
 
-const COLOR_SEQUENCE: [u8; 11] = [
-    0x00, // BLACK
-    0x10, // B01
-    0x20, // B10
-    0x30, // B11
-    0x01, // R01
-    0x02, // R10
-    0x03, // R11
-    0x04, // G01
-    0x08, // G10
-    0x0C, // G11
-    0x3F, // WHITE
-];
-
-// Convert the existing xxBBGGRR 2-bit-per-channel test colors to RGB565.
-fn color_to_rgb565(index: u8) -> u16 {
-    let red = (index & 0x03) as u16;
-    let green = ((index >> 2) & 0x03) as u16;
-    let blue = ((index >> 4) & 0x03) as u16;
-    let red = (red * 31 / 3) << 11;
-    let green = (green * 63 / 3) << 5;
-    let blue = blue * 31 / 3;
-    red | green | blue
-}
 
 fn prepare_framebuffers() -> (u32, u32) {
     let storage = unsafe { core::ptr::addr_of_mut!(STRIPE_STORAGE.0).cast::<u8>() };
@@ -78,22 +54,17 @@ fn prepare_framebuffers() -> (u32, u32) {
     let red = unsafe { storage.add(FRAMEBUFFER_ROW_BYTES) };
     let blue = unsafe { red.add(STRIPE_BUFFER_SIZE) };
 
-    // The .axisram section is NOLOAD, so initialize the complete storage.
-    // The shared guard is refreshed from blue's last row before each
-    // blue-to-red transition (except frame start, where it is not consumed).
+    // Render the two stripes needed before the first refill request arrives.
+    // All pixels, including each cell background, are written by the text renderer.
     unsafe {
-        core::slice::from_raw_parts_mut(storage as *mut u16, FRAMEBUFFER_WIDTH)
-            .fill(color_to_rgb565(0x3F));
-        core::slice::from_raw_parts_mut(
-            red as *mut u16,
-            STRIPE_BUFFER_SIZE / BYTES_PER_PIXEL,
-        )
-        .fill(color_to_rgb565(COLOR_SEQUENCE[0]));
-        core::slice::from_raw_parts_mut(
-            blue as *mut u16,
-            STRIPE_BUFFER_SIZE / BYTES_PER_PIXEL,
-        )
-        .fill(color_to_rgb565(COLOR_SEQUENCE[1]));
+        crate::font::draw_stripe(red as *mut u16, 0);
+        crate::font::draw_stripe(blue as *mut u16, 1);
+        // The initial shared guard must not contain uninitialized AXI SRAM.
+        core::ptr::copy_nonoverlapping(
+            (red as *const u16).add((STRIPE_HEIGHT - 1) * FRAMEBUFFER_WIDTH),
+            storage as *mut u16,
+            FRAMEBUFFER_WIDTH,
+        );
     }
 
     (blue as u32, red as u32)
@@ -112,9 +83,7 @@ pub fn service_buffer_updates() {
     } else {
         BLUE_BUFFER_ADDRESS.load(Ordering::Relaxed)
     };
-    let stripe_color = color_to_rgb565(((request >> 16) & 0x3F) as u8);
     let stripe_index = ((request >> 8) & 0x3F) as u16;
-
     let buffer = buffer_address as *mut u16;
     unsafe {
         // When refilling red after a blue stripe, prepare the shared guard
@@ -130,18 +99,8 @@ pub fn service_buffer_updates() {
             );
         }
 
-        if !crate::dma2d::fill_rgb565(
-            buffer,
-            FRAMEBUFFER_WIDTH as u16,
-            STRIPE_HEIGHT as u16,
-            stripe_color,
-        ) {
-            // Fall back to the known-good CPU fill if DMA2D reports an error.
-            core::slice::from_raw_parts_mut(buffer, STRIPE_BUFFER_SIZE / BYTES_PER_PIXEL)
-                .fill(stripe_color);
-        }
-
-        // Render only this stripe's intersection with the diagnostic text.
+        // The text renderer writes every pixel in this stripe, including
+        // the background of every character cell; no preliminary color fill.
         crate::font::draw_stripe(buffer, stripe_index);
     }
 }
@@ -324,8 +283,6 @@ fn LTDC() {
         } else {
             stripe + 1
         };
-        let following_color =
-            COLOR_SEQUENCE[next_stripe as usize % COLOR_SEQUENCE.len()];
 
         // There are 39 stripes per frame (an odd count), so buffer
         // selection must use the global stripe parity. Frame-local parity
@@ -342,8 +299,7 @@ fn LTDC() {
         let refill_is_blue = total & 1 == 0;
         let request = 0x8000_0000
             | (refill_is_blue as u32)
-            | ((next_stripe as u32) << 8)
-            | ((following_color as u32) << 16);
+            | ((next_stripe as u32) << 8);
         if PENDING_REFILL
             .compare_exchange(0, request, Ordering::AcqRel, Ordering::Relaxed)
             .is_err()
