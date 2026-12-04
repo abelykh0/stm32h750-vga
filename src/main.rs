@@ -2,7 +2,6 @@
 #![no_main]
 
 mod board;
-mod dma2d;
 mod ltdc;
 
 use cortex_m_rt::entry;
@@ -15,9 +14,6 @@ fn main() -> ! {
 
     // Board power, PLLs, and system/peripheral clocks.
     let ccdr = board::init(dp.RCC, dp.PWR, &dp.SYSCFG);
-
-    // Initialize the synchronous RGB565 fill accelerator.
-    dma2d::init(dp.DMA2D);
 
     // Configure LTDC and its pins; retain the LED pin in the initialized
     // driver, but keep the foreground loop available for buffer refills.
