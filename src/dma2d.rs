@@ -18,6 +18,7 @@ const BGCOLR: usize = 0x28;
 
 const CR_MODE_MEMORY_TO_MEMORY_BLEND_FIXED_BG: u32 = 0b101 << 16;
 const INPUT_FORMAT_A8: u32 = 0b1001;
+const INPUT_FORMAT_RGB888: u32 = 0b0001;
 const OPFCCR: usize = 0x34;
 const OCOLR: usize = 0x38;
 const OMAR: usize = 0x3C;
@@ -173,7 +174,8 @@ pub fn blend_a8_glyph(
     write_register(FGOR, 0);
     write_register(FGPFCCR, INPUT_FORMAT_A8);
     write_register(FGCOLR, rgb888(foreground));
-    write_register(BGPFCCR, OUTPUT_FORMAT_RGB565);
+    // BGCOLR is an RGB888 fixed color in fixed-background blend mode.
+    write_register(BGPFCCR, INPUT_FORMAT_RGB888);
     write_register(BGCOLR, rgb888(background));
     write_register(OPFCCR, OUTPUT_FORMAT_RGB565);
     write_register(OMAR, destination as u32);
