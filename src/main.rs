@@ -2,7 +2,6 @@
 #![no_main]
 
 mod board;
-mod ltdc;
 
 use cortex_m_rt::entry;
 use panic_halt as _;
@@ -13,24 +12,15 @@ fn main() -> ! {
     let cp = cortex_m::Peripherals::take().unwrap();
     let dp = pac::Peripherals::take().unwrap();
 
-    // Board power, PLLs, and system/peripheral clocks.
+    // Keep the current board clock setup, but isolate the LED from LTDC.
     let ccdr = board::init(dp.RCC, dp.PWR, &dp.SYSCFG);
 
-    // SysTick provides the application delay independently of LTDC.
     let mut delay = cp.SYST.delay(ccdr.clocks);
 
-    // Initialize LTDC and its pins. Keep the LED pin for the application loop.
-    let mut led = ltdc::init(
-        dp.GPIOA,
-        dp.GPIOB,
-        dp.GPIOC,
-        dp.GPIOD,
-        dp.GPIOE,
-        dp.LTDC,
-        ccdr,
-    );
+    // PE3 is the LED pin used by the known-working main-branch blinker.
+    let gpioe = dp.GPIOE.split(ccdr.peripheral.GPIOE);
+    let mut led = gpioe.pe3.into_push_pull_output();
 
-    // Blink independently after display initialization.
     loop {
         let _ = led.set_high();
         delay.delay_ms(1000_u16);
