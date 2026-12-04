@@ -24,10 +24,11 @@ const V_FRONT_PORCH: u16 = 4;
 const LTDC_PIXEL_FORMAT_L8: u8 = 5;
 
 const FRAMEBUFFER_WIDTH: usize = H_ACTIVE as usize;
-const STRIPE_HEIGHT: usize = 10;
-const STRIPE_COUNT: u16 = V_ACTIVE / STRIPE_HEIGHT as u16;
+const STRIPE_HEIGHT: usize = 28;
+// Ceiling division: 38 full 28-line stripes plus a final 16-line stripe.
+const STRIPE_COUNT: u16 = (V_ACTIVE + STRIPE_HEIGHT as u16 - 1) / STRIPE_HEIGHT as u16;
 const V_ACTIVE_START: u16 = V_SYNC + V_BACK_PORCH + 1;
-// One shared guard row precedes two contiguous 10-row buffers.
+// One shared guard row precedes two contiguous 28-row buffers.
 const STRIPE_BUFFER_SIZE: usize = FRAMEBUFFER_WIDTH * STRIPE_HEIGHT;
 const STRIPE_STORAGE_SIZE: usize = FRAMEBUFFER_WIDTH * (1 + 2 * STRIPE_HEIGHT);
 
@@ -60,7 +61,7 @@ const COLOR_SEQUENCE: [u8; 11] = [
 
 fn prepare_framebuffers() -> (u32, u32) {
     let storage = unsafe { core::ptr::addr_of_mut!(STRIPE_STORAGE.0).cast::<u8>() };
-    // Layout: [shared guard: 1 row][red: 10 rows][blue: 10 rows].
+    // Layout: [shared guard: 1 row][red: 28 rows][blue: 28 rows].
     let red = unsafe { storage.add(FRAMEBUFFER_WIDTH) };
     let blue = unsafe { red.add(STRIPE_BUFFER_SIZE) };
 
@@ -353,7 +354,7 @@ fn LTDC() {
         };
         ltdc.layer1.cfbar.write(|w| w.cfbadd().bits(framebuffer));
 
-        // Schedule the next 10-line boundary, wrapping at the next frame.
+        // Schedule the next 28-line boundary, wrapping at the next frame.
         let next_event = if stripe + 1 == STRIPE_COUNT {
             V_ACTIVE_START
         } else {
