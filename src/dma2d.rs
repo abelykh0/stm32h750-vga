@@ -42,6 +42,13 @@ struct GlyphBackground([u16; 12 * 24]);
 #[unsafe(link_section = ".axisram")]
 static mut GLYPH_BACKGROUND: GlyphBackground = GlyphBackground([0; 12 * 24]);
 
+#[repr(align(32))]
+struct GlyphOutput([u16; 12 * 24]);
+
+// Contiguous DMA2D test output; CPU copies rows into the pitched framebuffer.
+#[unsafe(link_section = ".axisram")]
+static mut GLYPH_OUTPUT: GlyphOutput = GlyphOutput([0; 12 * 24]);
+
 #[inline]
 fn register(offset: usize) -> *mut u32 {
     unsafe { (pac::DMA2D::ptr() as *mut u8).add(offset).cast::<u32>() }
@@ -135,6 +142,38 @@ pub fn fill_rgb565_pitched(
         }
         core::hint::spin_loop();
     }
+}
+
+/// Test DMA2D's 12x24 output geometry without a nonzero output offset.
+/// DMA2D fills a contiguous scratch tile; the CPU then places its rows in the
+/// pitched framebuffer. This isolates NLR geometry from OOR/address stepping.
+pub fn fill_glyph_contiguous_then_copy(
+    destination: *mut u16,
+    destination_pitch: usize,
+    color: u16,
+) -> bool {
+    if destination.is_null() || destination_pitch < 12 {
+        return false;
+    }
+
+    let scratch = unsafe { core::ptr::addr_of_mut!(GLYPH_OUTPUT.0).cast::<u16>() };
+    if !fill_rgb565_pitched(scratch, 12, 24, 12, color) {
+        return false;
+    }
+
+    // DMA2D has completed; CPU row copies now provide the framebuffer stride.
+    cortex_m::asm::dsb();
+    for y in 0..24 {
+        unsafe {
+            core::ptr::copy_nonoverlapping(
+                scratch.add(y * 12),
+                destination.add(y * destination_pitch),
+                12,
+            );
+        }
+    }
+    cortex_m::asm::dsb();
+    true
 }
 
 /// Composite an A8 glyph over a solid RGB565 background using DMA2D's
