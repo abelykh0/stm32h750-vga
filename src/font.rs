@@ -14,7 +14,6 @@ const FONT_X_OFFSET: usize = 0;
 const TEXT_COLUMNS: usize = 160;
 const TEXT_ROWS: usize = 45;
 const CELL_COUNT: usize = TEXT_COLUMNS * TEXT_ROWS;
-const MESSAGE: &[u8] = b"The quick brown fox jumps over the lazy dog. ";
 
 #[derive(Clone, Copy)]
 #[repr(C)]
