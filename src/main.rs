@@ -4,6 +4,7 @@
 mod board;
 mod dma2d;
 mod ltdc;
+mod font;
 
 use cortex_m_rt::entry;
 use panic_halt as _;
