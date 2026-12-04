@@ -2,6 +2,7 @@
 #![no_main]
 
 mod board;
+mod ltdc;
 
 use cortex_m_rt::entry;
 use panic_halt as _;
@@ -12,14 +13,21 @@ fn main() -> ! {
     let cp = cortex_m::Peripherals::take().unwrap();
     let dp = pac::Peripherals::take().unwrap();
 
-    // Keep the current board clock setup, but isolate the LED from LTDC.
+    // Board power, PLLs, and system/peripheral clocks.
     let ccdr = board::init(dp.RCC, dp.PWR, &dp.SYSCFG);
 
     let mut delay = cp.SYST.delay(ccdr.clocks);
 
-    // PE3 is the LED pin used by the known-working main-branch blinker.
-    let gpioe = dp.GPIOE.split(ccdr.peripheral.GPIOE);
-    let mut led = gpioe.pe3.into_push_pull_output();
+    // Configure LTDC and its pins; retain PE3 for the board LED.
+    let mut led = ltdc::init(
+        dp.GPIOA,
+        dp.GPIOB,
+        dp.GPIOC,
+        dp.GPIOD,
+        dp.GPIOE,
+        dp.LTDC,
+        ccdr,
+    );
 
     loop {
         let _ = led.set_high();
