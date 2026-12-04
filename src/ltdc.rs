@@ -346,9 +346,10 @@ fn LTDC() {
         // remainder of that line in the previous stripe's color. The next
         // raster line naturally advances to the first data row.
         let framebuffer = if stripe == 0 {
-            // At frame wrap, map the boundary line to the guard row too.
-            // The following raster line naturally advances to data row zero.
-            buffer
+            // The active line counter has reset at frame start. Start at the
+            // first data row so the top scanline is the new frame's color,
+            // not the previous frame's guard color.
+            buffer + FRAMEBUFFER_WIDTH as u32
         } else {
             let line_offset = stripe as u32 * STRIPE_HEIGHT as u32;
             buffer.wrapping_sub(line_offset * FRAMEBUFFER_WIDTH as u32)
