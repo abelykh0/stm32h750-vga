@@ -292,14 +292,13 @@ fn LTDC() {
         ltdc.icr.write(|w| w.clif().set_bit());
         ltdc.ier.modify(|_, w| w.lie().clear_bit());
 
-        // Advance one stripe globally. The raster stripe index wraps every
-        // frame, but the color sequence deliberately does not.
+        // Advance one stripe. The raster stripe index wraps every frame,
+        // and the color pattern restarts from stripe zero on each frame.
         let total = TOTAL_STRIPES.fetch_add(1, Ordering::Relaxed) + 1;
         let stripe = (total % STRIPE_COUNT as u32) as u16;
         // Restart the requested color pattern at the top of each frame.
         // 108 stripes do not divide evenly into an 11-color sequence, so
         // the final frame segment is partial by design.
-        let color_index = stripe as usize % COLOR_SEQUENCE.len();
         let next_stripe = if stripe + 1 == STRIPE_COUNT {
             0
         } else {
@@ -370,5 +369,8 @@ fn LTDC() {
         );
         ltdc.layer1.cfbar.write(|w| w.cfbadd().bits(framebuffer));
         ltdc.srcr.write(|w| w.imr().set_bit());
+        while ltdc.srcr.read().imr().bit_is_set() {
+            core::hint::spin_loop();
+        }
     }
 }
