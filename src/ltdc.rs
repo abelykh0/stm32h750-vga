@@ -1,6 +1,7 @@
 //! Board-specific LTDC pin, controller, and test-layer setup.
 
 use core::sync::atomic::{AtomicU16, AtomicU32, Ordering};
+use stm32h7xx_hal::interrupt;
 
 use embedded_display_controller::{DisplayConfiguration, DisplayController};
 use stm32h7xx_hal::{
@@ -41,8 +42,12 @@ static RED_BUFFER_ADDRESS: AtomicU32 = AtomicU32::new(0);
 static CURRENT_STRIPE: AtomicU16 = AtomicU16::new(0);
 
 fn prepare_framebuffers() -> (u32, u32) {
-    let blue = core::ptr::addr_of_mut!(BLUE_BUFFER.0).cast::<u8>();
-    let red = core::ptr::addr_of_mut!(RED_BUFFER.0).cast::<u8>();
+    let (blue, red) = unsafe {
+        (
+            core::ptr::addr_of_mut!(BLUE_BUFFER.0).cast::<u8>(),
+            core::ptr::addr_of_mut!(RED_BUFFER.0).cast::<u8>(),
+        )
+    };
 
     // The .axisram section is NOLOAD, so initialize both buffers explicitly.
     unsafe {
@@ -237,7 +242,7 @@ pub fn init(
 /// The line event occurs at the start of each stripe's first raster line,
 /// leaving the horizontal sync/back-porch interval for the shadow reload.
 #[allow(non_snake_case)]
-#[pac::interrupt]
+#[interrupt]
 fn LTDC() {
     let ltdc = unsafe { &*pac::LTDC::ptr() };
 
