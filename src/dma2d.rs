@@ -316,9 +316,9 @@ pub fn blend_a8_glyph(
     };
 
     write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
-    // Empirical offset under test: user observed aligned glyphs with
-    // the byte-scaled value while keeping CR.LOM=0.
-    let mode = CR_MODE_MEMORY_TO_MEMORY_BLEND_FIXED_BG;
+    // LOM=1 makes OOR a byte count. For RGB565, the 1908-byte
+    // gap after 12 pixels gives an exact 3840-byte framebuffer stride.
+    let mode = CR_MODE_MEMORY_TO_MEMORY_BLEND_FIXED_BG | (1 << 6);
     write_register(CR, mode);
     write_register(FGMAR, source as u32);
     write_register(FGOR, 0);
