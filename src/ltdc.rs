@@ -40,8 +40,8 @@ static mut RED_BUFFER: StripeBuffer = StripeBuffer([0; STRIPE_BUFFER_SIZE]);
 
 static BLUE_BUFFER_ADDRESS: AtomicU32 = AtomicU32::new(0);
 static RED_BUFFER_ADDRESS: AtomicU32 = AtomicU32::new(0);
-static CURRENT_STRIPE: AtomicU16 = AtomicU16::new(0);
-static CURRENT_COLOR: AtomicU16 = AtomicU16::new(0);
+// Monotonic stripe number: do not reset the color sequence at frame boundaries.
+static TOTAL_STRIPES: AtomicU32 = AtomicU32::new(0);
 static PENDING_REFILL: AtomicU32 = AtomicU32::new(0);
 static REFILL_OVERRUNS: AtomicU32 = AtomicU32::new(0);
 
@@ -276,8 +276,7 @@ pub fn init(
     let (blue_framebuffer, red_framebuffer) = prepare_framebuffers();
     BLUE_BUFFER_ADDRESS.store(blue_framebuffer, Ordering::Relaxed);
     RED_BUFFER_ADDRESS.store(red_framebuffer, Ordering::Relaxed);
-    CURRENT_STRIPE.store(0, Ordering::Relaxed);
-    CURRENT_COLOR.store(0, Ordering::Relaxed);
+    TOTAL_STRIPES.store(0, Ordering::Relaxed);
     PENDING_REFILL.store(0, Ordering::Relaxed);
     REFILL_OVERRUNS.store(0, Ordering::Relaxed);
     // Skip the red buffer's guard row for the initial stripe.
@@ -305,16 +304,14 @@ fn LTDC() {
         ltdc.icr.write(|w| w.clif().set_bit());
         ltdc.ier.modify(|_, w| w.lie().clear_bit());
 
-        let next = CURRENT_STRIPE.load(Ordering::Relaxed) + 1;
-        let stripe = if next >= STRIPE_COUNT { 0 } else { next };
-        CURRENT_STRIPE.store(stripe, Ordering::Relaxed);
-
-        let color_index = (CURRENT_COLOR.load(Ordering::Relaxed) + 1)
-            % COLOR_SEQUENCE.len() as u16;
-        CURRENT_COLOR.store(color_index, Ordering::Relaxed);
-        let current_color = COLOR_SEQUENCE[color_index as usize];
+        // Advance one stripe globally. The raster stripe index wraps every
+        // frame, but the color sequence deliberately does not.
+        let total = TOTAL_STRIPES.fetch_add(1, Ordering::Relaxed) + 1;
+        let stripe = (total % STRIPE_COUNT as u32) as u16;
+        let color_index = (total % COLOR_SEQUENCE.len() as u32) as usize;
+        let current_color = COLOR_SEQUENCE[color_index];
         let following_color =
-            COLOR_SEQUENCE[(color_index as usize + 1) % COLOR_SEQUENCE.len()];
+            COLOR_SEQUENCE[(color_index + 1) % COLOR_SEQUENCE.len()];
 
         let buffer = if stripe & 1 == 0 {
             RED_BUFFER_ADDRESS.load(Ordering::Relaxed)
@@ -341,8 +338,9 @@ fn LTDC() {
         // remainder of that line in the previous stripe's color. The next
         // raster line naturally advances to the first data row.
         let framebuffer = if stripe == 0 {
-            // At the start of a new frame the vertical line offset resets.
-            buffer + FRAMEBUFFER_WIDTH as u32
+            // At frame wrap, map the boundary line to the guard row too.
+            // The following raster line naturally advances to data row zero.
+            buffer
         } else {
             let line_offset = stripe as u32 * STRIPE_HEIGHT as u32;
             buffer.wrapping_sub(line_offset * FRAMEBUFFER_WIDTH as u32)
