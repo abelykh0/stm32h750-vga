@@ -63,6 +63,15 @@ fn prepare_framebuffer() -> u32 {
     framebuffer as u32
 }
 
+fn reload_immediately(display: &hal_ltdc::Ltdc) {
+    display.inner().srcr.write(|w| w.imr().set_bit());
+
+    // IMR is cleared by hardware when the shadow-register reload completes.
+    while display.inner().srcr.read().imr().bit_is_set() {
+        core::hint::spin_loop();
+    }
+}
+
 fn configure_layer(display: &hal_ltdc::Ltdc, framebuffer: u32) {
     // LTDC background outside the 40-line CLUT test layer: opaque red.
     display.inner().bccr.write(|w| {
@@ -73,9 +82,10 @@ fn configure_layer(display: &hal_ltdc::Ltdc, framebuffer: u32) {
 
     let layer = &display.inner().layer1;
 
-    // Disable layer and CLUT, then commit before writing CLUT entries.
+    // Disable layer and CLUT, then wait until the disable is active before
+    // writing CLUT entries. CLUTWR itself is not shadowed.
     layer.cr.modify(|_, w| w.len().clear_bit().cluten().clear_bit());
-    display.inner().srcr.write(|w| w.imr().set_bit());
+    reload_immediately(display);
 
     layer.pfcr.modify(|_, w| w.pf().bits(LTDC_PIXEL_FORMAT_L8));
 
@@ -120,9 +130,9 @@ fn configure_layer(display: &hal_ltdc::Ltdc, framebuffer: u32) {
     // Make constant alpha fully opaque for this diagnostic.
     layer.cacr.write(|w| w.consta().bits(255));
 
-    // Enable the configured layer, then commit all shadow-register changes.
+    // Enable the configured layer, then wait for the configuration to take effect.
     layer.cr.modify(|_, w| w.len().set_bit());
-    display.inner().srcr.write(|w| w.imr().set_bit());
+    reload_immediately(display);
 }
 
 pub fn init(
