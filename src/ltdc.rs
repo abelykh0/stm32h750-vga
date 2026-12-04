@@ -14,6 +14,7 @@ use stm32h7xx_hal::{
 const H_SYNC: u16 = 44;
 const H_BACK_PORCH: u16 = 148;
 const H_ACTIVE: u16 = 1920;
+const H_ACTIVE_START: u16 = H_SYNC + H_BACK_PORCH + 1;
 const H_FRONT_PORCH: u16 = 88;
 
 const V_SYNC: u16 = 5;
@@ -339,25 +340,56 @@ fn LTDC() {
         // At frame start this is the shared row before red; when the frame
         // parity selects blue, it is red's final row. The line offset then
         // advances from the guard to row zero of the selected stripe.
-        // Bias CFBAR by one guard row as well as the stripe's vertical
-        // offset. The LTDC's boundary-line fetch then lands on the guard,
-        // and the following scanline starts at data row zero.
+        // The line event is one raster line early. Arm the next event
+        // before synchronizing to the target line's horizontal back porch.
+        let target_line = V_ACTIVE_START + stripe * STRIPE_HEIGHT as u16;
+        let next_stripe = if stripe + 1 == STRIPE_COUNT {
+            0
+        } else {
+            stripe + 1
+        };
+        let next_target_line =
+            V_ACTIVE_START + next_stripe * STRIPE_HEIGHT as u16;
+        ltdc.lipcr
+            .write(|w| w.lipos().bits(next_target_line - 1));
+        ltdc.ier.modify(|_, w| w.lie().set_bit());
+
+        // Change CFBAR before active pixels of the target line. The
+        // one-row bias maps that boundary scanline to the guard row;
+        // the following scanline begins at rendered row zero.
+        let event_line = target_line - 1;
+        let mut synchronized = false;
+        for _ in 0..10_000 {
+            let position = ltdc.cpsr.read().bits();
+            let x = (position >> 16) as u16;
+            let y = position as u16;
+            if y == target_line {
+                synchronized = x < H_ACTIVE_START;
+                break;
+            }
+            if y != event_line {
+                break;
+            }
+            core::hint::spin_loop();
+        }
+
         let guard_offset = FRAMEBUFFER_ROW_BYTES as u32;
-        let line_offset = stripe as u32 * STRIPE_HEIGHT as u32 * FRAMEBUFFER_ROW_BYTES as u32;
+        let line_offset =
+            stripe as u32 * STRIPE_HEIGHT as u32 * FRAMEBUFFER_ROW_BYTES as u32;
         let framebuffer = buffer
             .wrapping_sub(guard_offset)
             .wrapping_sub(line_offset);
         ltdc.layer1.cfbar.write(|w| w.cfbadd().bits(framebuffer));
 
-        // Schedule the next 24-line boundary, wrapping at the next frame.
-        let next_event = if stripe + 1 == STRIPE_COUNT {
-            V_ACTIVE_START - 1
-        } else {
-            V_ACTIVE_START + (stripe + 1) * STRIPE_HEIGHT as u16 - 1
-        };
-        ltdc.lipcr.write(|w| w.lipos().bits(next_event));
-        ltdc.ier.modify(|_, w| w.lie().set_bit());
-
+        // Commit the address during the blanking interval and wait until
+        // the shadow-register reload has completed before leaving the ISR.
         ltdc.srcr.write(|w| w.imr().set_bit());
+        while ltdc.srcr.read().imr().bit_is_set() {
+            core::hint::spin_loop();
+        }
+
+        // If synchronization was missed, the next diagnostic pass can
+        // still proceed; keep the variable explicit for debugger inspection.
+        let _ = synchronized;
     }
 }
