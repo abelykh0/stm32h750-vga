@@ -114,18 +114,19 @@ fn configure_layer(display: &hal_ltdc::Ltdc, framebuffer: u32) {
         w.whstpos().bits(H_SYNC + H_BACK_PORCH + 1);
         w.whsppos().bits(H_SYNC + H_BACK_PORCH + H_ACTIVE)
     });
-    // Only one 10-line stripe is visible at a time. The line ISR moves this
-    // window to the next stripe and changes CFBAR to the other small buffer.
+    // Keep the LTDC layer window at the full display height. The ISR
+    // changes only CFBAR at 10-line boundaries; it compensates for the
+    // LTDC's line offset when selecting each small stripe buffer.
     layer.wvpcr.write(|w| {
         w.wvstpos().bits(V_ACTIVE_START);
-        w.wvsppos().bits(V_ACTIVE_START + STRIPE_HEIGHT as u16 - 1)
+        w.wvsppos().bits(V_ACTIVE_START + V_ACTIVE - 1)
     });
     layer.cfbar.write(|w| w.cfbadd().bits(framebuffer));
     layer.cfblr.write(|w| {
         w.cfbp().bits(FRAMEBUFFER_WIDTH as u16);
         w.cfbll().bits((FRAMEBUFFER_WIDTH + 7) as u16)
     });
-    layer.cfblnr.write(|w| w.cfblnbr().bits(STRIPE_HEIGHT as u16));
+    layer.cfblnr.write(|w| w.cfblnbr().bits(V_ACTIVE));
 
     // Match the working HAL layer setup while retaining our own CLUT
     // conversion values. Alpha0 is fully opaque; default layer color is black.
@@ -237,15 +238,13 @@ pub fn init(
 }
 
 
-/// Advance one 10-line stripe and explicitly re-arm the next line event.
+/// Select a 10-line source buffer while keeping the LTDC window full-height.
 #[allow(non_snake_case)]
 #[interrupt]
 fn LTDC() {
     let ltdc = unsafe { &*pac::LTDC::ptr() };
 
     if ltdc.isr.read().lif().bit_is_set() {
-        // Clear the event and disable LIE while changing LIPCR, matching the
-        // sequence used by ST's HAL_LTDC_ProgramLineEvent().
         ltdc.icr.write(|w| w.clif().set_bit());
         ltdc.ier.modify(|_, w| w.lie().clear_bit());
 
@@ -253,20 +252,18 @@ fn LTDC() {
         let stripe = if next >= STRIPE_COUNT { 0 } else { next };
         CURRENT_STRIPE.store(stripe, Ordering::Relaxed);
 
-        let y_start = V_ACTIVE_START + stripe * STRIPE_HEIGHT as u16;
-        let y_stop = y_start + STRIPE_HEIGHT as u16 - 1;
-        let framebuffer = if stripe & 1 == 0 {
+        let buffer = if stripe & 1 == 0 {
             RED_BUFFER_ADDRESS.load(Ordering::Relaxed)
         } else {
             BLUE_BUFFER_ADDRESS.load(Ordering::Relaxed)
         };
 
-        let layer = &ltdc.layer1;
-        layer.wvpcr.write(|w| {
-            w.wvstpos().bits(y_start);
-            w.wvsppos().bits(y_stop)
-        });
-        layer.cfbar.write(|w| w.cfbadd().bits(framebuffer));
+        // LTDC calculates each source line as CFBAR + line_offset * pitch.
+        // Bias CFBAR backwards by the current stripe's line offset so that
+        // the first line at this interrupt still reads buffer[0].
+        let line_offset = stripe as u32 * STRIPE_HEIGHT as u32;
+        let framebuffer = buffer.wrapping_sub(line_offset * FRAMEBUFFER_WIDTH as u32);
+        ltdc.layer1.cfbar.write(|w| w.cfbadd().bits(framebuffer));
 
         // Schedule the next 10-line boundary, wrapping at the next frame.
         let next_event = if stripe + 1 == STRIPE_COUNT {
@@ -277,7 +274,6 @@ fn LTDC() {
         ltdc.lipcr.write(|w| w.lipos().bits(next_event));
         ltdc.ier.modify(|_, w| w.lie().set_bit());
 
-        // Apply both shadow-register changes together.
         ltdc.srcr.write(|w| w.imr().set_bit());
     }
 }
