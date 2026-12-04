@@ -240,36 +240,62 @@ struct TestRgb565Glyph([u16; GLYPH_PIXELS]);
 #[unsafe(link_section = ".axisram")]
 static mut TEST_RGB565_GLYPH: TestRgb565Glyph = TestRgb565Glyph([0; GLYPH_PIXELS]);
 
-/// Initialize the text grid once, before LTDC starts:
-/// row 0 = "ABC", row 1 = "DEF"; all remaining cells are blank.
+/// Initialize a 256-color RGB332 palette test:
+/// 8 columns × 32 rows; each entry shows its 8-bit binary index and a color bar.
 pub fn init() {
+    const GROUP_CELLS: usize = 19;
+    const LABEL_CELLS: usize = 8;
+    const BAR_CELLS: usize = GROUP_CELLS - LABEL_CELLS;
+    const LEFT_MARGIN: usize = 1;
+    const TEXT_BG: u16 = 0x0010;
+
     let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
     for cell in cells.iter_mut() {
         *cell = EMPTY_CELL;
+        cell.background = TEXT_BG;
     }
 
-    // Distinct RGB565 foreground colors exercise the full color path.
-    const ROW_COLORS: [[u16; 3]; 2] = [
-        [0xF800, 0x07E0, 0x001F], // red, green, blue
-        [0xFFE0, 0x07FF, 0xF81F], // yellow, cyan, magenta
-    ];
-    for row in 0..2 {
-        for column in 0..3 {
-            let cell = &mut cells[row * TEXT_COLUMNS + column];
-            cell.character = if row == 0 {
-                b"ABC"[column]
-            } else {
-                b"DEF"[column]
-            };
-            cell.foreground = ROW_COLORS[row][column];
-            cell.background = 0x0000;
+    for index in 0..256usize {
+        let row = index / 8;
+        let group = index % 8;
+        let first = row * TEXT_COLUMNS + LEFT_MARGIN + group * GROUP_CELLS;
+
+        // 3:3:2 RGB palette expanded to the native RGB565 channel widths.
+        let red3 = ((index >> 5) & 0x07) as u32;
+        let green3 = ((index >> 2) & 0x07) as u32;
+        let blue2 = (index & 0x03) as u32;
+        let red5 = red3 * 31 / 7;
+        let green6 = green3 * 63 / 7;
+        let blue5 = blue2 * 31 / 3;
+        let color = ((red5 << 11) | (green6 << 5) | blue5) as u16;
+
+        for bit in 0..LABEL_CELLS {
+            let cell = &mut cells[first + bit];
+            cell.character = if index & (1 << (7 - bit)) != 0 { b'1' } else { b'0' };
+            cell.foreground = 0xFFFF;
+            cell.background = TEXT_BG;
+        }
+
+        for offset in 0..BAR_CELLS {
+            let cell = &mut cells[first + LABEL_CELLS + offset];
+            cell.character = b' ';
+            cell.foreground = 0xFFFF;
+            cell.background = color;
         }
     }
 }
 
-/// Draw one 24-line text row. Glyph pixels are expanded to RGB565 in
-/// an aligned scratch tile, then copied to the framebuffer by DMA2D.
+/// Draw one 24-line text row. The full row is cleared, eight RGB332
+/// swatches are filled by DMA2D, and the 64 binary-label glyphs are copied
+/// through the same pitched RGB565 DMA2D path used by the working glyph test.
 pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
+    const GROUP_CELLS: usize = 19;
+    const LABEL_CELLS: usize = 8;
+    const BAR_CELLS: usize = GROUP_CELLS - LABEL_CELLS;
+    const LEFT_MARGIN: usize = 1;
+    const TEXT_BG: u16 = 0x0010;
+    const FRAMEBUFFER_PITCH: u16 = 1920;
+
     let row = stripe_index as usize;
     if row >= TEXT_ROWS {
         return 0;
@@ -278,45 +304,59 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
     let cells = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) };
     let cpu_start = cortex_m::peripheral::DWT::cycle_count();
 
-    let background = cells[row * TEXT_COLUMNS].background;
     let _ = crate::dma2d::fill_rgb565_pitched(
         buffer,
         (TEXT_COLUMNS * CELL_WIDTH) as u16,
         CELL_HEIGHT as u16,
-        1920,
-        background,
+        FRAMEBUFFER_PITCH,
+        TEXT_BG,
     );
 
-    // Keep the one-cell left margin that made all six glyphs visible.
-    // Every test glyph now uses the same DMA2D pitched-copy path.
-    if row < 2 {
+    if row < 32 {
         let source = unsafe {
             core::ptr::addr_of_mut!(TEST_RGB565_GLYPH.0).cast::<u16>()
         };
 
-        for column in 0..3 {
-            let cell = cells[row * TEXT_COLUMNS + column];
-            let glyph_index = (cell.character - 32) as usize;
-            let destination = unsafe { buffer.add((column + 1) * CELL_WIDTH) };
+        for group in 0..8 {
+            let first = row * TEXT_COLUMNS + LEFT_MARGIN + group * GROUP_CELLS;
+            let label = &cells[first..first + LABEL_CELLS];
 
-            for y in 0..FONT_HEIGHT {
-                let bits = GLYPHS[glyph_index][y];
-                for x in 0..FONT_WIDTH {
-                    let pixel = if bits & (0x8000 >> x) != 0 {
-                        cell.foreground
-                    } else {
-                        cell.background
-                    };
-                    unsafe { source.add(y * FONT_WIDTH + x).write(pixel) };
+            for (digit, cell) in label.iter().enumerate() {
+                let glyph_index = (cell.character - 32) as usize;
+                let destination = unsafe {
+                    buffer.add((LEFT_MARGIN + group * GROUP_CELLS + digit) * CELL_WIDTH)
+                };
+
+                for y in 0..FONT_HEIGHT {
+                    let bits = GLYPHS[glyph_index][y];
+                    for x in 0..FONT_WIDTH {
+                        let pixel = if bits & (0x8000 >> x) != 0 {
+                            cell.foreground
+                        } else {
+                            cell.background
+                        };
+                        unsafe { source.add(y * FONT_WIDTH + x).write(pixel) };
+                    }
                 }
+
+                let _ = crate::dma2d::copy_rgb565_pitched(
+                    source,
+                    destination,
+                    FONT_WIDTH as u16,
+                    FONT_HEIGHT as u16,
+                    FRAMEBUFFER_PITCH,
+                );
             }
 
-            let _ = crate::dma2d::copy_rgb565_pitched(
-                source,
-                destination,
-                FONT_WIDTH as u16,
-                FONT_HEIGHT as u16,
-                1920,
+            let color = cells[first + LABEL_CELLS].background;
+            let bar_x = LEFT_MARGIN + group * GROUP_CELLS + LABEL_CELLS;
+            let bar_destination = unsafe { buffer.add(bar_x * CELL_WIDTH) };
+            let _ = crate::dma2d::fill_rgb565_pitched(
+                bar_destination,
+                (BAR_CELLS * CELL_WIDTH) as u16,
+                CELL_HEIGHT as u16,
+                FRAMEBUFFER_PITCH,
+                color,
             );
         }
     }
