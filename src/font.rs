@@ -327,7 +327,7 @@ pub fn set_timing_diagnostic(
     decimal(&mut line[41..47], overruns);
 
     let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
-    let row_start = (TEXT_ROWS - 1) * TEXT_COLUMNS;
+    let row_start = 0;
     for (column, character) in line.into_iter().enumerate() {
         let cell = &mut cells[row_start + column];
         cell.character = character;
