@@ -351,16 +351,15 @@ fn LTDC() {
         // row for blue, or the shared row before red for red. CFBAR is
         // biased so the current raster line maps to that guard; the next
         // line then maps to row zero of the selected buffer.
-        let framebuffer = if stripe == 0 {
-            // At frame start, begin directly at red row zero.
-            buffer
-        } else {
-            let guard_offset = FRAMEBUFFER_ROW_BYTES as u32;
-            let line_offset = stripe as u32 * STRIPE_HEIGHT as u32 * FRAMEBUFFER_ROW_BYTES as u32;
-            buffer
-                .wrapping_sub(guard_offset)
-                .wrapping_sub(line_offset)
-        };
+        // Every stripe, including stripe zero, starts with a guard row.
+        // At frame start this is the shared row before red; when the frame
+        // parity selects blue, it is red's final row. The line offset then
+        // advances from the guard to row zero of the selected stripe.
+        let guard_offset = FRAMEBUFFER_ROW_BYTES as u32;
+        let line_offset = stripe as u32 * STRIPE_HEIGHT as u32 * FRAMEBUFFER_ROW_BYTES as u32;
+        let framebuffer = buffer
+            .wrapping_sub(guard_offset)
+            .wrapping_sub(line_offset);
         ltdc.layer1.cfbar.write(|w| w.cfbadd().bits(framebuffer));
 
         // Schedule the next 28-line boundary, wrapping at the next frame.
