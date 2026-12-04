@@ -40,6 +40,7 @@ static mut RED_BUFFER: StripeBuffer = StripeBuffer([0; STRIPE_BUFFER_SIZE]);
 static BLUE_BUFFER_ADDRESS: AtomicU32 = AtomicU32::new(0);
 static RED_BUFFER_ADDRESS: AtomicU32 = AtomicU32::new(0);
 static CURRENT_STRIPE: AtomicU16 = AtomicU16::new(0);
+static CURRENT_LINE: AtomicU16 = AtomicU16::new(0);
 
 fn prepare_framebuffers() -> (u32, u32) {
     let (blue, red) = unsafe {
@@ -223,10 +224,11 @@ pub fn init(
     BLUE_BUFFER_ADDRESS.store(blue_framebuffer, Ordering::Relaxed);
     RED_BUFFER_ADDRESS.store(red_framebuffer, Ordering::Relaxed);
     CURRENT_STRIPE.store(0, Ordering::Relaxed);
+    CURRENT_LINE.store(V_ACTIVE_START + STRIPE_HEIGHT as u16, Ordering::Relaxed);
     configure_layer(&display, red_framebuffer);
 
-    // The first stripe (lines 0..9) is already configured. Interrupt at the
-    // beginning of the next stripe, then advance the 10-line window each time.
+    // Generate line events continuously; the ISR changes the displayed
+    // 10-line buffer only when the raster reaches a stripe boundary.
     let first_event = V_ACTIVE_START + STRIPE_HEIGHT as u16;
     display.inner().lipcr.write(|w| w.lipos().bits(first_event));
     display.inner().icr.write(|w| w.clif().set_bit());
@@ -237,10 +239,7 @@ pub fn init(
 }
 
 
-/// Advance the 10-line layer window and alternate the two pre-filled buffers.
-///
-/// The line event occurs at the start of each stripe's first raster line,
-/// leaving the horizontal sync/back-porch interval for the shadow reload.
+/// Count raster lines and switch the displayed buffer only at 10-line boundaries.
 #[allow(non_snake_case)]
 #[interrupt]
 fn LTDC() {
@@ -249,35 +248,42 @@ fn LTDC() {
     if ltdc.isr.read().lif().bit_is_set() {
         ltdc.icr.write(|w| w.clif().set_bit());
 
-        let next = CURRENT_STRIPE.load(Ordering::Relaxed) + 1;
-        let stripe = if next >= STRIPE_COUNT { 0 } else { next };
-        CURRENT_STRIPE.store(stripe, Ordering::Relaxed);
+        let line = CURRENT_LINE.load(Ordering::Relaxed);
+        let active_end = V_ACTIVE_START + V_ACTIVE - 1;
 
-        let y_start = V_ACTIVE_START + stripe * STRIPE_HEIGHT as u16;
-        let y_stop = y_start + STRIPE_HEIGHT as u16 - 1;
-        let framebuffer = if stripe & 1 == 0 {
-            RED_BUFFER_ADDRESS.load(Ordering::Relaxed)
-        } else {
-            BLUE_BUFFER_ADDRESS.load(Ordering::Relaxed)
-        };
-
-        let layer = &ltdc.layer1;
-        layer.wvpcr.write(|w| {
-            w.wvstpos().bits(y_start);
-            w.wvsppos().bits(y_stop)
-        });
-        layer.cfbar.write(|w| w.cfbadd().bits(framebuffer));
-
-        // Program the following stripe boundary. After the final stripe,
-        // wrap the event to the first active line of the next frame.
-        let next_event = if stripe + 1 == STRIPE_COUNT {
+        // Re-arm the line event for the immediately following raster line.
+        let next_line = if line >= active_end {
             V_ACTIVE_START
         } else {
-            V_ACTIVE_START + (stripe + 1) * STRIPE_HEIGHT as u16
+            line + 1
         };
-        ltdc.lipcr.write(|w| w.lipos().bits(next_event));
+        CURRENT_LINE.store(next_line, Ordering::Relaxed);
+        ltdc.lipcr.write(|w| w.lipos().bits(next_line));
 
-        // Apply both shadow-register changes together.
-        ltdc.srcr.write(|w| w.imr().set_bit());
+        // Only move the layer window and change CFBAR at each 10-line
+        // boundary. Other line interrupts merely advance the line counter.
+        if (line - V_ACTIVE_START) % STRIPE_HEIGHT as u16 == 0 {
+            let stripe = ((line - V_ACTIVE_START) / STRIPE_HEIGHT as u16)
+                % STRIPE_COUNT;
+            CURRENT_STRIPE.store(stripe, Ordering::Relaxed);
+
+            let y_start = V_ACTIVE_START + stripe * STRIPE_HEIGHT as u16;
+            let y_stop = y_start + STRIPE_HEIGHT as u16 - 1;
+            let framebuffer = if stripe & 1 == 0 {
+                RED_BUFFER_ADDRESS.load(Ordering::Relaxed)
+            } else {
+                BLUE_BUFFER_ADDRESS.load(Ordering::Relaxed)
+            };
+
+            let layer = &ltdc.layer1;
+            layer.wvpcr.write(|w| {
+                w.wvstpos().bits(y_start);
+                w.wvsppos().bits(y_stop)
+            });
+            layer.cfbar.write(|w| w.cfbadd().bits(framebuffer));
+
+            // Apply the window and framebuffer changes together.
+            ltdc.srcr.write(|w| w.imr().set_bit());
+        }
     }
 }
