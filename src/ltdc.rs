@@ -54,10 +54,29 @@ fn prepare_framebuffers() -> (u32, u32) {
     unsafe {
         // Each buffer starts with one guard row in the previous stripe's
         // color, followed by ten rows in this buffer's color.
-        blue.write_bytes(0x30, STRIPE_BUFFER_SIZE); // CLUT index 0x30 = pure blue.
-        red.write_bytes(0x03, STRIPE_BUFFER_SIZE);  // CLUT index 0x03 = pure red.
+        blue.write_bytes(0x30, STRIPE_BUFFER_SIZE); // Default blue contents.
+        red.write_bytes(0x03, STRIPE_BUFFER_SIZE);  // Red stripe contents.
         red.write_bytes(0x30, FRAMEBUFFER_WIDTH);   // Blue guard before red rows.
-        blue.write_bytes(0x03, FRAMEBUFFER_WIDTH);  // Red guard before blue rows.
+        blue.write_bytes(0x03, FRAMEBUFFER_WIDTH);  // Red guard before test rows.
+
+        // Test pattern in the ten visible rows of the second (blue) buffer.
+        // Index layout is xxBBGGRR: B in bits 5:4, G in 3:2, R in 1:0.
+        let row_colors = [
+            0x10, // B01
+            0x20, // B10
+            0x30, // B11
+            0x04, // G01
+            0x08, // G10
+            0x0C, // G11
+            0x01, // R01
+            0x08, // G10
+            0x0C, // G11
+            0x3F, // WHITE
+        ];
+        for (row, color) in row_colors.into_iter().enumerate() {
+            blue.add(FRAMEBUFFER_WIDTH * (row + 1))
+                .write_bytes(color, FRAMEBUFFER_WIDTH);
+        }
     }
 
     (blue as u32, red as u32)
