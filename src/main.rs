@@ -27,6 +27,14 @@ const V_FRONT_PORCH: u16 = 4;
 // LTDC layer pixel-format encoding: L8 (8-bit indexed color).
 const LTDC_PIXEL_FORMAT_L8: u8 = 5;
 
+const FRAMEBUFFER_WIDTH: usize = H_ACTIVE as usize;
+const FRAMEBUFFER_HEIGHT: usize = 20;
+const FRAMEBUFFER_SIZE: usize = FRAMEBUFFER_WIDTH * FRAMEBUFFER_HEIGHT;
+
+// LTDC fetches this buffer directly from AXI SRAM.
+#[unsafe(link_section = ".axisram")]
+static mut FRAMEBUFFER: [u8; FRAMEBUFFER_SIZE] = [0; FRAMEBUFFER_SIZE];
+
 /// Build the 256-entry opaque ARGB palette at compile time.
 ///
 /// The six low bits of each index encode 2 bits per color channel.
@@ -54,11 +62,26 @@ const fn prepare_clut() -> [u32; 256] {
 
 static L8_CLUT: [u32; 256] = prepare_clut();
 
+/// Fill a small indexed-color test pattern in the top 20 framebuffer rows.
+fn prepare_framebuffer() -> u32 {
+    const COLORS: [u8; 8] = [0x00, 0x03, 0x0c, 0x0f, 0x30, 0x33, 0x3c, 0x3f];
+    let framebuffer = core::ptr::addr_of_mut!(FRAMEBUFFER).cast::<u8>();
+
+    for y in 0..FRAMEBUFFER_HEIGHT {
+        for x in 0..FRAMEBUFFER_WIDTH {
+            let bar = (x * COLORS.len()) / FRAMEBUFFER_WIDTH;
+            let color = if x % (FRAMEBUFFER_WIDTH / COLORS.len()) < 4 { 0 } else { COLORS[bar] };
+            unsafe { framebuffer.add(y * FRAMEBUFFER_WIDTH + x).write_volatile(color); }
+        }
+    }
+
+    framebuffer as u32
+}
+
 /// Load the palette into LTDC Layer 1 and enable its CLUT.
 ///
-/// The layer is set to L8 format here, but remains disabled until a valid
-/// framebuffer and layer window are configured.
-fn load_clut(display: &ltdc::Ltdc) {
+/// Configure Layer 1 as an L8 window covering only the top 1920x20 pixels.
+fn configure_layer(display: &ltdc::Ltdc, framebuffer: u32) {
     // PAC register access uses interior mutability; no mutable peripheral borrow is needed.
     let layer = &display.inner().layer1;
 
@@ -74,6 +97,26 @@ fn load_clut(display: &ltdc::Ltdc) {
     }
 
     layer.cr.modify(|_, w| w.cluten().set_bit());
+
+    // Window coordinates are inclusive and include sync + back porch.
+    layer.whpcr.write(|w| {
+        w.whstpos().bits((H_SYNC + H_BACK_PORCH + 1) as u16);
+        w.whsppos().bits((H_SYNC + H_BACK_PORCH + H_ACTIVE) as u16)
+    });
+    layer.wvpcr.write(|w| {
+        w.wvstpos().bits((V_SYNC + V_BACK_PORCH + 1) as u16);
+        w.wvsppos().bits((V_SYNC + V_BACK_PORCH + FRAMEBUFFER_HEIGHT as u16) as u16)
+    });
+    layer.cfbar.write(|w| w.cfbadd().bits(framebuffer));
+    layer.cfblr.write(|w| {
+        w.cfbp().bits(FRAMEBUFFER_WIDTH as u16);
+        w.cfbll().bits((FRAMEBUFFER_WIDTH + 7) as u16)
+    });
+    layer.cfblnr.write(|w| w.cfbln().bits(FRAMEBUFFER_HEIGHT as u16));
+    layer.cr.modify(|_, w| w.len().set_bit());
+
+    // Apply shadow registers immediately.
+    display.inner().srcr.modify(|_, w| w.imr().set_bit());
 }
 
 #[entry]
@@ -159,9 +202,9 @@ fn main() -> ! {
         pixel_clock_pol: true,      // inverted pixel clock
     });
 
-    // Prepare Layer 1's L8 palette. Framebuffer/window setup is deferred
-    // until the framebuffer location and dimensions are defined.
-    load_clut(&mut display);
+    // Draw eight vertical color bars into the 1920x20 L8 AXI-SRAM buffer.
+    let framebuffer = prepare_framebuffer();
+    configure_layer(&display, framebuffer);
 
     let mut delay = cp.SYST.delay(ccdr.clocks);
     loop {
