@@ -23,6 +23,7 @@ const LTDC_PIXEL_FORMAT_L8: u8 = 5;
 const FRAMEBUFFER_WIDTH: usize = H_ACTIVE as usize;
 const FRAMEBUFFER_HEIGHT: usize = 40;
 const FRAMEBUFFER_SIZE: usize = FRAMEBUFFER_WIDTH * FRAMEBUFFER_HEIGHT;
+const TEST_CLUT_INDEX: u8 = 3;
 
 #[unsafe(link_section = ".axisram")]
 static mut FRAMEBUFFER: [u8; FRAMEBUFFER_SIZE] = [0; FRAMEBUFFER_SIZE];
@@ -47,25 +48,20 @@ const fn prepare_clut() -> [u32; 256] {
         i += 1;
     }
 
+    // CLUTWR stores RGB only; layer alpha is configured separately.
+    clut[TEST_CLUT_INDEX as usize] = 0x00ff_0000;
     clut
 }
 
 static L8_CLUT: [u32; 256] = prepare_clut();
 
 fn prepare_framebuffer() -> u32 {
-    // Repeat a horizontal sweep of all 256 CLUT indices on every row.
-    // Scale across the full width so index 0 is at the left edge and 255
-    // is at the right edge, with each index distributed as evenly as possible.
+    // Fill the entire test layer with CLUT index 3 (full red).
     let framebuffer = core::ptr::addr_of_mut!(FRAMEBUFFER).cast::<u8>();
 
-    for y in 0..FRAMEBUFFER_HEIGHT {
-        for x in 0..FRAMEBUFFER_WIDTH {
-            let index = (x * 255 / (FRAMEBUFFER_WIDTH - 1)) as u8;
-            unsafe {
-                framebuffer
-                    .add(y * FRAMEBUFFER_WIDTH + x)
-                    .write_volatile(index);
-            }
+    for offset in 0..FRAMEBUFFER_SIZE {
+        unsafe {
+            framebuffer.add(offset).write_volatile(TEST_CLUT_INDEX);
         }
     }
 
