@@ -27,16 +27,15 @@ const FRAMEBUFFER_WIDTH: usize = H_ACTIVE as usize;
 const STRIPE_HEIGHT: usize = 10;
 const STRIPE_COUNT: u16 = V_ACTIVE / STRIPE_HEIGHT as u16;
 const V_ACTIVE_START: u16 = V_SYNC + V_BACK_PORCH + 1;
-const STRIPE_BUFFER_LINES: usize = STRIPE_HEIGHT + 1;
-const STRIPE_BUFFER_SIZE: usize = FRAMEBUFFER_WIDTH * STRIPE_BUFFER_LINES;
+// One shared guard row precedes two contiguous 10-row buffers.
+const STRIPE_BUFFER_SIZE: usize = FRAMEBUFFER_WIDTH * STRIPE_HEIGHT;
+const STRIPE_STORAGE_SIZE: usize = FRAMEBUFFER_WIDTH * (1 + 2 * STRIPE_HEIGHT);
 
 #[repr(C, align(32))]
-struct StripeBuffer([u8; STRIPE_BUFFER_SIZE]);
+struct StripeStorage([u8; STRIPE_STORAGE_SIZE]);
 
 #[unsafe(link_section = ".axisram")]
-static mut BLUE_BUFFER: StripeBuffer = StripeBuffer([0; STRIPE_BUFFER_SIZE]);
-#[unsafe(link_section = ".axisram")]
-static mut RED_BUFFER: StripeBuffer = StripeBuffer([0; STRIPE_BUFFER_SIZE]);
+static mut STRIPE_STORAGE: StripeStorage = StripeStorage([0; STRIPE_STORAGE_SIZE]);
 
 static BLUE_BUFFER_ADDRESS: AtomicU32 = AtomicU32::new(0);
 static RED_BUFFER_ADDRESS: AtomicU32 = AtomicU32::new(0);
@@ -60,27 +59,18 @@ const COLOR_SEQUENCE: [u8; 11] = [
 ];
 
 fn prepare_framebuffers() -> (u32, u32) {
-    let (blue, red) = unsafe {
-        (
-            core::ptr::addr_of_mut!(BLUE_BUFFER.0).cast::<u8>(),
-            core::ptr::addr_of_mut!(RED_BUFFER.0).cast::<u8>(),
-        )
-    };
+    let storage = unsafe { core::ptr::addr_of_mut!(STRIPE_STORAGE.0).cast::<u8>() };
+    // Layout: [shared guard: 1 row][red: 10 rows][blue: 10 rows].
+    let red = unsafe { storage.add(FRAMEBUFFER_WIDTH) };
+    let blue = unsafe { red.add(STRIPE_BUFFER_SIZE) };
 
-    // The .axisram section is NOLOAD, so initialize both buffers explicitly.
-    // Red starts with BLACK; blue is preloaded with the next stripe, B01.
-    // Each guard row matches the color immediately preceding that buffer.
+    // The .axisram section is NOLOAD, so initialize the complete storage.
+    // The shared guard is refreshed from blue's last row before each
+    // blue-to-red transition (except frame start, where it is not consumed).
     unsafe {
-        red.write_bytes(0x3F, FRAMEBUFFER_WIDTH); // Previous stripe: WHITE.
-        red.add(FRAMEBUFFER_WIDTH).write_bytes(
-            COLOR_SEQUENCE[0],
-            FRAMEBUFFER_WIDTH * STRIPE_HEIGHT,
-        );
-        blue.write_bytes(COLOR_SEQUENCE[0], FRAMEBUFFER_WIDTH); // Guard: BLACK.
-        blue.add(FRAMEBUFFER_WIDTH).write_bytes(
-            COLOR_SEQUENCE[1],
-            FRAMEBUFFER_WIDTH * STRIPE_HEIGHT,
-        );
+        storage.write_bytes(0x3F, FRAMEBUFFER_WIDTH);
+        red.write_bytes(COLOR_SEQUENCE[0], STRIPE_BUFFER_SIZE);
+        blue.write_bytes(COLOR_SEQUENCE[1], STRIPE_BUFFER_SIZE);
     }
 
     (blue as u32, red as u32)
@@ -99,16 +89,24 @@ pub fn service_buffer_updates() {
     } else {
         BLUE_BUFFER_ADDRESS.load(Ordering::Relaxed)
     };
-    let guard_color = ((request >> 8) & 0x3F) as u8;
     let stripe_color = ((request >> 16) & 0x3F) as u8;
 
     let buffer = buffer_address as *mut u8;
     unsafe {
-        buffer.write_bytes(guard_color, FRAMEBUFFER_WIDTH);
-        buffer.add(FRAMEBUFFER_WIDTH).write_bytes(
-            stripe_color,
-            FRAMEBUFFER_WIDTH * STRIPE_HEIGHT,
-        );
+        // When refilling red after a blue stripe, prepare the shared guard
+        // with blue's last row. This is done in the main loop, ahead of the
+        // next blue-to-red switch, rather than copying inside the LTDC ISR.
+        if request & 1 == 0 {
+            let blue = BLUE_BUFFER_ADDRESS.load(Ordering::Relaxed) as *const u8;
+            let red = RED_BUFFER_ADDRESS.load(Ordering::Relaxed) as *mut u8;
+            core::ptr::copy_nonoverlapping(
+                blue.add((STRIPE_HEIGHT - 1) * FRAMEBUFFER_WIDTH),
+                red.sub(FRAMEBUFFER_WIDTH),
+                FRAMEBUFFER_WIDTH,
+            );
+        }
+
+        buffer.write_bytes(stripe_color, STRIPE_BUFFER_SIZE);
     }
 }
 fn reload_immediately(display: &hal_ltdc::Ltdc) {
@@ -312,7 +310,6 @@ fn LTDC() {
         // 108 stripes do not divide evenly into an 11-color sequence, so
         // the final frame segment is partial by design.
         let color_index = stripe as usize % COLOR_SEQUENCE.len();
-        let current_color = COLOR_SEQUENCE[color_index];
         let next_stripe = if stripe + 1 == STRIPE_COUNT {
             0
         } else {
@@ -332,7 +329,6 @@ fn LTDC() {
         let refill_is_blue = stripe & 1 == 0;
         let request = 0x8000_0000
             | (refill_is_blue as u32)
-            | ((current_color as u32) << 8)
             | ((following_color as u32) << 16);
         if PENDING_REFILL
             .compare_exchange(0, request, Ordering::AcqRel, Ordering::Relaxed)
