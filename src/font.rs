@@ -212,6 +212,10 @@ const GLYPHS: [[u16; FONT_HEIGHT]; 95] = [
 ];
 
 /// Draw the part of the text that intersects one 24-line stripe.
+///
+/// Glyph masks are decoded by the CPU, but contiguous foreground runs are
+/// written by DMA2D as RGB565 spans. If a DMA2D transfer fails, only that
+/// span falls back to a CPU fill.
 pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) {
     let stripe_y = stripe_index as usize * CELL_HEIGHT;
     let stripe_end = stripe_y + CELL_HEIGHT;
@@ -230,15 +234,36 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) {
         let glyph_x = TEXT_X + glyph_index * CELL_WIDTH + FONT_X_OFFSET;
 
         for y in visible_start..visible_end {
-            let source_y = y - TEXT_Y;
-            let bits = rows[source_y];
+            let bits = rows[y - TEXT_Y];
             let local_y = y - stripe_y;
+            let row_start = local_y * 1920 + glyph_x;
 
-            for x in 0..FONT_WIDTH {
-                if bits & (0x8000 >> x) != 0 {
-                    let pixel = local_y * 1920 + glyph_x + x;
-                    // The stripe buffer is RGB565 and has 1920 pixels per row.
-                    unsafe { buffer.add(pixel).write(WHITE) };
+            let mut x = 0;
+            while x < FONT_WIDTH {
+                // Skip background pixels.
+                if bits & (0x8000 >> x) == 0 {
+                    x += 1;
+                    continue;
+                }
+
+                // Find one contiguous foreground run.
+                let run_start = x;
+                while x < FONT_WIDTH && bits & (0x8000 >> x) != 0 {
+                    x += 1;
+                }
+                let run_width = x - run_start;
+                let destination = unsafe { buffer.add(row_start + run_start) };
+
+                if !crate::dma2d::fill_rgb565(
+                    destination,
+                    run_width as u16,
+                    1,
+                    WHITE,
+                ) {
+                    // Keep rendering correct if DMA2D reports an error.
+                    unsafe {
+                        core::slice::from_raw_parts_mut(destination, run_width).fill(WHITE);
+                    }
                 }
             }
         }
