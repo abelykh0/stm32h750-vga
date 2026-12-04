@@ -73,7 +73,7 @@ fn prepare_framebuffer() -> u32 {
 }
 
 fn configure_layer(display: &hal_ltdc::Ltdc, framebuffer: u32) {
-    // LTDC background outside the 20-line test layer: opaque blue (ARGB 255,0,0,255).
+    // LTDC background outside the 20-line test layer: opaque blue (RGB 0,0,255).
     display.inner().bccr.write(|w| {
         w.bcred().bits(0);
         w.bcgreen().bits(0);
@@ -81,8 +81,13 @@ fn configure_layer(display: &hal_ltdc::Ltdc, framebuffer: u32) {
     });
 
     let layer = &display.inner().layer1;
+
+    // Keep the layer and CLUT disabled while programming the format and palette.
+    layer.cr.modify(|_, w| w.len().clear_bit().cluten().clear_bit());
     layer.pfcr.modify(|_, w| w.pf().bits(LTDC_PIXEL_FORMAT_L8));
 
+    // CLUTWR contains address in bits 31:24 and RGB in bits 23:0.
+    // Alpha is supplied by the layer's alpha/blending configuration, not CLUTWR.
     for (index, &argb) in L8_CLUT.iter().enumerate() {
         layer.clutwr.write(|w| {
             w.clutadd().bits(index as u8);
@@ -92,6 +97,7 @@ fn configure_layer(display: &hal_ltdc::Ltdc, framebuffer: u32) {
         });
     }
 
+    // Enable the CLUT only after all 256 entries have been loaded.
     layer.cr.modify(|_, w| w.cluten().set_bit());
 
     layer.whpcr.write(|w| {
@@ -109,8 +115,9 @@ fn configure_layer(display: &hal_ltdc::Ltdc, framebuffer: u32) {
         w.cfbll().bits((FRAMEBUFFER_WIDTH + 7) as u16)
     });
     layer.cfblnr.write(|w| w.cfblnbr().bits(FRAMEBUFFER_HEIGHT as u16));
+    // Enable the configured layer, then commit all shadow-register changes.
     layer.cr.modify(|_, w| w.len().set_bit());
-    display.inner().srcr.modify(|_, w| w.imr().set_bit());
+    display.inner().srcr.write(|w| w.imr().set_bit());
 }
 
 pub fn init(
