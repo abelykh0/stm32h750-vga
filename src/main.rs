@@ -52,7 +52,7 @@ fn main() -> ! {
 
         let now = cortex_m::peripheral::DWT::cycle_count();
         if now.wrapping_sub(last_status_update) >= 480_000_000 {
-            font::set_status_cycles(ltdc::last_draw_cycles());
+            font::set_diagnostics(ltdc::last_draw_cycles(), dma2d::diagnostic_registers());
             last_status_update = now;
         }
         core::hint::spin_loop();
