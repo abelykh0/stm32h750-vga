@@ -316,8 +316,8 @@ pub fn blend_a8_glyph(
     };
 
     write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
-    // Test pixel-based line offsets (LOM=0), with the experimentally
-    // requested 12-pixel reduction from the normal 1908-pixel row gap.
+    // CR.LOM=0: OOR is measured in pixels. For a 1920-pixel
+    // framebuffer and 12-pixel glyph, OOR=1908 gives a 1920-pixel row stride.
     let mode = CR_MODE_MEMORY_TO_MEMORY_BLEND_FIXED_BG;
     write_register(CR, mode);
     write_register(FGMAR, source as u32);
@@ -328,7 +328,7 @@ pub fn blend_a8_glyph(
     write_register(BGCOLR, rgb888(background));
     write_register(OPFCCR, OUTPUT_FORMAT_RGB565);
     write_register(OMAR, destination as u32);
-    write_register(OOR, ((destination_pitch - width) as u32) * 2);
+    write_register(OOR, (destination_pitch - width) as u32);
     write_register(NLR, ((height as u32) << 16) | width as u32);
 
     // Preserve the direct-output configuration before subsequent glyphs
