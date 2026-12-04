@@ -233,18 +233,23 @@ const GLYPHS: [[u16; FONT_HEIGHT]; 96] = [
 
 // Pre-expand the 1-bit font into A8 coverage at compile time.
 // The immutable table resides in flash (.rodata), not RAM: 12x24 bytes/glyph.
-const A8_GLYPH_BYTES: usize = FONT_WIDTH * FONT_HEIGHT;
+const A4_GLYPH_BYTES: usize = FONT_WIDTH * FONT_HEIGHT / 2;
 
-const fn build_a8_glyphs() -> [[u8; A8_GLYPH_BYTES]; 96] {
-    let mut output = [[0u8; A8_GLYPH_BYTES]; 96];
+const fn build_a4_glyphs() -> [[u8; A4_GLYPH_BYTES]; 96] {
+    let mut output = [[0u8; A4_GLYPH_BYTES]; 96];
     let mut glyph = 0;
     while glyph < 96 {
         let mut y = 0;
         while y < FONT_HEIGHT {
             let mut x = 0;
             while x < FONT_WIDTH {
-                output[glyph][y * FONT_WIDTH + x] =
-                    if GLYPHS[glyph][y] & (0x8000 >> x) != 0 { 0xFF } else { 0x00 };
+                let alpha = if GLYPHS[glyph][y] & (0x8000 >> x) != 0 { 0xF } else { 0 };
+                let byte_index = y * (FONT_WIDTH / 2) + x / 2;
+                if x & 1 == 0 {
+                    output[glyph][byte_index] |= alpha;
+                } else {
+                    output[glyph][byte_index] |= alpha << 4;
+                }
                 x += 1;
             }
             y += 1;
@@ -254,7 +259,9 @@ const fn build_a8_glyphs() -> [[u8; A8_GLYPH_BYTES]; 96] {
     output
 }
 
-static GLYPHS_A8: [[u8; A8_GLYPH_BYTES]; 96] = build_a8_glyphs();
+// Two 4-bit alpha pixels per byte; each 12-pixel row occupies 6 bytes.
+// Total table size: 96 glyphs × 144 bytes = 13,824 bytes in flash.
+static GLYPHS_A4: [[u8; A4_GLYPH_BYTES]; 96] = build_a4_glyphs();
 
 /// Initialize a 256-color RGB332 palette test:
 /// 8 columns × 32 rows; each entry shows its 8-bit binary index and a color bar.
@@ -398,10 +405,10 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
         for column in 0..30 {
             let cell = cells[row * TEXT_COLUMNS + column];
             let glyph_index = (cell.character - 32) as usize;
-            let source = GLYPHS_A8[glyph_index].as_ptr();
+            let source = GLYPHS_A4[glyph_index].as_ptr();
             let destination = unsafe { buffer.add(column * CELL_WIDTH) };
 
-            let _ = crate::dma2d::blend_a8_glyph(
+            let _ = crate::dma2d::blend_a4_glyph_pitched(
                 source,
                 destination,
                 FONT_WIDTH as u16,
