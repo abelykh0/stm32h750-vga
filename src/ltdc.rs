@@ -47,8 +47,6 @@ static TOTAL_STRIPES: AtomicU32 = AtomicU32::new(0);
 static PENDING_REFILL: AtomicU32 = AtomicU32::new(0);
 static REFILL_OVERRUNS: AtomicU32 = AtomicU32::new(0);
 static LAST_DRAW_CYCLES: AtomicU32 = AtomicU32::new(0);
-// Set at the end of stripe 44, after its next-frame copy was already prepared.
-static STATUS_UPDATE_WINDOW: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
 
 fn prepare_framebuffers() -> (u32, u32) {
@@ -73,11 +71,6 @@ pub fn last_draw_cycles() -> u32 {
     LAST_DRAW_CYCLES.load(Ordering::Relaxed)
 }
 
-/// Consume the safe window for changing the final text row.
-/// The window opens just after stripe 44 has become active.
-pub fn take_status_update_window() -> bool {
-    STATUS_UPDATE_WINDOW.swap(false, Ordering::AcqRel)
-}
 
 /// Refill the buffer that the LTDC has just stopped displaying.
 pub fn service_buffer_updates() {
@@ -269,10 +262,6 @@ fn LTDC() {
         // frame, but the color sequence deliberately does not.
         let total = TOTAL_STRIPES.fetch_add(1, Ordering::Relaxed) + 1;
         let stripe = (total % STRIPE_COUNT as u32) as u16;
-        // This is a one-stripe-wide window, not a latched notification.
-        // Clear it at the next boundary so a delayed diagnostic cannot
-        // overwrite text after stripe 44 has already been prepared again.
-        STATUS_UPDATE_WINDOW.store(stripe == STRIPE_COUNT - 1, Ordering::Release);
         // Restart the requested color pattern at the top of each frame.
         // 108 stripes do not divide evenly into an 11-color sequence, so
         // the final frame segment is partial by design.
