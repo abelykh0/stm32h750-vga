@@ -335,28 +335,24 @@ const fn make_test_glyph() -> [u8; GLYPH_A8_SIZE] {
 #[unsafe(link_section = ".axisram")]
 static TEST_A8_GLYPH: TestA8Glyph = TestA8Glyph(make_test_glyph());
 
-/// Initialize the 160x45 character grid. Each cell stores its character
-/// and independent RGB565 foreground/background colors.
+/// Initialize the text grid once, before LTDC starts:
+/// row 0 = "ABC", row 1 = "DEF"; all remaining cells are blank.
 pub fn init() {
     let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
-    for row in 0..TEXT_ROWS {
-        for column in 0..TEXT_COLUMNS {
-            let message_index = column % MESSAGE.len();
-            cells[row * TEXT_COLUMNS + column] = TextCell {
-                character: MESSAGE[message_index],
-                foreground: 0xFFFF,
-                background: 0x0000,
-            };
-        }
+    for cell in cells.iter_mut() {
+        *cell = EMPTY_CELL;
+    }
+
+    for (column, character) in b"ABC".iter().copied().enumerate() {
+        cells[column].character = character;
+    }
+    for (column, character) in b"DEF".iter().copied().enumerate() {
+        cells[TEXT_COLUMNS + column].character = character;
     }
 }
 
-/// Draw one character row (one 24-line LTDC stripe).
-///
-/// `buffer` points to the guard row immediately before the stripe's
-/// 23-row visible storage. The guard is the stripe's first scanline; the
-/// remaining 23 scanlines follow it. This matches the LTDC's one-line
-/// prefetch bias and keeps the final glyph row at the bottom of the stripe.
+/// Draw one 24-line text row. The first glyph is written by the CPU;
+/// the second and third glyphs use DMA2D's pitched RGB565 copy path.
 pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
     let row = stripe_index as usize;
     if row >= TEXT_ROWS {
@@ -366,8 +362,6 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
     let cells = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) };
     let cpu_start = cortex_m::peripheral::DWT::cycle_count();
 
-    // Clear the entire stripe with DMA2D. Never fall back to CPU framebuffer
-    // writes: a partial CPU refill can be exposed when LTDC reuses the buffer.
     let background = cells[row * TEXT_COLUMNS].background;
     let _ = crate::dma2d::fill_rgb565_pitched(
         buffer,
@@ -377,45 +371,57 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
         background,
     );
 
-    // Expand each 1-bit glyph into one reusable RGB565 source tile, then let
-    // DMA2D perform every framebuffer write using the destination pitch.
-    // copy_rgb565_pitched is synchronous, so the tile is not reused until the
-    // previous transfer has completed.
-    let source = unsafe {
-        core::ptr::addr_of_mut!(TEST_RGB565_GLYPH.0).cast::<u16>()
-    };
-    for column in 0..TEXT_COLUMNS {
-        let cell = cells[row * TEXT_COLUMNS + column];
-        let code = if (32..=126).contains(&cell.character) {
-            cell.character
-        } else {
-            b'?'
+    // Only the two test lines contain text. The text buffer is initialized
+    // once before LTDC starts and is never modified by the renderer.
+    if row < 2 {
+        let source = unsafe {
+            core::ptr::addr_of_mut!(TEST_RGB565_GLYPH.0).cast::<u16>()
         };
-        let glyph_index = (code - 32) as usize;
 
-        for y in 0..FONT_HEIGHT {
-            let bits = GLYPHS[glyph_index][y];
-            for x in 0..FONT_WIDTH {
-                let pixel = if bits & (0x8000 >> x) != 0 {
-                    cell.foreground
-                } else {
-                    cell.background
-                };
-                unsafe { source.add(y * FONT_WIDTH + x).write(pixel) };
+        for column in 0..3 {
+            let cell = cells[row * TEXT_COLUMNS + column];
+            let glyph_index = (cell.character - 32) as usize;
+            let destination = unsafe { buffer.add(column * CELL_WIDTH) };
+
+            if column == 0 {
+                // CPU reference path: write the first glyph directly into
+                // the pitched framebuffer, one destination row at a time.
+                for y in 0..FONT_HEIGHT {
+                    let bits = GLYPHS[glyph_index][y];
+                    for x in 0..FONT_WIDTH {
+                        let pixel = if bits & (0x8000 >> x) != 0 {
+                            cell.foreground
+                        } else {
+                            cell.background
+                        };
+                        unsafe {
+                            destination.add(y * 1920 + x).write_volatile(pixel);
+                        }
+                    }
+                }
+            } else {
+                // Prepare a tightly packed RGB565 source tile; DMA2D writes
+                // it into the framebuffer using the 1920-pixel destination pitch.
+                for y in 0..FONT_HEIGHT {
+                    let bits = GLYPHS[glyph_index][y];
+                    for x in 0..FONT_WIDTH {
+                        let pixel = if bits & (0x8000 >> x) != 0 {
+                            cell.foreground
+                        } else {
+                            cell.background
+                        };
+                        unsafe { source.add(y * FONT_WIDTH + x).write(pixel) };
+                    }
+                }
+                let _ = crate::dma2d::copy_rgb565_pitched(
+                    source,
+                    destination,
+                    FONT_WIDTH as u16,
+                    FONT_HEIGHT as u16,
+                    1920,
+                );
             }
         }
-
-        let destination = unsafe {
-            buffer.add(column * CELL_WIDTH + FONT_X_OFFSET)
-        };
-        // On transfer error leave this glyph blank; do not draw it on CPU.
-        let _ = crate::dma2d::copy_rgb565_pitched(
-            source,
-            destination,
-            FONT_WIDTH as u16,
-            FONT_HEIGHT as u16,
-            1920,
-        );
     }
 
     cortex_m::peripheral::DWT::cycle_count().wrapping_sub(cpu_start)
