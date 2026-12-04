@@ -371,7 +371,8 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
     let cells = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) };
     let cpu_start = cortex_m::peripheral::DWT::cycle_count();
 
-    for column in 0..TEXT_COLUMNS {
+    // Limit this diagnostic pass to the first 30 cells to reduce DMA2D load.
+    for column in 0..30 {
         let cell = cells[row * TEXT_COLUMNS + column];
         let glyph_index = (cell.character - 32) as usize;
         let source = GLYPHS_A4[glyph_index].as_ptr();
