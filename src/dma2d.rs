@@ -191,7 +191,7 @@ pub fn fill_rgb565_pitched_bytes(
     write_register(OPFCCR, OUTPUT_FORMAT_RGB565);
     write_register(OCOLR, color as u32);
     write_register(OMAR, destination as u32);
-    write_register(OOR, ((destination_pitch - width) as u32) * 2);
+    write_register(OOR, (destination_pitch - width - 12) as u32);
     write_register(NLR, ((height as u32) << 16) | width as u32);
 
     cortex_m::asm::dsb();
@@ -314,9 +314,9 @@ pub fn blend_a8_glyph(
     };
 
     write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
-    // Test byte-based line offsets (RM0433 DMA2D_CR.LOM = 1).
-    // FGOR is zero; OOR is therefore the framebuffer row gap in bytes.
-    let mode = CR_MODE_MEMORY_TO_MEMORY_BLEND_FIXED_BG | (1 << 6);
+    // Test pixel-based line offsets (LOM=0), with the experimentally
+    // requested 12-pixel reduction from the normal 1908-pixel row gap.
+    let mode = CR_MODE_MEMORY_TO_MEMORY_BLEND_FIXED_BG;
     write_register(CR, mode);
     write_register(FGMAR, source as u32);
     write_register(FGOR, 0);
