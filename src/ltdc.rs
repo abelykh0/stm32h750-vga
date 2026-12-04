@@ -29,34 +29,14 @@ const TEST_CLUT_INDEX: u8 = 3;
 static mut FRAMEBUFFER: [u8; FRAMEBUFFER_SIZE] = [0; FRAMEBUFFER_SIZE];
 
 const fn prepare_clut() -> [u32; 256] {
-    let mut clut = [0u32; 256];
-    let mut i = 0usize;
-
-    while i < clut.len() {
-        // Source index: xxBBGGRR, with two bits per channel.
-        // Expand each 2-bit component to the full 8-bit ARGB channel range.
-        let index = i as u32;
-        let palette_r = index & 0x03;
-        let palette_g = (index >> 2) & 0x03;
-        let palette_b = (index >> 4) & 0x03;
-
-        let r = palette_r * 85;
-        let g = palette_g * 85;
-        let b = palette_b * 85;
-
-        clut[i] = 0xff00_0000 | (r << 16) | (g << 8) | b;
-        i += 1;
-    }
-
-    // CLUTWR stores RGB only; layer alpha is configured separately.
-    clut[TEST_CLUT_INDEX as usize] = 0x00ff_0000;
-    clut
+    // Diagnostic: every possible L8 index must resolve to full red.
+    [0x00ff_0000; 256]
 }
 
 static L8_CLUT: [u32; 256] = prepare_clut();
 
 fn prepare_framebuffer() -> u32 {
-    // Fill the entire test layer with CLUT index 3 (full red).
+    // Fill the entire test layer with CLUT index 3.
     let framebuffer = core::ptr::addr_of_mut!(FRAMEBUFFER).cast::<u8>();
 
     for offset in 0..FRAMEBUFFER_SIZE {
