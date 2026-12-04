@@ -16,6 +16,11 @@ fn main() -> ! {
 
     // Enable the Cortex-M7 cycle counter for stripe-render timing.
     let mut core = cortex_m::Peripherals::take().unwrap();
+    // Keep instruction caching enabled, but disable D-cache for the framebuffer test.
+    // This removes CPU/LTDC data-cache coherency as a variable while comparing
+    // CPU-written glyphs with DMA2D-written glyphs.
+    core.SCB.disable_dcache(&mut core.CPUID);
+    core.SCB.enable_icache();
     core.DCB.enable_trace();
     core.DWT.enable_cycle_counter();
 
