@@ -323,7 +323,11 @@ fn LTDC() {
         let following_color =
             COLOR_SEQUENCE[next_stripe as usize % COLOR_SEQUENCE.len()];
 
-        let buffer = if stripe & 1 == 0 {
+        // There are 39 stripes per frame (an odd count), so buffer
+        // selection must use the global stripe parity. Frame-local parity
+        // would select the same buffer for the last stripe and next frame's
+        // first stripe, leaving the first stripe with the previous frame's color.
+        let buffer = if total & 1 == 0 {
             RED_BUFFER_ADDRESS.load(Ordering::Relaxed)
         } else {
             BLUE_BUFFER_ADDRESS.load(Ordering::Relaxed)
@@ -331,7 +335,7 @@ fn LTDC() {
 
         // The buffer not selected for this stripe has just become inactive.
         // Prepare it for the stripe after the one currently being displayed.
-        let refill_is_blue = stripe & 1 == 0;
+        let refill_is_blue = total & 1 == 0;
         let request = 0x8000_0000
             | (refill_is_blue as u32)
             | ((following_color as u32) << 16);
