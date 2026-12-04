@@ -264,67 +264,60 @@ struct TestA8Glyph([u8; GLYPH_A8_SIZE]);
 #[unsafe(link_section = ".axisram")]
 static TEST_A8_GLYPH: TestA8Glyph = TestA8Glyph([255; GLYPH_A8_SIZE]);
 
-/// Replace the startup pangram with a fixed-width stripe-render timing readout.
-/// The diagnostic occupies the first text row; all remaining cells stay blank.
-/// Repeated calls update only this diagnostic, never restoring the pangram.
+/// Replace the startup pangram with a two-row diagnostic.
+/// Row 0 shows CPU glyph cycles. Row 1 shows the 11 captured DMA2D
+/// registers as fixed-width 8-digit hexadecimal values, in this order:
+/// CR, FGMAR, FGOR, FGPFCCR, FGCOLR, BGPFCCR, BGCOLR, OPFCCR, OMAR, OOR, NLR.
+/// The diagnostic remains in the single text buffer and updates once per second.
+static mut DIAGNOSTICS_INITIALIZED: bool = false;
+
 pub fn set_diagnostics(cycles: u32, registers: [u32; 11]) {
     let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
 
-    // Remove the startup pangram; diagnostics remain the sole text source.
-    cells.fill(EMPTY_CELL);
-
-    fn write_text(row: &mut [TextCell], cursor: &mut usize, text: &[u8]) {
-        for byte in text {
-            if *cursor < row.len() {
-                row[*cursor].character = *byte;
-                *cursor += 1;
-            }
-        }
-    }
-
-    fn write_hex(row: &mut [TextCell], cursor: &mut usize, label: &[u8], value: u32) {
-        write_text(row, cursor, label);
-        for shift in (0..8).rev() {
-            let nibble = ((value >> (shift * 4)) & 0xF) as u8;
-            let digit = if nibble < 10 { b'0' + nibble } else { b'A' + nibble - 10 };
-            if *cursor < row.len() {
-                row[*cursor].character = digit;
-                *cursor += 1;
-            }
-        }
-        write_text(row, cursor, b"  ");
+    // Clear the startup pangram only once. Subsequent updates touch just
+    // the two diagnostic rows, so the readout is stable and inexpensive.
+    let initialized = unsafe { core::ptr::addr_of_mut!(DIAGNOSTICS_INITIALIZED).read() };
+    if !initialized {
+        cells.fill(EMPTY_CELL);
+        unsafe { core::ptr::addr_of_mut!(DIAGNOSTICS_INITIALIZED).write(true) };
     }
 
     let row0 = &mut cells[0..TEXT_COLUMNS];
     let mut cursor = 0;
-    write_text(row0, &mut cursor, b"CPU GLYPH CYCLES: ");
+    for byte in b"CPU GLYPH CYCLES: " {
+        row0[cursor].character = *byte;
+        cursor += 1;
+    }
     let mut value = cycles;
     let mut digits = [b'0'; 10];
     for digit in digits.iter_mut().rev() {
         *digit = b'0' + (value % 10) as u8;
         value /= 10;
     }
-    write_text(row0, &mut cursor, &digits);
+    for byte in digits {
+        row0[cursor].character = byte;
+        cursor += 1;
+    }
 
-    let mut row = &mut cells[TEXT_COLUMNS..2 * TEXT_COLUMNS];
+    // One compact register row: 11 values × 8 hex digits plus separators
+    // fits in 120 character cells. The register order is documented above.
+    let row1 = &mut cells[TEXT_COLUMNS..2 * TEXT_COLUMNS];
     cursor = 0;
-    write_hex(row, &mut cursor, b"CR=", registers[0]);
-    write_hex(row, &mut cursor, b"FGMAR=", registers[1]);
-    write_hex(row, &mut cursor, b"FGOR=", registers[2]);
-
-    row = &mut cells[2 * TEXT_COLUMNS..3 * TEXT_COLUMNS];
-    cursor = 0;
-    write_hex(row, &mut cursor, b"FGPFCCR=", registers[3]);
-    write_hex(row, &mut cursor, b"FGCOLR=", registers[4]);
-    write_hex(row, &mut cursor, b"BGPFCCR=", registers[5]);
-    write_hex(row, &mut cursor, b"BGCOLR=", registers[6]);
-
-    row = &mut cells[3 * TEXT_COLUMNS..4 * TEXT_COLUMNS];
-    cursor = 0;
-    write_hex(row, &mut cursor, b"OPFCCR=", registers[7]);
-    write_hex(row, &mut cursor, b"OMAR=", registers[8]);
-    write_hex(row, &mut cursor, b"OOR=", registers[9]);
-    write_hex(row, &mut cursor, b"NLR=", registers[10]);
+    for (index, register) in registers.iter().enumerate() {
+        for shift in (0..8).rev() {
+            let nibble = ((register >> (shift * 4)) & 0xF) as u8;
+            row1[cursor].character = if nibble < 10 {
+                b'0' + nibble
+            } else {
+                b'A' + nibble - 10
+            };
+            cursor += 1;
+        }
+        if index + 1 < registers.len() {
+            row1[cursor].character = b' ';
+            cursor += 1;
+        }
+    }
 }
 
 /// Initialize the 120x45 character grid. Each cell stores its character
