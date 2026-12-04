@@ -280,9 +280,9 @@ const fn make_test_rgb565_glyph() -> [u16; GLYPH_A8_SIZE] {
     pixels
 }
 
+// AXI SRAM is linked as NOLOAD, so initialize this DMA source at runtime.
 #[unsafe(link_section = ".axisram")]
-static TEST_RGB565_GLYPH: TestRgb565Glyph =
-    TestRgb565Glyph(make_test_rgb565_glyph());
+static mut TEST_RGB565_GLYPH: TestRgb565Glyph = TestRgb565Glyph([0; GLYPH_A8_SIZE]);
 
 // Diagnostic source: one explicit 24-row A8 pattern. Each row is either
 // fully covered (red) or transparent (blue), making vertical row loss visible.
@@ -396,6 +396,12 @@ pub fn set_diagnostics(cycles: u32, registers: [u32; 11]) {
 /// Initialize the 160x45 character grid. Each cell stores its character
 /// and independent RGB565 foreground/background colors.
 pub fn init() {
+    // .axisram is NOLOAD: explicitly populate the DMA2D test source.
+    unsafe {
+        core::ptr::addr_of_mut!(TEST_RGB565_GLYPH.0)
+            .write(make_test_rgb565_glyph());
+    }
+
     let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
     for row in 0..TEXT_ROWS {
         for column in 0..TEXT_COLUMNS {
@@ -498,7 +504,7 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
         let rendered = if column == 0 {
             // Use the alternating red/blue row pattern only for the first cell.
             crate::dma2d::copy_rgb565_contiguous_then_copy(
-                TEST_RGB565_GLYPH.0.as_ptr(),
+                core::ptr::addr_of!(TEST_RGB565_GLYPH.0).cast::<u16>(),
                 destination,
                 FONT_WIDTH as u16,
                 FONT_HEIGHT as u16,
