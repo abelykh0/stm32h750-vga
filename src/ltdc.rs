@@ -129,8 +129,16 @@ pub fn service_buffer_updates() {
             );
         }
 
-        core::slice::from_raw_parts_mut(buffer, STRIPE_BUFFER_SIZE / BYTES_PER_PIXEL)
-            .fill(stripe_color);
+        if !crate::dma2d::fill_rgb565(
+            buffer,
+            FRAMEBUFFER_WIDTH as u16,
+            STRIPE_HEIGHT as u16,
+            stripe_color,
+        ) {
+            // Keep a CPU fallback if DMA2D reports a transfer error.
+            core::slice::from_raw_parts_mut(buffer, STRIPE_BUFFER_SIZE / BYTES_PER_PIXEL)
+                .fill(stripe_color);
+        }
     }
 }
 fn reload_immediately(display: &hal_ltdc::Ltdc) {
