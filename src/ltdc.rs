@@ -120,10 +120,9 @@ pub fn init(
     let gpiod = gpiod.split(ccdr.peripheral.GPIOD);
     let gpioe = gpioe.split(ccdr.peripheral.GPIOE);
 
-    // PE3 is the board LED; PA1 carries LTDC_R2 for the RGB666 bus.
+    // PE3 is the board LED; PA1 is not connected to an LTDC signal on this board.
     let led = gpioe.pe3.into_push_pull_output();
 
-    let _ltdc_pa1 = gpioa.pa1.into_alternate::<14>().speed(Speed::VeryHigh);
     let _ltdc_pc0 = gpioc.pc0.into_alternate::<14>().speed(Speed::VeryHigh);
     let _ltdc_pa3 = gpioa.pa3.into_alternate::<14>().speed(Speed::VeryHigh);
     let _ltdc_pa4 = gpioa.pa4.into_alternate::<14>().speed(Speed::VeryHigh);
