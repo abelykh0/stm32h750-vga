@@ -123,7 +123,7 @@ pub fn service_buffer_updates() {
             .is_ok()
     {
         crate::font::set_timing_diagnostic(
-            draw_cycles,
+            LAST_DRAW_CYCLES.load(Ordering::Relaxed),
             max_cycles,
             STRIPE_BUDGET_CYCLES,
             REFILL_OVERRUNS.load(Ordering::Relaxed),
