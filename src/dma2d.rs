@@ -61,7 +61,26 @@ pub fn fill_rgb565(
     height: u16,
     color: u16,
 ) -> bool {
-    if destination.is_null() || width == 0 || height == 0 || width > 0x3FFF || height > 0x1FFF {
+    fill_rgb565_pitched(destination, width, height, width, color)
+}
+
+/// Fill an RGB565 rectangle whose destination rows have the given pixel pitch.
+/// DMA2D's output offset skips the unused pixels at the end of each row.
+pub fn fill_rgb565_pitched(
+    destination: *mut u16,
+    width: u16,
+    height: u16,
+    destination_pitch: u16,
+    color: u16,
+) -> bool {
+    if destination.is_null()
+        || width == 0
+        || height == 0
+        || destination_pitch < width
+        || width > 0x3FFF
+        || height > 0x1FFF
+        || destination_pitch - width > 0x3FFF
+    {
         return false;
     }
 
@@ -77,7 +96,7 @@ pub fn fill_rgb565(
     write_register(OPFCCR, OUTPUT_FORMAT_RGB565);
     write_register(OCOLR, output_color);
     write_register(OMAR, destination as u32);
-    write_register(OOR, 0);
+    write_register(OOR, (destination_pitch - width) as u32);
     write_register(NLR, ((height as u32) << 16) | width as u32);
 
     cortex_m::asm::dsb();
