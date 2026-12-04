@@ -2,7 +2,7 @@
 
 use embedded_display_controller::{DisplayConfiguration, DisplayController};
 use stm32h7xx_hal::{
-    gpio::Speed,
+    gpio::{GpioExt, Speed},
     ltdc as hal_ltdc,
     pac,
     rcc::Ccdr,
