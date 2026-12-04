@@ -43,7 +43,7 @@ pub fn init() {
     let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
     for row in 0..TEXT_ROWS {
         for column in 0..TEXT_COLUMNS {
-            let message_index = (column + row * 7) % MESSAGE.len();
+            let message_index = column % MESSAGE.len();
             cells[row * TEXT_COLUMNS + column] = TextCell {
                 character: MESSAGE[message_index],
                 foreground: 0xFFFF,
