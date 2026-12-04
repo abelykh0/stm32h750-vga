@@ -27,7 +27,8 @@ const FRAMEBUFFER_WIDTH: usize = H_ACTIVE as usize;
 const STRIPE_HEIGHT: usize = 10;
 const STRIPE_COUNT: u16 = V_ACTIVE / STRIPE_HEIGHT as u16;
 const V_ACTIVE_START: u16 = V_SYNC + V_BACK_PORCH + 1;
-const STRIPE_BUFFER_SIZE: usize = FRAMEBUFFER_WIDTH * STRIPE_HEIGHT;
+const STRIPE_BUFFER_LINES: usize = STRIPE_HEIGHT + 1;
+const STRIPE_BUFFER_SIZE: usize = FRAMEBUFFER_WIDTH * STRIPE_BUFFER_LINES;
 
 #[repr(C, align(32))]
 struct StripeBuffer([u8; STRIPE_BUFFER_SIZE]);
@@ -51,8 +52,12 @@ fn prepare_framebuffers() -> (u32, u32) {
 
     // The .axisram section is NOLOAD, so initialize both buffers explicitly.
     unsafe {
+        // Each buffer starts with one guard row in the previous stripe's
+        // color, followed by ten rows in this buffer's color.
         blue.write_bytes(0x30, STRIPE_BUFFER_SIZE); // CLUT index 0x30 = pure blue.
         red.write_bytes(0x03, STRIPE_BUFFER_SIZE);  // CLUT index 0x03 = pure red.
+        red.write_bytes(0x30, FRAMEBUFFER_WIDTH);   // Blue guard before red rows.
+        blue.write_bytes(0x03, FRAMEBUFFER_WIDTH);  // Red guard before blue rows.
     }
 
     (blue as u32, red as u32)
@@ -224,7 +229,8 @@ pub fn init(
     BLUE_BUFFER_ADDRESS.store(blue_framebuffer, Ordering::Relaxed);
     RED_BUFFER_ADDRESS.store(red_framebuffer, Ordering::Relaxed);
     CURRENT_STRIPE.store(0, Ordering::Relaxed);
-    configure_layer(&display, red_framebuffer);
+    // Skip the red buffer's guard row for the initial stripe.
+    configure_layer(&display, red_framebuffer + FRAMEBUFFER_WIDTH as u32);
 
     // Generate line events continuously; the ISR changes the displayed
     // 10-line buffer only when the raster reaches a stripe boundary.
@@ -258,11 +264,17 @@ fn LTDC() {
             BLUE_BUFFER_ADDRESS.load(Ordering::Relaxed)
         };
 
-        // LTDC calculates each source line as CFBAR + line_offset * pitch.
-        // Bias CFBAR backwards by the current stripe's line offset so that
-        // the first line at this interrupt still reads buffer[0].
-        let line_offset = stripe as u32 * STRIPE_HEIGHT as u32;
-        let framebuffer = buffer.wrapping_sub(line_offset * FRAMEBUFFER_WIDTH as u32);
+        // Bias CFBAR so the current raster line maps to the buffer's guard
+        // row. If the address changes mid-scanline, the guard keeps the
+        // remainder of that line in the previous stripe's color. The next
+        // raster line naturally advances to the first data row.
+        let framebuffer = if stripe == 0 {
+            // At the start of a new frame the vertical line offset resets.
+            buffer + FRAMEBUFFER_WIDTH as u32
+        } else {
+            let line_offset = stripe as u32 * STRIPE_HEIGHT as u32;
+            buffer.wrapping_sub(line_offset * FRAMEBUFFER_WIDTH as u32)
+        };
         ltdc.layer1.cfbar.write(|w| w.cfbadd().bits(framebuffer));
 
         // Schedule the next 10-line boundary, wrapping at the next frame.
