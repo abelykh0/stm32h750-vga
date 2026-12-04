@@ -428,22 +428,10 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
         };
         let glyph_index = (code - 32) as usize;
 
-        // Render every glyph in every stripe directly into the pitched
-        // framebuffer with DMA2D A8 blending. Retain CPU rendering only as
-        // an error fallback if DMA2D reports a failed transfer.
-        let destination = unsafe { buffer.add(glyph_x) };
-        let rendered = crate::dma2d::blend_a8_glyph(
-            GLYPHS_A8[glyph_index].as_ptr(),
-            destination,
-            FONT_WIDTH as u16,
-            FONT_HEIGHT as u16,
-            1920,
-            cell.foreground,
-            cell.background,
-        );
-        if !rendered {
-            draw_glyph_cpu(buffer, glyph_x, glyph_index, cell.foreground);
-        }
+        // Keep glyph expansion on the proven CPU path. DMA2D still handles
+        // the cell-background fills above; direct A8 output is isolated until
+        // its blend configuration is validated independently.
+        draw_glyph_cpu(buffer, glyph_x, glyph_index, cell.foreground);
     }
 
     cortex_m::peripheral::DWT::cycle_count().wrapping_sub(cpu_start)
