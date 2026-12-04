@@ -27,6 +27,12 @@ const BYTES_PER_PIXEL: usize = 2;
 const FRAMEBUFFER_WIDTH: usize = H_ACTIVE as usize;
 const STRIPE_HEIGHT: usize = crate::font::CELL_HEIGHT;
 const STRIPE_COUNT: u16 = crate::font::TEXT_ROWS as u16;
+const CPU_HZ: u64 = 240_000_000;
+const PIXEL_CLOCK_HZ: u64 = 148_500_000;
+const H_TOTAL: u64 =
+    (H_SYNC + H_BACK_PORCH + H_ACTIVE + H_FRONT_PORCH) as u64;
+const STRIPE_BUDGET_CYCLES: u32 =
+    ((STRIPE_HEIGHT as u64 * H_TOTAL * CPU_HZ) / PIXEL_CLOCK_HZ) as u32;
 
 // Keep the text grid, glyph geometry, and LTDC active area in lockstep.
 const _: () = assert!(crate::font::TEXT_COLUMNS * crate::font::CELL_WIDTH == H_ACTIVE as usize);
@@ -50,6 +56,7 @@ static TOTAL_STRIPES: AtomicU32 = AtomicU32::new(0);
 static PENDING_REFILL: AtomicU32 = AtomicU32::new(0);
 static REFILL_OVERRUNS: AtomicU32 = AtomicU32::new(0);
 static LAST_DRAW_CYCLES: AtomicU32 = AtomicU32::new(0);
+static MAX_DRAW_CYCLES: AtomicU32 = AtomicU32::new(0);
 
 
 fn prepare_framebuffers() -> (u32, u32) {
@@ -82,7 +89,15 @@ pub fn service_buffer_updates() {
     };
     let stripe_index = ((request >> 8) & 0x3F) as u16;
     let buffer = buffer_address as *mut u16;
-    let _cpu_cycles = crate::font::draw_stripe(buffer, stripe_index);
+    let draw_cycles = crate::font::draw_stripe(buffer, stripe_index);
+    LAST_DRAW_CYCLES.store(draw_cycles, Ordering::Relaxed);
+    let max_cycles = MAX_DRAW_CYCLES.fetch_max(draw_cycles, Ordering::Relaxed).max(draw_cycles);
+    crate::font::set_timing_diagnostic(
+        draw_cycles,
+        max_cycles,
+        STRIPE_BUDGET_CYCLES,
+        REFILL_OVERRUNS.load(Ordering::Relaxed),
+    );
 }
 fn reload_immediately(display: &hal_ltdc::Ltdc) {
     display.inner().srcr.write(|w| w.imr().set_bit());
@@ -225,6 +240,8 @@ pub fn init(
     TOTAL_STRIPES.store(0, Ordering::Relaxed);
     PENDING_REFILL.store(0, Ordering::Relaxed);
     REFILL_OVERRUNS.store(0, Ordering::Relaxed);
+    LAST_DRAW_CYCLES.store(0, Ordering::Relaxed);
+    MAX_DRAW_CYCLES.store(0, Ordering::Relaxed);
     // Buffer addresses point to the first visible row; each has a private
     // guard row immediately before it.
     configure_layer(&display, red_framebuffer);
