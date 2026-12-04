@@ -350,8 +350,8 @@ pub fn init() {
     }
 }
 
-/// Draw one 24-line text row. The first glyph is written by the CPU;
-/// the second and third glyphs use DMA2D's pitched RGB565 copy path.
+/// Draw one 24-line text row. The first two glyphs are written by the CPU;
+/// the third glyph uses DMA2D's pitched RGB565 copy path.
 pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
     let row = stripe_index as usize;
     if row >= TEXT_ROWS {
@@ -382,10 +382,9 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
             let glyph_index = (cell.character - 32) as usize;
             let destination = unsafe { buffer.add(column * CELL_WIDTH) };
 
-            if column == 0 {
-                // Use the previously working CPU renderer: write only
-                // foreground runs; the DMA2D background fill above already
-                // initialized every pixel in the cell.
+            if column < 2 {
+                // Use the previously working CPU renderer for the first
+                // two cells: write foreground runs over the DMA2D background.
                 for y in 0..FONT_HEIGHT {
                     let bits = GLYPHS[glyph_index][y];
                     let mut x = 0;
