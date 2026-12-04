@@ -27,12 +27,12 @@ const BYTES_PER_PIXEL: usize = 2;
 const FRAMEBUFFER_WIDTH: usize = H_ACTIVE as usize;
 const STRIPE_HEIGHT: usize = 24;
 // Ceiling division: 38 full 28-line stripes plus a final 16-line stripe.
-const STRIPE_COUNT: u16 = (V_ACTIVE + STRIPE_HEIGHT as u16 - 1) / STRIPE_HEIGHT as u16;
+const STRIPE_COUNT: u16 = V_ACTIVE / STRIPE_HEIGHT as u16;
 const V_ACTIVE_START: u16 = V_SYNC + V_BACK_PORCH + 1;
-// One shared guard row precedes two contiguous 28-row buffers.
+// Each stripe buffer has its own guard row, followed by 24 rendered rows.
 const FRAMEBUFFER_ROW_BYTES: usize = FRAMEBUFFER_WIDTH * BYTES_PER_PIXEL;
 const STRIPE_BUFFER_SIZE: usize = FRAMEBUFFER_ROW_BYTES * STRIPE_HEIGHT;
-const STRIPE_STORAGE_SIZE: usize = FRAMEBUFFER_ROW_BYTES * (1 + 2 * STRIPE_HEIGHT);
+const STRIPE_STORAGE_SIZE: usize = FRAMEBUFFER_ROW_BYTES * (2 + 2 * STRIPE_HEIGHT);
 
 #[repr(C, align(32))]
 struct StripeStorage([u8; STRIPE_STORAGE_SIZE]);
@@ -50,9 +50,10 @@ static REFILL_OVERRUNS: AtomicU32 = AtomicU32::new(0);
 
 fn prepare_framebuffers() -> (u32, u32) {
     let storage = unsafe { core::ptr::addr_of_mut!(STRIPE_STORAGE.0).cast::<u8>() };
-    // Layout: [shared guard: 1 row][red: 28 rows][blue: 28 rows].
+    // Layout: [red guard][red: 24 rows][blue guard][blue: 24 rows].
     let red = unsafe { storage.add(FRAMEBUFFER_ROW_BYTES) };
-    let blue = unsafe { red.add(STRIPE_BUFFER_SIZE) };
+    let blue_guard = unsafe { red.add(STRIPE_BUFFER_SIZE) };
+    let blue = unsafe { blue_guard.add(FRAMEBUFFER_ROW_BYTES) };
 
     // Render the first two stripes before the first refill request arrives.
     // Each renderer destination starts at that stripe's guard row.
@@ -228,12 +229,12 @@ pub fn init(
     TOTAL_STRIPES.store(0, Ordering::Relaxed);
     PENDING_REFILL.store(0, Ordering::Relaxed);
     REFILL_OVERRUNS.store(0, Ordering::Relaxed);
-    // Buffer addresses point to the first visible row; there is one shared
-    // guard row immediately before red, so do not skip a row at frame start.
+    // Buffer addresses point to the first visible row; each has a private
+    // guard row immediately before it.
     configure_layer(&display, red_framebuffer);
 
     // Generate line events continuously; the ISR changes the displayed
-    // 10-line buffer only when the raster reaches a stripe boundary.
+    // stripe buffer only when the raster reaches a 24-line boundary.
     let first_event = V_ACTIVE_START + STRIPE_HEIGHT as u16;
     display.inner().lipcr.write(|w| w.lipos().bits(first_event));
     display.inner().icr.write(|w| w.clif().set_bit());
@@ -267,10 +268,8 @@ fn LTDC() {
             stripe + 1
         };
 
-        // There are 39 stripes per frame (an odd count), so buffer
-        // selection must use the global stripe parity. Frame-local parity
-        // would select the same buffer for the last stripe and next frame's
-        // first stripe, leaving the first stripe with the previous frame's color.
+        // There are 45 stripes per frame (an odd count), so buffer selection
+        // must use global stripe parity across frame boundaries.
         let buffer = if total & 1 == 0 {
             RED_BUFFER_ADDRESS.load(Ordering::Relaxed)
         } else {
@@ -306,7 +305,7 @@ fn LTDC() {
             .wrapping_sub(line_offset);
         ltdc.layer1.cfbar.write(|w| w.cfbadd().bits(framebuffer));
 
-        // Schedule the next 28-line boundary, wrapping at the next frame.
+        // Schedule the next 24-line boundary, wrapping at the next frame.
         let next_event = if stripe + 1 == STRIPE_COUNT {
             V_ACTIVE_START
         } else {
