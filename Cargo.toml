@@ -9,6 +9,7 @@ cortex-m = "0.7.7"
 cortex-m-rt = "0.7.5"
 stm32h7xx-hal = { version = "0.16.0", features = ["stm32h750v", "rt", "ltdc"] }
 panic-halt = "1.0.0"
+embedded-display-controller = "0.2.0"
 
 [profile.release]
 codegen-units = 1
@@ -21,6 +22,3 @@ panic = "abort"
 debug = 2
 opt-level = 1
 panic = "abort"
-
-# Required by the STM32H7 HAL LTDC configuration interface.
-embedded-display-controller = "0.2.0"
