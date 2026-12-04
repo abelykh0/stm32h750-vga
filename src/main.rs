@@ -2,6 +2,7 @@
 #![no_main]
 
 use cortex_m_rt::entry;
+use embedded_display_controller::{DisplayConfiguration, DisplayController};
 use panic_halt as _;
 use stm32h7xx_hal::{
     gpio::Speed,
@@ -23,6 +24,57 @@ const V_BACK_PORCH: u16 = 36;
 const V_ACTIVE: u16 = 1080;
 const V_FRONT_PORCH: u16 = 4;
 
+// LTDC layer pixel-format encoding: L8 (8-bit indexed color).
+const LTDC_PIXEL_FORMAT_L8: u8 = 5;
+
+/// Build the 256-entry opaque ARGB palette at compile time.
+///
+/// The six low bits of each index encode 2 bits per color channel.
+/// This deliberately preserves the original C palette's bit expansion.
+const fn prepare_clut() -> [u32; 256] {
+    let mut clut = [0u32; 256];
+    let mut i = 0usize;
+
+    while i < clut.len() {
+        let palette_r = (i as u32) & 0x03;
+        let r = (palette_r << 3) << 16;
+
+        let palette_g = (i as u32) & 0x0c;
+        let g = (palette_g << 1) << 8;
+
+        let palette_b = (i as u32) & 0x30;
+        let b = palette_b >> 2;
+
+        clut[i] = 0xff00_0000 | r | g | b;
+        i += 1;
+    }
+
+    clut
+}
+
+static L8_CLUT: [u32; 256] = prepare_clut();
+
+/// Load the palette into LTDC Layer 1 and enable its CLUT.
+///
+/// The layer is set to L8 format here, but remains disabled until a valid
+/// framebuffer and layer window are configured.
+fn load_clut(display: &mut ltdc::Ltdc) {
+    let layer = &mut display.inner_mut().layer1;
+
+    layer.pfcr.modify(|_, w| w.pf().bits(LTDC_PIXEL_FORMAT_L8));
+
+    for (index, &argb) in L8_CLUT.iter().enumerate() {
+        layer.clutwr.write(|w| {
+            w.clutadd().bits(index as u8);
+            w.red().bits((argb >> 16) as u8);
+            w.green().bits((argb >> 8) as u8);
+            w.blue().bits(argb as u8);
+        });
+    }
+
+    layer.cr.modify(|_, w| w.cluten().set_bit());
+}
+
 #[entry]
 fn main() -> ! {
     let cp = cortex_m::Peripherals::take().unwrap();
@@ -33,11 +85,7 @@ fn main() -> ! {
     let pwrcfg = pwr.vos0(&dp.SYSCFG).freeze();
 
     // PLL1: 25 MHz HSE -> 5 MHz input -> 960 MHz VCO -> 480 MHz SYSCLK.
-    // PLL3: generate an exact 148.5 MHz LTDC pixel clock.
-    //
-    // The HAL chooses legal PLL3 M/N values for the requested R output.
-    // With this HSE and Iterative strategy, it may choose a different
-    // equivalent M/N pair than M=10, N=297; the resulting R clock is exact.
+    // PLL3: 148.5 MHz LTDC pixel clock.
     let rcc = dp.RCC.constrain();
     let ccdr = rcc
         .use_hse(25.MHz())
@@ -58,13 +106,10 @@ fn main() -> ! {
     assert_eq!(ccdr.clocks.pclk2().raw(), 120_000_000);
     assert_eq!(ccdr.clocks.pclk3().raw(), 120_000_000);
     assert_eq!(ccdr.clocks.pclk4().raw(), 120_000_000);
-    assert_eq!(
-        ccdr.clocks.pll3_r_ck().unwrap().raw(),
-        PIXEL_CLOCK_HZ
-    );
+    assert_eq!(ccdr.clocks.pll3_r_ck().unwrap().raw(), PIXEL_CLOCK_HZ);
 
     // LTDC pin mapping supplied for this board. All signals use AF14.
-    // PA1 is intentionally reassigned from its board LED function to LTDC_R2.
+    // PA1 is intentionally reassigned from the board LED to LTDC_R2.
     let gpioa = dp.GPIOA.split(ccdr.peripheral.GPIOA);
     let gpiob = dp.GPIOB.split(ccdr.peripheral.GPIOB);
     let gpioc = dp.GPIOC.split(ccdr.peripheral.GPIOC);
@@ -96,10 +141,9 @@ fn main() -> ! {
     let _ltdc_pb8 = gpiob.pb8.into_alternate::<14>().speed(Speed::VeryHigh); // B6
     let _ltdc_pb9 = gpiob.pb9.into_alternate::<14>().speed(Speed::VeryHigh); // B7
 
-    // Configure the LTDC timing generator. HAL applies the same cumulative,
-    // minus-one register encoding as the original STM32 HAL C implementation.
+    // Configure 1920x1080 @ 60 Hz timing.
     let mut display = ltdc::Ltdc::new(dp.LTDC, ccdr.peripheral.LTDC, &ccdr.clocks);
-    display.init(embedded_display_controller::DisplayConfiguration {
+    display.init(DisplayConfiguration {
         active_width: H_ACTIVE,
         active_height: V_ACTIVE,
         h_back_porch: H_BACK_PORCH,
@@ -108,15 +152,15 @@ fn main() -> ! {
         v_front_porch: V_FRONT_PORCH,
         h_sync: H_SYNC,
         v_sync: V_SYNC,
-        h_sync_pol: true,          // active high
-        v_sync_pol: true,          // active high
-        not_data_enable_pol: false, // DE active low
-        pixel_clock_pol: true,     // inverted pixel clock
+        h_sync_pol: true,           // active high
+        v_sync_pol: true,           // active high
+        not_data_enable_pol: false, // active low
+        pixel_clock_pol: true,      // inverted pixel clock
     });
 
-    // This stage initializes the timing generator and pins only. A layer
-    // needs a real framebuffer address, dimensions, and (for L8) a CLUT.
-    // Those depend on the board's external-memory wiring and framebuffer plan.
+    // Prepare Layer 1's L8 palette. Framebuffer/window setup is deferred
+    // until the framebuffer location and dimensions are defined.
+    load_clut(&mut display);
 
     let mut delay = cp.SYST.delay(ccdr.clocks);
     loop {
