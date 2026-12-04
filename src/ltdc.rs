@@ -89,7 +89,7 @@ fn configure_layer(display: &hal_ltdc::Ltdc, framebuffer: u32) {
     // Opaque layer blending: C = 1.0 * layer + 0.0 * background.
     // BF1=100 selects constant alpha; BF2=101 selects 1 - constant alpha.
     layer.cacr.write(|w| w.consta().bits(0xff));
-    layer.bfcr.write(|w| {
+    layer.bfcr.write(|w| unsafe {
         w.bf1().bits(0b100);
         w.bf2().bits(0b101)
     });
