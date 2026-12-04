@@ -433,7 +433,7 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
         // output address stepping from A8 input and alpha blending.
         if stripe_index == 0 && column < 3 {
             let destination = unsafe { buffer.add(glyph_x) };
-            let rendered = crate::dma2d::fill_rgb565_pitched_bytes(
+            let rendered = crate::dma2d::fill_rgb565_pitched(
                 destination,
                 FONT_WIDTH as u16,
                 FONT_HEIGHT as u16,
