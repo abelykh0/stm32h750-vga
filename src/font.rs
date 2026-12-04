@@ -6,13 +6,15 @@
 //! Printable ASCII plus a custom U+2584 lower-half block glyph, stored as 24 rows of 12 MSB-first pixels.
 //! Each glyph occupies a 12x24 text cell; the text grid spans the 1920-pixel display width.
 
-const CELL_WIDTH: usize = 12;
-const CELL_HEIGHT: usize = 24;
-const FONT_WIDTH: usize = 12;
-const FONT_HEIGHT: usize = 24;
+pub const CELL_WIDTH: usize = 12;
+pub const CELL_HEIGHT: usize = 24;
+const FONT_WIDTH: usize = CELL_WIDTH;
+const FONT_HEIGHT: usize = CELL_HEIGHT;
 const FONT_X_OFFSET: usize = 0;
-const TEXT_COLUMNS: usize = 160;
-const TEXT_ROWS: usize = 45;
+pub const TEXT_COLUMNS: usize = 160;
+pub const TEXT_ROWS: usize = 45;
+
+const _: () = assert!(FONT_WIDTH == CELL_WIDTH && FONT_HEIGHT == CELL_HEIGHT);
 const CELL_COUNT: usize = TEXT_COLUMNS * TEXT_ROWS;
 
 #[derive(Clone, Copy)]
