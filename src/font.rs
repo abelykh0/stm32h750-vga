@@ -428,13 +428,15 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
         };
         let glyph_index = (code - 32) as usize;
 
-        // DMA2D expands and blends into a contiguous 12x24 scratch tile.
-        // CPU copies each completed row into the 1920-pixel framebuffer.
-        // This avoids the still-unreliable direct DMA2D output line offset.
+        // DMA2D expands and blends the 12x24 A8 glyph directly into the
+        // 1920-pixel framebuffer. With CR.LOM=0, OOR is in pixels:
+        // 1920 - 12 = 1908 (0x774), independent of glyph height.
         let destination = unsafe { buffer.add(glyph_x) };
-        let rendered = crate::dma2d::blend_a8_glyph_contiguous_then_copy(
+        let rendered = crate::dma2d::blend_a8_glyph(
             GLYPHS_A8[glyph_index].as_ptr(),
             destination,
+            FONT_WIDTH as u16,
+            FONT_HEIGHT as u16,
             1920,
             cell.foreground,
             cell.background,
