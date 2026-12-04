@@ -112,9 +112,9 @@ pub fn init(
     gpioe: pac::GPIOE,
     ltdc_peripheral: pac::LTDC,
     ccdr: Ccdr,
-) {
+) -> impl stm32h7xx_hal::hal::digital::v2::OutputPin {
     let gpioa = gpioa.split(ccdr.peripheral.GPIOA);
-    let _led = gpioa.pa1.into_push_pull_output();
+    let led = gpioa.pa1.into_push_pull_output();
     let gpiob = gpiob.split(ccdr.peripheral.GPIOB);
     let gpioc = gpioc.split(ccdr.peripheral.GPIOC);
     let gpiod = gpiod.split(ccdr.peripheral.GPIOD);
@@ -164,14 +164,6 @@ pub fn init(
 
     let framebuffer = prepare_framebuffer();
     configure_layer(&display, framebuffer);
-}
 
-/// Toggle the board LED at 1 Hz (500 ms per state).
-pub fn blink_led() -> ! {
-    let gpioa = unsafe { &*pac::GPIOA::ptr() };
-
-    loop {
-        gpioa.odr.modify(|r, w| w.odr1().bit(!r.odr1().bit()));
-        cortex_m::asm::delay(240_000_000);
-    }
+    led
 }
