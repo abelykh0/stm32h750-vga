@@ -56,9 +56,12 @@ fn main() -> ! {
     );
 
     let mut last_rtc_update = cortex_m::peripheral::DWT::cycle_count();
+    let mut last_cpu_sample = last_rtc_update;
+    let mut last_irq_cycles = cpu::interrupt_cycles();
 
     loop {
-        let now = cortex_m::peripheral::DWT::cycle_count();
+        let work_start = cortex_m::peripheral::DWT::cycle_count();
+        let now = work_start;
         if rtc_ready && now.wrapping_sub(last_rtc_update) >= 480_000_000 {
             last_rtc_update = now;
             if let Some((hours, minutes, seconds)) = rtc::read_time() {
@@ -67,6 +70,21 @@ fn main() -> ! {
         }
 
         ltdc::service_buffer_updates();
+        cpu::record_foreground(work_start);
+
+        let sample_now = cortex_m::peripheral::DWT::cycle_count();
+        let sample_elapsed = sample_now.wrapping_sub(last_cpu_sample);
+        if sample_elapsed >= 480_000_000 {
+            let irq_total = cpu::interrupt_cycles();
+            let irq_elapsed = irq_total.wrapping_sub(last_irq_cycles);
+            let foreground_elapsed = cpu::take_foreground_cycles();
+            let busy = foreground_elapsed.saturating_add(irq_elapsed).min(sample_elapsed);
+            let free_percent = ((sample_elapsed - busy) * 100 / sample_elapsed) as u8;
+            font::set_cpu_free_percent(free_percent);
+            last_cpu_sample = sample_now;
+            last_irq_cycles = irq_total;
+        }
+
         core::hint::spin_loop();
     }
 }
