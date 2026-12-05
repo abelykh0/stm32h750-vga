@@ -219,7 +219,7 @@ pub fn set_rtc_diagnostics(
     let mut text = [b' '; 48];
     text[..8].copy_from_slice(b"RTC SRC=");
     text[8] = b'0' + source.min(9);
-    text[9..15].copy_from_slice(b" LSE=");
+    text[9..14].copy_from_slice(b" LSE=");
     text[14] = if lse_ready { b'1' } else { b'0' };
     text[15..18].copy_from_slice(b" A=");
     write_decimal(&mut text, 18, prediv_a, 3);
