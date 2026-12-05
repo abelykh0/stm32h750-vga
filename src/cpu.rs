@@ -6,7 +6,7 @@
 use core::sync::atomic::{AtomicU32, Ordering};
 
 static INTERRUPT_CYCLES: AtomicU32 = AtomicU32::new(0);
-static LAST_SAMPLE_CYCLE: AtomicU32 = AtomicU32::new(0);
+static LAST_SAMPLE_TIMEBASE: AtomicU32 = AtomicU32::new(0);
 static LAST_SAMPLE_IRQ_CYCLES: AtomicU32 = AtomicU32::new(0);
 
 #[inline]
@@ -20,20 +20,18 @@ pub fn record_interrupt(start: u32) {
     INTERRUPT_CYCLES.fetch_add(elapsed, Ordering::Relaxed);
 }
 
-/// Return CPU-free percentage once per approximately one-second interval.
-///
-/// The foreground sleeps with WFI, so instrumented interrupt execution is
-/// the sustained CPU work included in this measurement.
+/// Return CPU-free percentage using a continuously running 240 MHz timer
+/// as the wall-time denominator. DWT measures only active ISR execution.
 pub fn sample_free_percent(now: u32) -> Option<u8> {
-    let last_cycle = LAST_SAMPLE_CYCLE.load(Ordering::Relaxed);
+    let last_cycle = LAST_SAMPLE_TIMEBASE.load(Ordering::Relaxed);
     if last_cycle == 0 {
         LAST_SAMPLE_IRQ_CYCLES.store(interrupt_cycles(), Ordering::Relaxed);
-        LAST_SAMPLE_CYCLE.store(now, Ordering::Relaxed);
+        LAST_SAMPLE_TIMEBASE.store(now, Ordering::Relaxed);
         return None;
     }
 
     let elapsed = now.wrapping_sub(last_cycle);
-    if elapsed < 480_000_000 {
+    if elapsed < 240_000_000 {
         return None;
     }
 
@@ -42,7 +40,7 @@ pub fn sample_free_percent(now: u32) -> Option<u8> {
         LAST_SAMPLE_IRQ_CYCLES.load(Ordering::Relaxed),
     );
     LAST_SAMPLE_IRQ_CYCLES.store(irq_now, Ordering::Relaxed);
-    LAST_SAMPLE_CYCLE.store(now, Ordering::Relaxed);
+    LAST_SAMPLE_TIMEBASE.store(now, Ordering::Relaxed);
 
     let busy = irq_elapsed.min(elapsed);
     Some((((elapsed - busy) as u64 * 100) / elapsed as u64) as u8)
@@ -52,7 +50,7 @@ pub fn sample_free_percent(now: u32) -> Option<u8> {
 static LAST_RTC_BOUNDARY_CYCLE: AtomicU32 = AtomicU32::new(0);
 static CYCLES_PER_RTC_SECOND: AtomicU32 = AtomicU32::new(0);
 
-/// Record DWT cycles between successive RTC one-second boundaries.
+/// Record timer ticks between successive RTC one-second boundaries.
 pub fn record_rtc_second_boundary(now: u32) {
     let previous = LAST_RTC_BOUNDARY_CYCLE.swap(now, Ordering::AcqRel);
     if previous != 0 {
