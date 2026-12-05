@@ -337,13 +337,9 @@ fn TIM2() {
         // Sample once per confirmed RTC second. The RTC supplies wall time;
         // DWT supplies active Cortex-M7 cycles at the configured 480 MHz rate.
         if RTC_READY.load(Ordering::Relaxed) != 0 && crate::rtc::second_boundary() {
-            crate::font::set_cycles_per_second(crate::cpu::CORE_CLOCK_HZ);
-            if let Some(free_percent) = crate::cpu::sample_free_percent() {
-                crate::font::set_cpu_free_percent(free_percent);
-            }
-            if let Some((hours, minutes, seconds)) = crate::rtc::read_time() {
-                crate::font::set_clock_time(hours, minutes, seconds);
-            }
+            // Keep the RTC second boundary available for CPU accounting, but
+            // leave the RGB gradient test image completely free of text overlays.
+            let _ = crate::cpu::sample_free_percent();
         }
     }
     crate::cpu::record_interrupt(irq_start);
