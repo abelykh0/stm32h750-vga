@@ -42,8 +42,8 @@ const MDMA_TCR_HARDWARE: u32 =
     | (0b10 << 8)
     | (0b10 << 6)
     | (0b10 << 4)
-    | (0b10 << 2)
-    | 0b10;
+    | (0b11 << 2) // DINC: decrement through DMA2D registers
+    | 0b10; // SINC: increment through command words
 
 // The first node is software-triggered; after it completes, the linked-list
 // node switches the channel to DMA2D_TC hardware requests.
@@ -149,7 +149,9 @@ pub fn arm_glyph_chain() -> bool {
     write_mdma(CDAR, (pac::DMA2D::ptr() as u32) + 0x44);
     write_mdma(CBRUR, 0);
     write_mdma(CLAR, 0);
-    write_mdma(CTBR, 0);
+    // DMA2D registers are on the AHB destination bus; commands are in AXI SRAM.
+    // SWRM makes TSEL irrelevant, but DBUS must still select AHB.
+    write_mdma(CTBR, 1 << 17);
     write_mdma(CMAR, 0);
     write_mdma(CMDR, 0);
     cortex_m::asm::dsb();
