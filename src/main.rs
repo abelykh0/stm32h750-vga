@@ -5,6 +5,7 @@ mod board;
 mod ltdc;
 mod font;
 mod dma2d;
+mod mdma;
 mod rtc;
 mod cpu;
 
