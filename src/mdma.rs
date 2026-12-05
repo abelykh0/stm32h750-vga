@@ -206,7 +206,7 @@ pub fn take_error() -> bool {
     true
 }
 
-/// Return true when the entire linked list (all 160 glyph launches) completed.
+/// Return true when the clear-plus-ten-glyph linked list completed.
 pub fn take_complete() -> bool {
     let status = read_mdma(CISR);
     if status & CISR_CHANNEL_TRANSFER_COMPLETE == 0 {
