@@ -3,7 +3,7 @@
 //! This module provides synchronous solid fills and A4 glyph compositing.
 //! It does not alter LTDC configuration or own any framebuffer memory.
 
-use core::ptr::{read_volatile, write_volatile};
+use core::ptr::write_volatile;
 use core::sync::atomic::{AtomicU32, Ordering};
 use stm32h7xx_hal::{interrupt, pac};
 
@@ -504,8 +504,6 @@ pub fn blend_a8_glyph(
         || height != 24
         || destination_pitch < width
     {
-        GLYPH_FAILURE_COUNT.fetch_add(1, Ordering::Relaxed);
-        LAST_GLYPH_ERROR_STATUS.store(0x0000_8000, Ordering::Relaxed);
         return false;
     }
 
@@ -545,13 +543,10 @@ pub fn blend_a8_glyph(
     loop {
         let status = read_register(ISR);
         if status & (ISR_TRANSFER_ERROR | ISR_CONFIGURATION_ERROR) != 0 {
-            LAST_GLYPH_ERROR_STATUS.store(status, Ordering::Relaxed);
-            GLYPH_FAILURE_COUNT.fetch_add(1, Ordering::Relaxed);
             write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
             return false;
         }
         if status & ISR_TRANSFER_COMPLETE != 0 {
-            GLYPH_SUCCESS_COUNT.fetch_add(1, Ordering::Relaxed);
             write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
             cortex_m::asm::dsb();
             return true;
@@ -879,70 +874,6 @@ pub fn take_async_glyph_result() -> Option<bool> {
         }
         _ => None,
     }
-}
-
-/// Snapshot DMA2D state for the on-screen renderer diagnostic.
-static LAST_FGMAR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-static MDMA_FGPFCCR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-static MDMA_FGOR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-static MDMA_FGCOLR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-static MDMA_OOR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-static MDMA_NLR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-static MDMA_OPFCCR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-static LAST_FGPFCCR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-static LAST_FGOR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-static LAST_FGCOLR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-static LAST_OMAR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-static LAST_OOR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-static LAST_NLR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-static LAST_OPFCCR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-static LAST_CR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-static LAST_PIXEL_0: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-static LAST_PIXEL_1: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-static LAST_PIXEL_2: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-static LAST_PIXEL_3: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-static LAST_PIXEL_4: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-static LAST_PIXEL_5: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-static LAST_PIXEL_6: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-static LAST_PIXEL_7: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-static EXPECTED_FGMAR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-static EXPECTED_COLUMN: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-static MDMA_DIAGNOSTIC_ACTIVE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
-
-/// Limit the FGMAR/OMAR snapshot to a DMA2D transfer launched through MDMA.
-pub fn set_mdma_diagnostic_active(active: bool) {
-    MDMA_DIAGNOSTIC_ACTIVE.store(active, Ordering::Release);
-}
-
-/// Snapshot DMA2D addresses immediately after the MDMA register-write transfer.
-pub fn capture_after_mdma_write() {
-    LAST_FGMAR.store(read_register(0x0C), Ordering::Relaxed);
-    LAST_OMAR.store(read_register(0x3C), Ordering::Relaxed);
-    MDMA_FGPFCCR.store(read_register(0x1C), Ordering::Relaxed);
-    MDMA_FGOR.store(read_register(0x10), Ordering::Relaxed);
-    MDMA_FGCOLR.store(read_register(0x20), Ordering::Relaxed);
-    MDMA_OOR.store(read_register(0x40), Ordering::Relaxed);
-    MDMA_NLR.store(read_register(0x44), Ordering::Relaxed);
-    MDMA_OPFCCR.store(read_register(0x34), Ordering::Relaxed);
-}
-
-/// Record the source address and column requested for the next MDMA glyph.
-pub fn set_expected_glyph(source: *const u8, column: usize) {
-    EXPECTED_FGMAR.store(source as u32, Ordering::Relaxed);
-    EXPECTED_COLUMN.store(column as u32, Ordering::Relaxed);
-}
-
-pub fn diagnostic_registers() -> [u32; 8] {
-    [
-        LAST_FGMAR.load(Ordering::Relaxed),
-        LAST_OMAR.load(Ordering::Relaxed),
-        MDMA_FGPFCCR.load(Ordering::Relaxed),
-        MDMA_FGOR.load(Ordering::Relaxed),
-        MDMA_FGCOLR.load(Ordering::Relaxed),
-        MDMA_OOR.load(Ordering::Relaxed),
-        MDMA_NLR.load(Ordering::Relaxed),
-        MDMA_OPFCCR.load(Ordering::Relaxed),
-    ]
 }
 
 /// DMA2D transfer-complete/error interrupt. The ISR only acknowledges the
