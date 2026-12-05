@@ -417,6 +417,45 @@ pub fn copy_rgb565_pitched(
     status & (ISR_TRANSFER_ERROR | ISR_CONFIGURATION_ERROR) == 0
 }
 
+/// Build a DMA2D register-to-memory fill command for the MDMA chain.
+/// The command clears the unused right side of a stripe before glyph rendering.
+pub fn build_async_rgb565_fill_command(
+    destination: *mut u16,
+    width: u16,
+    height: u16,
+    destination_pitch: u16,
+    color: u16,
+    complete_interrupt: bool,
+) -> [u32; 18] {
+    let mut control = CR_MODE_REGISTER_TO_MEMORY
+        | CR_TRANSFER_ERROR_INTERRUPT
+        | CR_START;
+    if complete_interrupt {
+        control |= CR_TRANSFER_COMPLETE_INTERRUPT;
+    }
+
+    [
+        ((width as u32) << 16) | height as u32, // NLR
+        (destination_pitch - width) as u32,     // OOR
+        destination as u32,                    // OMAR
+        color as u32,                           // OCOLR
+        OUTPUT_FORMAT_RGB565,                   // OPFCCR
+        0,                                      // BGCMAR
+        0,                                      // FGCMAR
+        0,                                      // BGCOLR
+        0,                                      // BGPFCCR
+        0,                                      // BGOR
+        0,                                      // BGMAR
+        0,                                      // FGCOLR
+        0,                                      // FGPFCCR
+        0,                                      // FGOR
+        0,                                      // FGMAR
+        IFCR_CLEAR_GLYPH_FLAGS,                 // IFCR
+        0,                                      // ISR (read-only; write ignored)
+        control,                                // CR: deliberately last
+    ]
+}
+
 /// Build the 18-word DMA2D register image used by the MDMA handoff.
 ///
 /// Words are ordered from NLR (0x44) down to CR (0x00), so a decrementing
