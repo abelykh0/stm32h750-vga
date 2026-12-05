@@ -126,12 +126,8 @@ fn read_calendar() -> Option<(u8, u8, u8, u8, u8, u8)> {
 pub fn calendar_second_boundary() -> Option<(u8, u8, u8, u8, u8, u8)> {
     let calendar = read_calendar()?;
     let (hours, minutes, seconds, day, month, year) = calendar;
-    let key = ((year as u32) << 24)
-        | ((month as u32) << 20)
-        | ((day as u32) << 15)
-        | ((hours as u32) << 10)
-        | ((minutes as u32) << 4)
-        | seconds as u32;
+    // Pack the raw calendar registers without field overlap.
+    let key = ((date & 0x00FF_FFFF) << 24) | (time & 0x00FF_FFFF);
     let previous = LAST_SECOND.swap(key, Ordering::AcqRel);
     if previous != u32::MAX && previous != key {
         Some(calendar)
