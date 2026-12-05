@@ -378,24 +378,23 @@ pub fn set_clock_time(hours: u8, minutes: u8, seconds: u8) {
 fn update_mdma_diagnostic_line() {
     use core::sync::atomic::Ordering;
 
-    let (cisr, cesr) = crate::mdma::last_error_registers();
-    let (ctcr, cbndtr, csar, cdar) = crate::mdma::last_transfer_registers();
-    let (dma2d_cr, dma2d_isr, dma2d_last_irq) = crate::dma2d::diagnostic_registers();
+    let [fgmar, fgpfccr, fgor, fgcolr, omar, oor, nlr, opfccr, cr, irq] =
+        crate::dma2d::diagnostic_registers();
     let fields: [([u8; 2], u32); 14] = [
         (*b"AR", MDMA_ARMED.load(Ordering::Relaxed)),
         (*b"HO", MDMA_HANDOFF.load(Ordering::Relaxed)),
         (*b"ER", MDMA_ERRORS.load(Ordering::Relaxed)),
         (*b"TO", MDMA_TIMEOUTS.load(Ordering::Relaxed)),
-        (*b"AF", MDMA_ARM_FAILED.load(Ordering::Relaxed)),
-        (*b"CI", cisr),
-        (*b"CE", cesr),
-        (*b"CT", ctcr),
-        (*b"BN", cbndtr),
-        (*b"SA", csar),
-        (*b"DA", cdar),
-        (*b"DC", dma2d_cr),
-        (*b"DI", dma2d_isr),
-        (*b"DL", dma2d_last_irq),
+        (*b"FM", fgmar),
+        (*b"FF", fgpfccr),
+        (*b"FO", fgor),
+        (*b"FC", fgcolr),
+        (*b"OM", omar),
+        (*b"OO", oor),
+        (*b"NL", nlr),
+        (*b"OP", opfccr),
+        (*b"DC", cr),
+        (*b"DL", irq),
     ];
     let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
     let mut column = 0usize;
