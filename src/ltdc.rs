@@ -53,6 +53,12 @@ static RED_BUFFER_ADDRESS: AtomicU32 = AtomicU32::new(0);
 // Monotonic stripe number: do not reset the color sequence at frame boundaries.
 static TOTAL_STRIPES: AtomicU32 = AtomicU32::new(0);
 static PENDING_REFILL: AtomicU32 = AtomicU32::new(0);
+static REFILL_REQUEST_DROPPED: AtomicU32 = AtomicU32::new(0);
+
+/// Number of LTDC refill requests rejected because the single request slot was occupied.
+pub fn refill_request_dropped() -> u32 {
+    REFILL_REQUEST_DROPPED.load(Ordering::Relaxed)
+}
 // Framebuffer address staged by LTDC and committed by the timed compare ISR.
 static PENDING_CFBAR: AtomicU32 = AtomicU32::new(0);
 
@@ -352,7 +358,12 @@ fn LTDC() {
         let request = 0x8000_0000
             | (refill_is_blue as u32)
             | ((next_stripe as u32) << 8);
-        let _ = PENDING_REFILL.compare_exchange(0, request, Ordering::AcqRel, Ordering::Relaxed);
+        if PENDING_REFILL
+            .compare_exchange(0, request, Ordering::AcqRel, Ordering::Relaxed)
+            .is_err()
+        {
+            REFILL_REQUEST_DROPPED.fetch_add(1, Ordering::Relaxed);
+        }
 
         // The line-22 event starts TIM2. Its compare commits CFBAR during
         // the following line's horizontal blanking, before that line's
