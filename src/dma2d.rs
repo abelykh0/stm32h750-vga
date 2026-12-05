@@ -3,8 +3,8 @@
 //! This module provides synchronous solid fills and A4 glyph compositing.
 //! It does not alter LTDC configuration or own any framebuffer memory.
 
-use core::ptr::write_volatile;
-use core::sync::atomic::{AtomicU32, Ordering};
+use core::ptr::{read_volatile, write_volatile};
+use core::sync::atomic::Ordering;
 use stm32h7xx_hal::{interrupt, pac};
 
 const CR: usize = 0x00;
