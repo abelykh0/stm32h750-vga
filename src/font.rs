@@ -412,7 +412,7 @@ pub fn configure_async_renderer() -> bool {
     )
 }
 
-/// Prepare and start an MDMA-linked clear-plus-ten-glyph sequence for a stripe.
+/// Prepare and start an MDMA-linked ten-glyph sequence for a stripe.
 /// The CPU builds the command list but never launches an individual glyph.
 pub fn begin_async_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
     use core::sync::atomic::Ordering;
@@ -425,27 +425,13 @@ pub fn begin_async_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
     }
 
     let row = stripe_index as usize;
-    // Clear columns 10..159 to black, then render only columns 0..9.
-    // Both operations are DMA2D commands launched by the same MDMA list.
+    // Render only columns 0..9. The unused columns stay zero from startup.
     let cells = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) };
     ASYNC_STRIPE_BUFFER.store(buffer as u32, Ordering::Relaxed);
     ASYNC_STRIPE_ROW.store(stripe_index as u32, Ordering::Relaxed);
     ASYNC_STRIPE_COLUMN.store(0, Ordering::Relaxed);
     ASYNC_DMA2D_DONE.store(0, Ordering::Relaxed);
     ASYNC_MDMA_PHASE.store(0, Ordering::Relaxed);
-
-    let clear_command = crate::dma2d::build_async_rgb565_fill_command(
-        unsafe { buffer.add(10 * CELL_WIDTH) },
-        ((TEXT_COLUMNS - 10) * CELL_WIDTH) as u16,
-        CELL_HEIGHT as u16,
-        1920,
-        0,
-        false,
-    );
-    if !crate::mdma::prepare_command(0, &clear_command) {
-        ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
-        return false;
-    }
 
     for column in 0..10 {
         let cell = cells[row * TEXT_COLUMNS + column];
@@ -461,7 +447,7 @@ pub fn begin_async_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
             cell.background,
             column + 1 == 10,
         );
-        if !crate::mdma::prepare_command(column + 1, &command) {
+        if !crate::mdma::prepare_command(column, &command) {
             ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
             return false;
         }
@@ -511,7 +497,7 @@ pub fn service_async_stripe() -> bool {
         return true;
     }
 
-    let progress = crate::mdma::current_glyph_index().saturating_sub(1).min(10);
+    let progress = crate::mdma::current_glyph_index().min(10);
     ASYNC_STRIPE_COLUMN.store(progress, Ordering::Relaxed);
 
     if crate::mdma::take_complete() {
