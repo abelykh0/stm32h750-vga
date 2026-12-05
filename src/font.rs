@@ -612,6 +612,7 @@ pub fn service_async_stripe() -> bool {
         }
 
         if crate::mdma::take_complete() {
+            crate::dma2d::capture_after_mdma_write();
             ASYNC_MDMA_PHASE.store(2, Ordering::Release);
             MDMA_HANDOFF.fetch_add(1, Ordering::Relaxed);
         }
