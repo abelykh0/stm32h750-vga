@@ -459,10 +459,10 @@ pub fn build_async_a4_glyph_command(
         0,                                      // FGCMAR
         rgb888(background),                     // BGCOLR
         INPUT_FORMAT_RGB888,                    // BGPFCCR
-        rgb888(foreground),                     // FGCOLR
-        INPUT_FORMAT_A4,                        // FGPFCCR
         0,                                      // BGOR
         0,                                      // BGMAR
+        rgb888(foreground),                     // FGCOLR
+        INPUT_FORMAT_A4,                        // FGPFCCR
         0,                                      // FGOR
         source as u32,                          // FGMAR
         IFCR_CLEAR_GLYPH_FLAGS,                 // IFCR
