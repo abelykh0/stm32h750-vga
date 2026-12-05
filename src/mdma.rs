@@ -158,7 +158,7 @@ pub fn arm_glyph_chain() -> bool {
             (pac::DMA2D::ptr() as u32) + 0x44, // CDAR: NLR down to CR
             0,                                 // CBRUR
             next,                              // CLAR
-            0x19,                              // CTBR: DMA2D transfer-complete request
+            MDMA_TBR_DMA2D_TC,                 // CTBR: DMA2D transfer-complete request
             0,                                 // Reserved
             0,                                 // CMAR
             0,                                 // CMDR
