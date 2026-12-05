@@ -18,7 +18,7 @@ use stm32h7xx_hal::pac;
 fn main() -> ! {
     let dp = pac::Peripherals::take().unwrap();
 
-    // Enable the Cortex-M7 cycle counter for stripe-render timing.
+    // Enable the Cortex-M7 cycle counter for startup benchmark calibration.
     let mut core = cortex_m::Peripherals::take().unwrap();
     // Keep instruction caching enabled, but disable D-cache for the framebuffer test.
     core.SCB.disable_dcache(&mut core.CPUID);
@@ -50,8 +50,10 @@ fn main() -> ! {
         }
     }
 
-    // All subsequent VGA scheduling, text updates, and CPU-free reporting
-    // are interrupt-driven. Keep the initialized LED pin alive.
+    // Calibrate the exact foreground assembly loop before video interrupts start.
+    cpu::calibrate();
+
+    // VGA scheduling and text updates remain entirely interrupt-driven.
     let _led = ltdc::init(
         dp.GPIOA,
         dp.GPIOB,
@@ -63,8 +65,6 @@ fn main() -> ! {
         rtc_ready,
     );
 
-    // No foreground VGA work or hardware polling.
-    loop {
-        cortex_m::asm::wfi();
-    }
+    // Continuously measure available foreground throughput; no VGA work here.
+    cpu::run_benchmark()
 }
