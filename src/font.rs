@@ -378,7 +378,7 @@ pub fn set_clock_time(hours: u8, minutes: u8, seconds: u8) {
 fn update_mdma_diagnostic_line() {
     use core::sync::atomic::Ordering;
 
-    let [fgmar, fgpfccr, fgor, fgcolr, omar, oor, nlr, opfccr, cr, irq] =
+    let [fgmar, omar, p0, p1, p2, p3, p4, p5, p6, p7] =
         crate::dma2d::diagnostic_registers();
     let fields: [([u8; 2], u32); 14] = [
         (*b"AR", MDMA_ARMED.load(Ordering::Relaxed)),
@@ -386,15 +386,15 @@ fn update_mdma_diagnostic_line() {
         (*b"ER", MDMA_ERRORS.load(Ordering::Relaxed)),
         (*b"TO", MDMA_TIMEOUTS.load(Ordering::Relaxed)),
         (*b"FM", fgmar),
-        (*b"FF", fgpfccr),
-        (*b"FO", fgor),
-        (*b"FC", fgcolr),
         (*b"OM", omar),
-        (*b"OO", oor),
-        (*b"NL", nlr),
-        (*b"OP", opfccr),
-        (*b"DC", cr),
-        (*b"DL", irq),
+        (*b"P0", p0),
+        (*b"P1", p1),
+        (*b"P2", p2),
+        (*b"P3", p3),
+        (*b"P4", p4),
+        (*b"P5", p5),
+        (*b"P6", p6),
+        (*b"P7", p7),
     ];
     let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
     let mut column = 0usize;
