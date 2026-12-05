@@ -1,3 +1,5 @@
+use crate::font_data::GLYPHS_A4;
+
 //! 12x24 CP1251 A4 bitmap font derived from Terminus Font 4.49.1 normal.
 //! Glyphs are preconverted and stored in src/font_data.rs; no 1-bpp table remains.
 
