@@ -127,13 +127,14 @@ fn read_calendar() -> Option<(u8, u8, u8, u8, u8, u8)> {
 pub fn calendar_second_boundary() -> Option<(u8, u8, u8, u8, u8, u8)> {
     let calendar = read_calendar()?;
     let (hours, minutes, seconds, day, month, year) = calendar;
-    // Track the complete raw time and date fields independently.
-    let previous_time = LAST_SECOND.swap(time & 0x00FF_FFFF, Ordering::AcqRel);
-    let previous_date = LAST_DATE.swap(date & 0x00FF_FFFF, Ordering::AcqRel);
+    // Track the decoded time and date independently.
+    let current_time = ((hours as u32) << 16) | ((minutes as u32) << 8) | seconds as u32;
+    let current_date = ((year as u32) << 16) | ((month as u32) << 8) | day as u32;
+    let previous_time = LAST_SECOND.swap(current_time, Ordering::AcqRel);
+    let previous_date = LAST_DATE.swap(current_date, Ordering::AcqRel);
     if previous_time != u32::MAX
         && previous_date != u32::MAX
-        && (previous_time != (time & 0x00FF_FFFF)
-            || previous_date != (date & 0x00FF_FFFF))
+        && (previous_time != current_time || previous_date != current_date)
     {
         Some(calendar)
     } else {
