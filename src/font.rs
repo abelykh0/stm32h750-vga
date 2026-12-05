@@ -595,6 +595,8 @@ fn stop_failed_mdma_stripe() {
 /// Consume completion of the single DMA2D-only glyph.
 pub fn service_async_stripe() -> bool {
     use core::sync::atomic::Ordering;
+    const MDMA_TEST_COLUMNS: usize = 10;
+
     if ASYNC_STRIPE_ACTIVE.load(Ordering::Acquire) == 0 {
         return false;
     }
@@ -624,9 +626,48 @@ pub fn service_async_stripe() -> bool {
             && ASYNC_MDMA_PHASE.load(Ordering::Acquire) == 2
             && !crate::mdma::is_enabled()
         {
-            ASYNC_MDMA_PHASE.store(0, Ordering::Release);
-            ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
-            return true;
+            let next_column = ASYNC_STRIPE_COLUMN.load(Ordering::Relaxed) as usize + 1;
+            if next_column >= MDMA_TEST_COLUMNS {
+                ASYNC_MDMA_PHASE.store(0, Ordering::Release);
+                ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
+                return true;
+            }
+
+            let row = ASYNC_STRIPE_ROW.load(Ordering::Relaxed) as usize;
+            let buffer = ASYNC_STRIPE_BUFFER.load(Ordering::Relaxed) as *mut u16;
+            let cell = unsafe {
+                &*core::ptr::addr_of!(TEXT_BUFFER)
+            }[row * TEXT_COLUMNS + next_column];
+            let source = GLYPHS_A4[(cell.character - 32) as usize].as_ptr();
+            let destination = unsafe { buffer.add(next_column * CELL_WIDTH) };
+            let command = crate::dma2d::build_async_a4_glyph_command(
+                source,
+                destination,
+                CELL_WIDTH as u16,
+                CELL_HEIGHT as u16,
+                1920,
+                cell.foreground,
+                cell.background,
+                true,
+            );
+
+            if !crate::dma2d::mark_async_glyph_chain_started()
+                || !crate::mdma::prepare_command(0, &command)
+                || !crate::mdma::arm_glyph_chain()
+            {
+                MDMA_NEXT_LAUNCH_FAILURES.fetch_add(1, Ordering::Relaxed);
+                stop_failed_mdma_stripe();
+                return true;
+            }
+
+            ASYNC_STRIPE_COLUMN.store(next_column as u32, Ordering::Relaxed);
+            ASYNC_DMA2D_DONE.store(0, Ordering::Relaxed);
+            ASYNC_MDMA_PHASE.store(1, Ordering::Release);
+            ASYNC_STRIPE_START_CYCLE.store(
+                cortex_m::peripheral::DWT::cycle_count(),
+                Ordering::Relaxed,
+            );
+            MDMA_ARMED.fetch_add(1, Ordering::Relaxed);
         }
     } else if let Some(success) = crate::dma2d::take_async_glyph_result() {
         if !success {
