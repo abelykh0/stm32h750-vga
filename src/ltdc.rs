@@ -61,6 +61,8 @@ pub fn refill_request_dropped() -> u32 {
 }
 // Framebuffer address staged by LTDC and committed by the timed compare ISR.
 static PENDING_CFBAR: AtomicU32 = AtomicU32::new(0);
+static RTC_READY: AtomicU32 = AtomicU32::new(0);
+static LAST_RTC_UPDATE: AtomicU32 = AtomicU32::new(0);
 
 
 fn configure_timer2() {
@@ -218,6 +220,7 @@ pub fn init(
     gpioe: pac::GPIOE,
     ltdc_peripheral: pac::LTDC,
     ccdr: Ccdr,
+    rtc_ready: bool,
 ) -> impl stm32h7xx_hal::hal::digital::v2::OutputPin {
     let gpioa = gpioa.split(ccdr.peripheral.GPIOA);
     let gpiob = gpiob.split(ccdr.peripheral.GPIOB);
@@ -285,6 +288,8 @@ pub fn init(
     RED_BUFFER_ADDRESS.store(red_framebuffer, Ordering::Relaxed);
     TOTAL_STRIPES.store(0, Ordering::Relaxed);
     PENDING_REFILL.store(0, Ordering::Relaxed);
+    RTC_READY.store(rtc_ready as u32, Ordering::Relaxed);
+    LAST_RTC_UPDATE.store(cortex_m::peripheral::DWT::cycle_count(), Ordering::Relaxed);
     // Start the first frame at row zero of the red stripe buffer.
     configure_layer(&display, red_framebuffer);
 
@@ -325,6 +330,23 @@ fn TIM2() {
             // Request the immediate shadow-register reload and return.
             // Do not poll IMR or sample CPSR in this timing-critical ISR.
             ltdc.srcr.write(|w| w.imr().set_bit());
+        }
+
+        // Stripe preparation and MDMA scheduling run from this timer IRQ,
+        // never from the foreground loop. The CFBAR commit above stays first.
+        crate::ltdc::service_buffer_updates();
+
+        let now = cortex_m::peripheral::DWT::cycle_count();
+        if RTC_READY.load(Ordering::Relaxed) != 0
+            && now.wrapping_sub(LAST_RTC_UPDATE.load(Ordering::Relaxed)) >= 480_000_000
+        {
+            LAST_RTC_UPDATE.store(now, Ordering::Relaxed);
+            if let Some((hours, minutes, seconds)) = crate::rtc::read_time() {
+                crate::font::set_clock_time(hours, minutes, seconds);
+            }
+        }
+        if let Some(free_percent) = crate::cpu::sample_free_percent(now) {
+            crate::font::set_cpu_free_percent(free_percent);
         }
     }
     crate::cpu::record_interrupt(irq_start);
