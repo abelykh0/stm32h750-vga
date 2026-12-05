@@ -326,15 +326,19 @@ pub fn init() {
     }
 }
 
-/// Update the diagnostic text in row 1. Row 1 is rendered by the CPU
-/// so this remains readable while the DMA2D glyph path is under test.
+/// Update two diagnostic rows in the text buffer. Rendering remains on the
+/// normal A4/DMA2D path; this function only changes text cells.
 pub fn set_timing_diagnostic(
     last_cycles: u32,
     max_cycles: u32,
-    _budget_cycles: u32,
-    _overruns: u32,
+    budget_cycles: u32,
+    overruns: u32,
+    timer_last_ticks: u32,
     timer_min_ticks: u32,
     timer_max_ticks: u32,
+    timer_samples: u32,
+    timer_last_x: u32,
+    hblank_misses: u32,
     timer_clock_hz: u32,
 ) {
     fn decimal(output: &mut [u8], value: u32) {
@@ -352,49 +356,74 @@ pub fn set_timing_diagnostic(
             *digit = DIGITS[((value >> shift) & 0xF) as usize];
         }
     }
+    fn tenths_us(ticks: u32, clock_hz: u32) -> u32 {
+        if clock_hz == 0 {
+            return 0;
+        }
+        ((ticks as u64 * 10_000_000) / clock_hz as u64).min(999) as u32
+    }
+    fn write_time(output: &mut [u8], ticks: u32, clock_hz: u32) {
+        let value = tenths_us(ticks, clock_hz);
+        decimal(&mut output[..2], value / 10);
+        output[2] = b'.';
+        output[3] = b'0' + (value % 10) as u8;
+    }
 
     let (successes, failures, error_status) = crate::dma2d::glyph_diagnostics();
-    let mut line = [b' '; 40];
-    line[0] = b'L';
-    decimal(&mut line[1..5], last_cycles / 480);
-    line[6] = b'M';
-    decimal(&mut line[7..11], max_cycles / 480);
-    line[12..14].copy_from_slice(b"OK");
-    decimal(&mut line[14..17], successes % 1000);
-    line[18..20].copy_from_slice(b"ER");
-    decimal(&mut line[20..23], failures % 1000);
-    line[24..26].copy_from_slice(b"IS");
-    hex(&mut line[26..30], error_status);
 
-    // TIM2 measures LTDC-ISR-entry to first observation of the target line.
-    // Display the lifetime min/max in microseconds with 0.1 us resolution.
-    let min_tenths_us = if timer_min_ticks == u32::MAX {
-        0
-    } else {
-        ((timer_min_ticks as u64 * 10_000_000) / timer_clock_hz as u64) as u32
-    };
-    let max_tenths_us = ((timer_max_ticks as u64 * 10_000_000) / timer_clock_hz as u64) as u32;
-    line[30] = b'T';
-    decimal(&mut line[31..33], (min_tenths_us / 10).min(99));
-    line[33] = b'.';
-    line[34] = b'0' + (min_tenths_us % 10) as u8;
-    line[35] = b'-';
-    decimal(&mut line[36..38], (max_tenths_us / 10).min(99));
-    line[38] = b'.';
-    line[39] = b'0' + (max_tenths_us % 10) as u8;
+    // Row 1: stripe rendering budget and DMA2D/refill health.
+    let mut render_line = [b' '; 64];
+    render_line[0] = b'L';
+    decimal(&mut render_line[1..5], last_cycles / 480);
+    render_line[6] = b'M';
+    decimal(&mut render_line[7..11], max_cycles / 480);
+    render_line[12] = b'B';
+    decimal(&mut render_line[13..17], budget_cycles / 480);
+    render_line[18..20].copy_from_slice(b"OK");
+    decimal(&mut render_line[20..23], successes % 1000);
+    render_line[24..26].copy_from_slice(b"ER");
+    decimal(&mut render_line[26..29], failures % 1000);
+    render_line[30..32].copy_from_slice(b"IS");
+    hex(&mut render_line[32..36], error_status);
+    render_line[37..39].copy_from_slice(b"OV");
+    decimal(&mut render_line[39..43], overruns % 10_000);
+    render_line[44..46].copy_from_slice(b"HB");
+    decimal(&mut render_line[46..50], hblank_misses % 10_000);
+
+    // Row 2: elapsed time from LTDC ISR entry to first target-line observation.
+    let mut timer_line = [b' '; 64];
+    timer_line[0..7].copy_from_slice(b"T last=");
+    write_time(&mut timer_line[7..11], timer_last_ticks, timer_clock_hz);
+    timer_line[11..14].copy_from_slice(b"us ");
+    timer_line[14..18].copy_from_slice(b"min=");
+    write_time(
+        &mut timer_line[18..22],
+        if timer_min_ticks == u32::MAX { 0 } else { timer_min_ticks },
+        timer_clock_hz,
+    );
+    timer_line[22..27].copy_from_slice(b" max=");
+    write_time(&mut timer_line[27..31], timer_max_ticks, timer_clock_hz);
+    timer_line[32..34].copy_from_slice(b"n=");
+    decimal(&mut timer_line[34..40], timer_samples % 1_000_000);
+    timer_line[41..43].copy_from_slice(b"x=");
+    decimal(&mut timer_line[43..47], timer_last_x % 10_000);
+    timer_line[48..53].copy_from_slice(b"miss=");
+    decimal(&mut timer_line[53..57], hblank_misses % 10_000);
 
     let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
-    let row_start = TEXT_COLUMNS;
-    for (column, character) in line.into_iter().enumerate() {
-        let cell = &mut cells[row_start + column];
-        cell.character = character;
-        cell.foreground = 0xFFFF;
-        cell.background = 0x0010;
+    for (row, line) in [(1usize, render_line), (2usize, timer_line)] {
+        let row_start = row * TEXT_COLUMNS;
+        for (column, character) in line.into_iter().enumerate() {
+            let cell = &mut cells[row_start + column];
+            cell.character = character;
+            cell.foreground = 0xFFFF;
+            cell.background = 0x0010;
+        }
     }
 }
 
-/// Draw row 1 with CPU pixel writes for readable diagnostics; all other
-/// rows use flash-resident A4 glyphs and DMA2D.
+/// Draw every row, including diagnostics, through flash-resident A4 glyphs
+/// and DMA2D.
 pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
     const FRAMEBUFFER_PITCH: usize = 1920;
 
@@ -405,35 +434,6 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
 
     let cells = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) };
     let cpu_start = cortex_m::peripheral::DWT::cycle_count();
-
-    /*
-    // CPU rendering is temporarily disabled. Keep this implementation here
-    // for comparison, but route the diagnostic row through the normal A4 path.
-    if row == 1 {
-        for column in 0..30 {
-            let cell = cells[row * TEXT_COLUMNS + column];
-            let glyph_index = (cell.character - 32) as usize;
-            let glyph = &GLYPHS[glyph_index];
-            for y in 0..FONT_HEIGHT {
-                let bits = glyph[y];
-                for x in 0..FONT_WIDTH {
-                    let color = if bits & (0x8000 >> x) != 0 {
-                        cell.foreground
-                    } else {
-                        cell.background
-                    };
-                    unsafe {
-                        core::ptr::write_volatile(
-                            buffer.add(y * FRAMEBUFFER_PITCH + column * CELL_WIDTH + x),
-                            color,
-                        );
-                    }
-                }
-            }
-        }
-    } else {
-    }
-    */
 
     // Normal A4/DMA2D rendering for every cell, including the diagnostic row.
     for column in 0..TEXT_COLUMNS {
