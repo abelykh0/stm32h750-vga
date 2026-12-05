@@ -126,9 +126,10 @@ fn read_calendar() -> Option<(u8, u8, u8, u8, u8, u8)> {
 }
 
 
-/// Measure RTC synchronous-prescaler decrements over 0.5 seconds of core time.
-/// With LSE=32768 Hz, PREDIV_A=127 and PREDIV_S=255, expect about 128.
-pub fn measure_subsecond_rate() -> (u8, bool, u16, u16, u16) {
+/// Measure both RTC prescaler ticks and calendar-second rollovers over
+/// four seconds of DWT core-clock time. Expected values at 480 MHz are
+/// approximately 1024 SSR decrements and 4 calendar seconds.
+pub fn measure_clock_rate() -> (u8, bool, u16, u16, u16, u8) {
     let rcc = unsafe { &*pac::RCC::ptr() };
     let rtc = unsafe { &*pac::RTC::ptr() };
 
@@ -137,25 +138,54 @@ pub fn measure_subsecond_rate() -> (u8, bool, u16, u16, u16) {
     let prescaler = rtc.prer.read().bits();
     let prediv_a = ((prescaler >> 16) & 0x7F) as u16;
     let prediv_s = (prescaler & 0x7FFF) as u16;
+    let modulus = prediv_s + 1;
 
-    // Read SSR, TR, DR in order each time so the shadow-register lock is released.
-    let ssr_start = rtc.ssr.read().bits();
+    let mut previous_ssr = (rtc.ssr.read().bits() & 0x7FFF) as u16;
     let _ = rtc.tr.read().bits();
     let _ = rtc.dr.read().bits();
+    let mut previous_second_of_day = None;
+    let mut total_ticks = 0u32;
+    let mut total_seconds = 0u32;
 
+    // Four seconds at the configured 480 MHz core clock. This is below
+    // the DWT counter's 32-bit wrap interval.
     let start = cortex_m::peripheral::DWT::cycle_count();
-    while cortex_m::peripheral::DWT::cycle_count().wrapping_sub(start) < 240_000_000 {
-        core::hint::spin_loop();
+    while cortex_m::peripheral::DWT::cycle_count().wrapping_sub(start) < 1_920_000_000 {
+        // Preserve the required SSR -> TR -> DR shadow-register read order.
+        let ssr = (rtc.ssr.read().bits() & 0x7FFF) as u16;
+        let time = rtc.tr.read().bits();
+        let _date = rtc.dr.read().bits();
+
+        // Accumulate every down-counter decrement; unlike a single start/end
+        // subtraction this remains valid across multiple SSR reloads.
+        total_ticks += ((previous_ssr as u32 + modulus as u32 - ssr as u32)
+            % modulus as u32) as u32;
+        previous_ssr = ssr;
+
+        if let (Some(seconds), Some(minutes), Some(hours)) = (
+            decode_bcd(time & 0x7F),
+            decode_bcd((time >> 8) & 0x7F),
+            decode_bcd((time >> 16) & 0x3F),
+        ) {
+            if hours < 24 && minutes < 60 && seconds < 60 {
+                let second_of_day =
+                    hours as u32 * 3600 + minutes as u32 * 60 + seconds as u32;
+                if let Some(previous) = previous_second_of_day {
+                    total_seconds += (second_of_day + 86_400 - previous) % 86_400;
+                }
+                previous_second_of_day = Some(second_of_day);
+            }
+        }
     }
 
-    let ssr_end = rtc.ssr.read().bits();
-    let _ = rtc.tr.read().bits();
-    let _ = rtc.dr.read().bits();
-
-    // The synchronous prescaler is a down-counter from PREDIV_S to zero.
-    // For PREDIV_S=255 this gives the decrement count modulo 256.
-    let delta = ((ssr_start as u16).wrapping_sub(ssr_end as u16)) & 0x00FF;
-    (source, lse_ready, prediv_a, prediv_s, delta)
+    (
+        source,
+        lse_ready,
+        prediv_a,
+        prediv_s,
+        total_ticks.min(u16::MAX as u32) as u16,
+        total_seconds.min(u8::MAX as u32) as u8,
+    )
 }
 
 /// Read the current time in 24-hour format from a coherent time/date snapshot.
