@@ -42,10 +42,10 @@ const STRIPE_BUDGET_CYCLES: u32 =
 const _: () = assert!(crate::font::TEXT_COLUMNS * crate::font::CELL_WIDTH == H_ACTIVE as usize);
 const _: () = assert!(crate::font::TEXT_ROWS * STRIPE_HEIGHT == V_ACTIVE as usize);
 const V_ACTIVE_START: u16 = V_SYNC + V_BACK_PORCH + 1;
-// Each stripe buffer has its own guard row, followed by 24 rendered rows.
+// Two contiguous stripe buffers; the line-23 timer event switches at the boundary.
 const FRAMEBUFFER_ROW_BYTES: usize = FRAMEBUFFER_WIDTH * BYTES_PER_PIXEL;
 const STRIPE_BUFFER_SIZE: usize = FRAMEBUFFER_ROW_BYTES * STRIPE_HEIGHT;
-const STRIPE_STORAGE_SIZE: usize = FRAMEBUFFER_ROW_BYTES * (2 + 2 * STRIPE_HEIGHT);
+const STRIPE_STORAGE_SIZE: usize = 2 * STRIPE_BUFFER_SIZE;
 
 #[repr(C, align(32))]
 struct StripeStorage([u8; STRIPE_STORAGE_SIZE]);
@@ -94,17 +94,14 @@ fn start_timer2() {
 
 fn prepare_framebuffers() -> (u32, u32) {
     let storage = unsafe { core::ptr::addr_of_mut!(STRIPE_STORAGE.0).cast::<u8>() };
-    // Layout: [red guard][red: 24 rows][blue guard][blue: 24 rows].
-    let red = unsafe { storage.add(FRAMEBUFFER_ROW_BYTES) };
-    let blue_guard = unsafe { red.add(STRIPE_BUFFER_SIZE) };
-    let blue = unsafe { blue_guard.add(FRAMEBUFFER_ROW_BYTES) };
+    // Layout: [red: 24 rows][blue: 24 rows], with no guard rows.
+    let red = storage;
+    let blue = unsafe { red.add(STRIPE_BUFFER_SIZE) };
 
     // Render the first two stripes before the first refill request arrives.
-    // Start each render at its private guard row so the LTDC transition
-    // can consume the boundary scanline without repeating a glyph row.
     unsafe {
-        crate::font::draw_stripe((red as *mut u16).sub(FRAMEBUFFER_WIDTH), 0);
-        crate::font::draw_stripe((blue as *mut u16).sub(FRAMEBUFFER_WIDTH), 1);
+        crate::font::draw_stripe(red.cast::<u16>(), 0);
+        crate::font::draw_stripe(blue.cast::<u16>(), 1);
     }
 
     (blue as u32, red as u32)
@@ -126,12 +123,8 @@ pub fn service_buffer_updates() {
     };
     let stripe_index = ((request >> 8) & 0x3F) as u16;
     let buffer = buffer_address as *mut u16;
-    // Render from the guard row: the first scanline is available at the
-    // stripe boundary, followed by the remaining 23 rows in the buffer.
-    let draw_cycles = crate::font::draw_stripe(
-        unsafe { buffer.sub(FRAMEBUFFER_WIDTH) },
-        stripe_index,
-    );
+    // Render all 24 rows directly into the inactive stripe buffer.
+    let draw_cycles = crate::font::draw_stripe(buffer, stripe_index);
     // Exclude the CPU-rendered diagnostic row from DMA2D stripe timing.
     if stripe_index != 1 {
         LAST_DRAW_CYCLES.store(draw_cycles, Ordering::Relaxed);
@@ -304,13 +297,8 @@ pub fn init(
         cortex_m::peripheral::DWT::cycle_count(),
         Ordering::Relaxed,
     );
-    // Start the first frame on red's guard row, matching the destination
-    // used by draw_stripe() for stripe zero. The LTDC then consumes the
-    // guard plus the following 23 rows for the first 24-line stripe.
-    configure_layer(
-        &display,
-        red_framebuffer.wrapping_sub(FRAMEBUFFER_ROW_BYTES as u32),
-    );
+    // Start the first frame at row zero of the red stripe buffer.
+    configure_layer(&display, red_framebuffer);
 
     // Generate line events continuously; the ISR changes the displayed
     // stripe buffer only when the raster reaches a 24-line boundary.
@@ -395,15 +383,10 @@ fn LTDC() {
             REFILL_OVERRUNS.fetch_add(1, Ordering::Relaxed);
         }
 
-        // For stripes after the first, the row immediately before the
-        // selected buffer is the guard: it is the previous buffer's last
-        // row for blue, or the shared row before red for red. CFBAR is
-        // biased so the current raster line maps to that guard; the next
-        // line then maps to row zero of the selected buffer.
-        // Every stripe, including stripe zero, starts with a guard row.
-        // At frame start this is the shared row before red; when the frame
-        // parity selects blue, it is red's final row. The line offset then
-        // advances from the guard to row zero of the selected stripe.
+        // The line-23 event starts TIM2. Its compare commits CFBAR during
+        // the following line's horizontal blanking, before that line's
+        // active pixels. No guard row is needed: at the stripe boundary,
+        // the raster line offset must resolve directly to row zero.
         // The line event is one raster line early. Arm the next event
         // before synchronizing to the target line's horizontal back porch.
         let target_line = V_ACTIVE_START + stripe * STRIPE_HEIGHT as u16;
@@ -418,15 +401,11 @@ fn LTDC() {
             .write(|w| w.lipos().bits(next_target_line - 1));
         ltdc.ier.modify(|_, w| w.lie().set_bit());
 
-        // Stage the one-row-biased address. The TIM2 compare interrupt
-        // commits it at the measured blanking phase (around X=91), before
-        // active pixels begin at X=193.
-        let guard_offset = FRAMEBUFFER_ROW_BYTES as u32;
+        // Stage the row-zero address for this stripe. TIM2 commits it
+        // during the next line's horizontal blanking, before X=193.
         let line_offset =
             stripe as u32 * STRIPE_HEIGHT as u32 * FRAMEBUFFER_ROW_BYTES as u32;
-        let framebuffer = buffer
-            .wrapping_sub(guard_offset)
-            .wrapping_sub(line_offset);
+        let framebuffer = buffer.wrapping_sub(line_offset);
         PENDING_CFBAR.store(framebuffer, Ordering::Release);
     }
 }
