@@ -327,7 +327,7 @@ pub fn take_error() -> bool {
     true
 }
 
-/// Return true only after both linked lists have launched their final glyph.
+/// Return true only after all three linked lists have launched their final glyph.
 pub fn take_complete() -> bool {
     let status0 = read_mdma(0, CISR);
     let status1 = read_mdma(1, CISR);
@@ -347,13 +347,13 @@ pub fn take_complete() -> bool {
     true
 }
 
-/// Current glyph index from channel 0's source address.
+/// Current glyph index from the address sequencer's source address.
 pub fn current_glyph_index() -> u32 {
     let addresses = unsafe { core::ptr::addr_of!(ADDRESS_PAIRS.0).cast::<u32>() as u32 };
     read_mdma(1, CSAR).wrapping_sub(addresses) / 8
 }
 
-/// Abort both waiting or failed linked-list channels.
+/// Abort all waiting or failed linked-list channels.
 pub fn abort() {
     for channel in 0..=2 {
         let control = read_mdma(channel, CCR);
@@ -369,7 +369,7 @@ pub fn abort() {
     }
 }
 
-/// True while either channel is waiting for or executing a glyph update.
+/// True while any sequencer channel is waiting for or executing a glyph update.
 pub fn is_enabled() -> bool {
     (0..=2).any(|channel| read_mdma(channel, CCR) & CCR_ENABLE != 0)
 }
