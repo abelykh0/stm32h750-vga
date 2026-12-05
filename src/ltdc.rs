@@ -31,7 +31,8 @@ const CPU_HZ: u64 = 480_000_000;
 // APB1 is 120 MHz with its timer clock doubled to 240 MHz.
 const TIM2_CLOCK_HZ: u32 = 240_000_000;
 // 14.5 us from the LTDC event: 14.5 us * 240 MHz = 3,480 timer clocks.
-const TIM2_COMPARE_TICKS: u32 = 3_480;
+// Shift the CFBAR commit 0.5 us later, closer to active video but still in HBlank.
+const TIM2_COMPARE_TICKS: u32 = 3_600;
 const PIXEL_CLOCK_HZ: u64 = 148_500_000;
 const H_TOTAL: u64 =
     (H_SYNC + H_BACK_PORCH + H_ACTIVE + H_FRONT_PORCH) as u64;
