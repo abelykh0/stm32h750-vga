@@ -333,24 +333,7 @@ pub fn set_timing_diagnostic(
     max_cycles: u32,
     budget_cycles: u32,
     overruns: u32,
-    timer_last_ticks: u32,
-    timer_min_ticks: u32,
-    timer_max_ticks: u32,
-    timer_samples: u32,
-    timer_last_x: u32,
-    timer_min_x: u32,
-    timer_max_x: u32,
-    timer_last_y: u32,
-    switch_before_last_x: u32,
-    switch_before_min_x: u32,
-    switch_before_max_x: u32,
-    switch_before_last_y: u32,
-    switch_after_last_x: u32,
-    switch_after_min_x: u32,
-    switch_after_max_x: u32,
-    switch_after_last_y: u32,
     hblank_misses: u32,
-    timer_clock_hz: u32,
 ) {
     fn decimal(output: &mut [u8], value: u32) {
         let mut value = value;
@@ -367,22 +350,11 @@ pub fn set_timing_diagnostic(
             *digit = DIGITS[((value >> shift) & 0xF) as usize];
         }
     }
-    fn tenths_us(ticks: u32, clock_hz: u32) -> u32 {
-        if clock_hz == 0 {
-            return 0;
-        }
-        ((ticks as u64 * 10_000_000) / clock_hz as u64).min(999) as u32
-    }
-    fn write_time(output: &mut [u8], ticks: u32, clock_hz: u32) {
-        let value = tenths_us(ticks, clock_hz);
-        decimal(&mut output[..2], value / 10);
-        output[2] = b'.';
-        output[3] = b'0' + (value % 10) as u8;
-    }
 
     let (successes, failures, error_status) = crate::dma2d::glyph_diagnostics();
 
     // Row 1: stripe rendering budget and DMA2D/refill health.
+    // Keep the remaining cells blank so the diagnostic has a trailing separator.
     let mut render_line = [b' '; 64];
     render_line[0] = b'L';
     decimal(&mut render_line[1..5], last_cycles / 480);
@@ -401,69 +373,13 @@ pub fn set_timing_diagnostic(
     render_line[44..46].copy_from_slice(b"HB");
     decimal(&mut render_line[46..50], hblank_misses % 10_000);
 
-    // Row 2: TIM2 compare-interrupt latency and CPSR position captured in TIM2 ISR.
-    let mut timer_line = [b' '; 64];
-    timer_line[0..7].copy_from_slice(b"T last=");
-    write_time(&mut timer_line[7..11], timer_last_ticks, timer_clock_hz);
-    timer_line[11..14].copy_from_slice(b"us ");
-    timer_line[14..18].copy_from_slice(b"min=");
-    write_time(
-        &mut timer_line[18..22],
-        if timer_min_ticks == u32::MAX { 0 } else { timer_min_ticks },
-        timer_clock_hz,
-    );
-    timer_line[22..27].copy_from_slice(b" max=");
-    write_time(&mut timer_line[27..31], timer_max_ticks, timer_clock_hz);
-    timer_line[32..34].copy_from_slice(b"n=");
-    decimal(&mut timer_line[34..40], timer_samples % 1_000_000);
-    timer_line[41..43].copy_from_slice(b"x=");
-    decimal(&mut timer_line[43..47], timer_last_x % 10_000);
-    timer_line[47] = b'/';
-    decimal(
-        &mut timer_line[48..52],
-        if timer_min_x == u32::MAX { 0 } else { timer_min_x % 10_000 },
-    );
-    timer_line[52] = b'/';
-    decimal(&mut timer_line[53..57], timer_max_x % 10_000);
-    timer_line[58..60].copy_from_slice(b"y=");
-    decimal(&mut timer_line[60..64], timer_last_y % 10_000);
-
-    // Row 3: raster position immediately before CFBAR write and after IMR reload.
-    // Keep a trailing blank after the diagnostic text to separate it from adjacent text.
-    let mut switch_line = [b' '; 64];
-    switch_line[0..4].copy_from_slice(b"SW b");
-    switch_line[4..7].copy_from_slice(b"X=");
-    decimal(&mut switch_line[7..10], switch_before_last_x % 1000);
-    switch_line[10] = b'/';
-    decimal(&mut switch_line[11..14], if switch_before_min_x == u32::MAX { 0 } else { switch_before_min_x % 1000 });
-    switch_line[14] = b'/';
-    decimal(&mut switch_line[15..18], switch_before_max_x % 1000);
-    switch_line[19..21].copy_from_slice(b"Y=");
-    decimal(&mut switch_line[21..24], switch_before_last_y % 1000);
-    switch_line[25..27].copy_from_slice(b"aX");
-    switch_line[27] = b'=';
-    decimal(&mut switch_line[28..31], switch_after_last_x % 1000);
-    switch_line[31] = b'/';
-    decimal(&mut switch_line[32..35], if switch_after_min_x == u32::MAX { 0 } else { switch_after_min_x % 1000 });
-    switch_line[35] = b'/';
-    decimal(&mut switch_line[36..39], switch_after_max_x % 1000);
-    switch_line[40..42].copy_from_slice(b"Y=");
-    decimal(&mut switch_line[42..45], switch_after_last_y % 1000);
-    // switch_line[45] and the remaining cells stay blank, including the required separator.
-
     let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
-    for (row, line) in [
-        (1usize, render_line),
-        (2usize, timer_line),
-        (3usize, switch_line),
-    ] {
-        let row_start = row * TEXT_COLUMNS;
-        for (column, character) in line.into_iter().enumerate() {
-            let cell = &mut cells[row_start + column];
-            cell.character = character;
-            cell.foreground = 0xFFFF;
-            cell.background = 0x0010;
-        }
+    let row_start = TEXT_COLUMNS;
+    for (column, character) in render_line.into_iter().enumerate() {
+        let cell = &mut cells[row_start + column];
+        cell.character = character;
+        cell.foreground = 0xFFFF;
+        cell.background = 0x0010;
     }
 }
 
