@@ -22,7 +22,7 @@ const CTBR: usize = CHANNEL0 + 0x28;
 const CMAR: usize = CHANNEL0 + 0x30;
 const CMDR: usize = CHANNEL0 + 0x34;
 
-const COMMANDS_PER_STRIPE: usize = 10;
+const COMMANDS_PER_STRIPE: usize = 1;
 const COMMAND_WORDS: usize = 18;
 const COMMAND_BYTES: usize = COMMAND_WORDS * 4;
 const NODE_WORDS: usize = 10;
@@ -128,11 +128,8 @@ pub fn prepare_command(index: usize, command: &[u32; COMMAND_WORDS]) -> bool {
     true
 }
 
-/// Arm the ten-glyph linked list and issue the initial software request.
-///
-/// MDMA writes the first command immediately. It then loads one descriptor
-/// after each block and waits for the next DMA2D_TC request. The final node
-/// has a null link, so MDMA disables itself after launching glyph nine.
+/// Arm one DMA2D register command and issue a single MDMA software request.
+/// Linked-list and peripheral-request chaining are deliberately disabled here.
 pub fn arm_glyph_chain() -> bool {
     let rcc = unsafe { &*pac::RCC::ptr() };
     rcc.ahb3enr.modify(|_, w| w.mdmaen().set_bit());
@@ -142,45 +139,16 @@ pub fn arm_glyph_chain() -> bool {
         return false;
     }
 
-    let commands = unsafe { core::ptr::addr_of_mut!(COMMANDS.0).cast::<u32>() };
-    let nodes = unsafe { core::ptr::addr_of_mut!(NODES).cast::<LinkNode>() };
-
-    // Nodes 0..8 launch glyphs 1..9. Each node is the ten-word MDMA
-    // linked-list structure defined by RM0433, with its next pointer in CLAR.
-    for command_index in 1..COMMANDS_PER_STRIPE {
-        let node = unsafe { nodes.add(command_index - 1) };
-        let next = if command_index + 1 < COMMANDS_PER_STRIPE {
-            unsafe { nodes.add(command_index) as u32 }
-        } else {
-            0
-        };
-        let command = unsafe { commands.add(command_index * COMMAND_WORDS) };
-        let words = [
-            MDMA_TCR_HARDWARE,                 // CTCR
-            COMMAND_BYTES as u32,              // CBNDTR
-            command as u32,                    // CSAR
-            (pac::DMA2D::ptr() as u32) + 0x44, // CDAR: NLR, decrement to CR
-            0,                                 // CBRUR
-            next,                              // CLAR
-            MDMA_TBR_DMA2D_TC,                 // CTBR
-            0,                                 // Reserved
-            0,                                 // CMAR
-            0,                                 // CMDR
-        ];
-        unsafe { copy_nonoverlapping(words.as_ptr(), (*node).0.as_mut_ptr(), NODE_WORDS) };
-    }
-
+    let command = unsafe { core::ptr::addr_of_mut!(COMMANDS.0).cast::<u32>() };
     cortex_m::asm::dsb();
 
-    // Initial transfer is glyph zero, initiated by SWRQ. The first linked
-    // node switches SWRM off and selects the DMA2D_TC hardware request.
     write_mdma(CIFCR, CIFCR_CLEAR_ALL);
     write_mdma(CTCR, MDMA_TCR_SOFTWARE);
     write_mdma(CBNDTR, COMMAND_BYTES as u32);
-    write_mdma(CSAR, commands as u32);
+    write_mdma(CSAR, command as u32);
     write_mdma(CDAR, (pac::DMA2D::ptr() as u32) + 0x44);
     write_mdma(CBRUR, 0);
-    write_mdma(CLAR, nodes as u32);
+    write_mdma(CLAR, 0);
     write_mdma(CTBR, 0);
     write_mdma(CMAR, 0);
     write_mdma(CMDR, 0);
@@ -206,7 +174,7 @@ pub fn take_error() -> bool {
     true
 }
 
-/// Return true when the ten-glyph linked list completed.
+/// Return true when the single MDMA command completed.
 pub fn take_complete() -> bool {
     let status = read_mdma(CISR);
     if status & CISR_CHANNEL_TRANSFER_COMPLETE == 0 {
