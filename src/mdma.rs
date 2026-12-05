@@ -29,7 +29,6 @@ const NODE_WORDS: usize = 10;
 
 const CCR_ENABLE: u32 = 1;
 const CCR_SWRQ: u32 = 1 << 17;
-const CCR_TRANSFER_COMPLETE_INTERRUPT: u32 = 1 << 4;
 const CISR_TRANSFER_ERROR: u32 = 1 << 0;
 const CISR_CHANNEL_TRANSFER_COMPLETE: u32 = 1 << 1;
 const CIFCR_CLEAR_ALL: u32 = 0x1F;
