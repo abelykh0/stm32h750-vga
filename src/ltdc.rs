@@ -64,26 +64,6 @@ static PENDING_CFBAR: AtomicU32 = AtomicU32::new(0);
 static RTC_READY: AtomicU32 = AtomicU32::new(0);
 
 
-// TIM5 runs continuously from the 240 MHz APB1 timer clock. Unlike DWT,
- // it continues advancing while the Cortex-M7 sleeps in WFI.
-fn configure_timebase() {
-    let rcc = unsafe { &*pac::RCC::ptr() };
-    rcc.apb1lenr.modify(|_, w| w.tim5en().set_bit());
-
-    let timer = unsafe { &*pac::TIM5::ptr() };
-    timer.cr1.write(|w| w.cen().clear_bit());
-    timer.psc.write(|w| w.psc().bits(0));
-    timer.arr.write(|w| w.arr().bits(u32::MAX));
-    timer.egr.write(|w| w.ug().set_bit());
-    timer.cnt.write(|w| w.cnt().bits(0));
-    timer.cr1.modify(|_, w| w.cen().set_bit());
-}
-
-#[inline(always)]
-fn timebase_count() -> u32 {
-    unsafe { &*pac::TIM5::ptr() }.cnt.read().bits()
-}
-
 fn configure_timer2() {
     let rcc = unsafe { &*pac::RCC::ptr() };
     rcc.apb1lenr.modify(|_, w| w.tim2en().set_bit());
@@ -300,7 +280,6 @@ pub fn init(
         pixel_clock_pol: true,
     });
 
-    configure_timebase();
     configure_timer2();
 
     let (blue_framebuffer, red_framebuffer) = prepare_framebuffers();
@@ -355,20 +334,16 @@ fn TIM2() {
         // never from the foreground loop. The CFBAR commit above stays first.
         crate::ltdc::service_buffer_updates();
 
-        // TIM5 is a wall-time reference and keeps counting during WFI.
-        let now = timebase_count();
+        // Sample once per confirmed RTC second. The RTC supplies wall time;
+        // DWT supplies active Cortex-M7 cycles at the configured 480 MHz rate.
         if RTC_READY.load(Ordering::Relaxed) != 0 && crate::rtc::second_boundary() {
-            crate::cpu::record_rtc_second_boundary(now);
-            let cycles = crate::cpu::cycles_per_rtc_second();
-            if cycles != 0 {
-                crate::font::set_cycles_per_second(cycles);
+            crate::font::set_cycles_per_second(crate::cpu::CORE_CLOCK_HZ);
+            if let Some(free_percent) = crate::cpu::sample_free_percent() {
+                crate::font::set_cpu_free_percent(free_percent);
             }
             if let Some((hours, minutes, seconds)) = crate::rtc::read_time() {
                 crate::font::set_clock_time(hours, minutes, seconds);
             }
-        }
-        if let Some(free_percent) = crate::cpu::sample_free_percent(now) {
-            crate::font::set_cpu_free_percent(free_percent);
         }
     }
     crate::cpu::record_interrupt(irq_start);
