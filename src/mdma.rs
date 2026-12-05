@@ -66,7 +66,7 @@ const MDMA_TCR: u32 =
     | (0b10 << 8) // SINCOS: 32-bit source increment
     | (0b10 << 6) // DSIZE: 32-bit
     | (0b10 << 4) // SSIZE: 32-bit
-    | (0b11 << 2) // DINC: decrement
+    | (0b10 << 2) // DINC: decrement (DINC=10; DINCOS=10 selects word stride)
     | 0b10; // SINC: increment
 
 // MDMA uses its AXI master port for peripheral-register accesses and
