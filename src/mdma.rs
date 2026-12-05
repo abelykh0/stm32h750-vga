@@ -69,9 +69,10 @@ const MDMA_TCR: u32 =
     | (0b11 << 2) // DINC: decrement
     | 0b10; // SINC: increment
 
-// DMA2D is on the AHB destination bus; command words reside in AXI SRAM.
-// TSEL=0x19 is the DMA2D transfer-complete request.
-const MDMA_TBR: u32 = (1 << 17) | 0x19;
+// MDMA uses its AXI master port for peripheral-register accesses and
+// ordinary SRAM. The AHB master port is only for Cortex-M7 TCM accesses.
+// TSEL=0x19 is the DMA2D transfer-complete request; DBUS and SBUS stay 0.
+const MDMA_TBR: u32 = 0x19;
 const MDMA_CCR: u32 = (0b10 << 6) | CCR_ENABLE; // high priority, enabled
 
 #[repr(align(32))]
