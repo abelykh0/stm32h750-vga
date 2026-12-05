@@ -85,9 +85,16 @@ pub fn run_benchmark() -> ! {
             "bne 2b",
             "b 2b",
             counter = in("r4") counter,
-            clobber_abi("C"),
-            options(noreturn, nostack),
+            out("r0") _,
+            out("r1") _,
+            out("r2") _,
+            out("r3") _,
+            options(nostack),
         );
+    }
+    // The assembly branches forever; this is only the compiler-visible fallback.
+    loop {
+        core::hint::spin_loop();
     }
 }
 
