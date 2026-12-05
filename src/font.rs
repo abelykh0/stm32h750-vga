@@ -206,20 +206,29 @@ pub fn init() {
 }
 
 
-/// Display RTC source, LSE readiness, prescalers, and measured SSR ticks on row 3.
-pub fn set_rtc_diagnostics(source: u8, lse_ready: bool, prediv_a: u16, prediv_s: u16, ssr_delta: u16) {
+/// Display RTC source, LSE readiness, prescalers, measured SSR ticks,
+/// and calendar-second rollovers on row 3.
+pub fn set_rtc_diagnostics(
+    source: u8,
+    lse_ready: bool,
+    prediv_a: u16,
+    prediv_s: u16,
+    ssr_ticks: u16,
+    calendar_seconds: u8,
+) {
     let mut text = [b' '; 48];
-    let prefix = b"RTC SRC=";
-    text[..prefix.len()].copy_from_slice(prefix);
+    text[..8].copy_from_slice(b"RTC SRC=");
     text[8] = b'0' + source.min(9);
-    text[9..14].copy_from_slice(b" LSE=");
+    text[9..15].copy_from_slice(b" LSE=");
     text[14] = if lse_ready { b'1' } else { b'0' };
     text[15..18].copy_from_slice(b" A=");
-    write_decimal(&mut text, 18, prediv_a);
-    text[22..25].copy_from_slice(b" S=");
-    write_decimal(&mut text, 25, prediv_s);
-    text[30..36].copy_from_slice(b" dSSR=");
-    write_decimal(&mut text, 36, ssr_delta);
+    write_decimal(&mut text, 18, prediv_a, 3);
+    text[21..24].copy_from_slice(b" S=");
+    write_decimal(&mut text, 24, prediv_s, 3);
+    text[27..30].copy_from_slice(b" T=");
+    write_decimal(&mut text, 30, ssr_ticks, 4);
+    text[34..37].copy_from_slice(b" C=");
+    write_decimal(&mut text, 37, calendar_seconds as u16, 2);
 
     let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
     let start = 3 * TEXT_COLUMNS;
@@ -231,13 +240,15 @@ pub fn set_rtc_diagnostics(source: u8, lse_ready: bool, prediv_a: u16, prediv_s:
     }
 }
 
-fn write_decimal(buffer: &mut [u8], start: usize, value: u16) {
-    let hundreds = value / 100;
-    let tens = (value / 10) % 10;
-    let units = value % 10;
-    buffer[start] = b'0' + hundreds as u8;
-    buffer[start + 1] = b'0' + tens as u8;
-    buffer[start + 2] = b'0' + units as u8;
+fn write_decimal(buffer: &mut [u8], start: usize, value: u16, width: usize) {
+    let mut divisor = 1u16;
+    for _ in 1..width {
+        divisor *= 10;
+    }
+    for offset in 0..width {
+        buffer[start + offset] = b'0' + ((value / divisor) % 10) as u8;
+        divisor /= 10;
+    }
 }
 
 /// Display the sampled CPU-free percentage in white on black at the end of row 4.
