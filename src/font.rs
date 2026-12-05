@@ -540,8 +540,8 @@ fn stop_failed_mdma_stripe() {
     let _ = configure_async_renderer();
 }
 
-/// Service the MDMA chain and the final DMA2D completion; no per-glyph
-/// foreground launch is required.
+/// Service MDMA/DMA2D completion from the stripe timer interrupt; no
+/// per-glyph foreground launch or polling loop is required.
 pub fn service_async_stripe() -> bool {
     use core::sync::atomic::Ordering;
     if ASYNC_STRIPE_ACTIVE.load(Ordering::Acquire) == 0 {
