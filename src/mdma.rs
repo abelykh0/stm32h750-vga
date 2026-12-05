@@ -151,7 +151,10 @@ pub fn arm_glyph_chain() -> bool {
     write_mdma(CLAR, 0);
     // DMA2D registers are on the AHB destination bus; commands are in AXI SRAM.
     // SWRM makes TSEL irrelevant, but DBUS must still select AHB.
-    write_mdma(CTBR, 1 << 17);
+    // DMA2D is mapped in the D1 AHB3 peripheral window. Route the MDMA
+    // destination through its system/AXI master port; the MDMA AHB/TCM
+    // destination port does not reach this peripheral window.
+    write_mdma(CTBR, 0);
     write_mdma(CMAR, 0);
     write_mdma(CMDR, 0);
     cortex_m::asm::dsb();
