@@ -227,7 +227,7 @@ pub fn init(
     let gpiod = gpiod.split(ccdr.peripheral.GPIOD);
     let gpioe = gpioe.split(ccdr.peripheral.GPIOE);
 
-    // PE3 is the board LED; PA1 is reserved by the board and is not used as LTDC_R2.
+    // PE3 is the board LED
     let led = gpioe.pe3.into_push_pull_output();
 
     // RGB data pins use AF14, push-pull, no pull-up/down, very-high speed.
