@@ -333,6 +333,9 @@ pub fn set_timing_diagnostic(
     max_cycles: u32,
     _budget_cycles: u32,
     _overruns: u32,
+    timer_min_ticks: u32,
+    timer_max_ticks: u32,
+    timer_clock_hz: u32,
 ) {
     fn decimal(output: &mut [u8], value: u32) {
         let mut value = value;
@@ -351,7 +354,7 @@ pub fn set_timing_diagnostic(
     }
 
     let (successes, failures, error_status) = crate::dma2d::glyph_diagnostics();
-    let mut line = [b' '; 30];
+    let mut line = [b' '; 40];
     line[0] = b'L';
     decimal(&mut line[1..5], last_cycles / 480);
     line[6] = b'M';
@@ -362,6 +365,23 @@ pub fn set_timing_diagnostic(
     decimal(&mut line[20..23], failures % 1000);
     line[24..26].copy_from_slice(b"IS");
     hex(&mut line[26..30], error_status);
+
+    // TIM2 measures LTDC-ISR-entry to first observation of the target line.
+    // Display the lifetime min/max in microseconds with 0.1 us resolution.
+    let min_tenths_us = if timer_min_ticks == u32::MAX {
+        0
+    } else {
+        timer_min_ticks.saturating_mul(10_000_000) / timer_clock_hz
+    };
+    let max_tenths_us = timer_max_ticks.saturating_mul(10_000_000) / timer_clock_hz;
+    line[30] = b'T';
+    decimal(&mut line[31..33], (min_tenths_us / 10).min(99));
+    line[33] = b'.';
+    line[34] = b'0' + (min_tenths_us % 10) as u8;
+    line[35] = b'-';
+    decimal(&mut line[36..38], (max_tenths_us / 10).min(99));
+    line[38] = b'.';
+    line[39] = b'0' + (max_tenths_us % 10) as u8;
 
     let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
     let row_start = TEXT_COLUMNS;
