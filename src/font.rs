@@ -441,6 +441,7 @@ pub fn set_mdma_diagnostics() {
         (b'F', MDMA_FALLBACKS.load(Ordering::Relaxed)),
         (b'G', MDMA_GLYPH_FAILURES.load(Ordering::Relaxed)),
         (b'L', MDMA_NEXT_LAUNCH_FAILURES.load(Ordering::Relaxed)),
+        (b'R', crate::ltdc::refill_request_dropped()),
     ];
     let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
     let mut column = 40usize;
