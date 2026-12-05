@@ -562,20 +562,18 @@ pub fn begin_mdma_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
     let cells = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) };
     let first = cells[row * TEXT_COLUMNS];
 
-    // Current rows use one foreground/background pair. Glyph zero installs
-    // those colors; later MDMA updates only the two addresses and CR.START.
+    // Each glyph has independent colors; MDMA updates both color registers
+    // before changing its addresses and issuing CR.START.
     for column in 1..TEXT_COLUMNS {
         let cell = cells[row * TEXT_COLUMNS + column];
-        if cell.foreground != first.foreground || cell.background != first.background {
-            ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
-            return false;
-        }
         let source = GLYPHS_A4[(cell.character - 32) as usize].as_ptr();
         let destination = unsafe { buffer.add(column * CELL_WIDTH) };
         let start_word = crate::dma2d::async_a4_glyph_start_word(
             column + 1 == TEXT_COLUMNS,
         );
-        if !crate::mdma::prepare_glyph(column, source, destination, start_word) {
+        if !crate::mdma::prepare_glyph(
+            column, source, destination, cell.foreground, cell.background, start_word,
+        ) {
             ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
             return false;
         }
