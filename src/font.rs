@@ -602,7 +602,6 @@ pub fn begin_mdma_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
     }
 
     let first = cells[row * TEXT_COLUMNS];
-    let first_source = GLYPHS_A4[(first.character - 32) as usize].as_ptr();
     crate::dma2d::set_expected_glyph(first_source, 0);
     ASYNC_STRIPE_BUFFER.store(buffer as u32, Ordering::Relaxed);
     ASYNC_STRIPE_ROW.store(stripe_index as u32, Ordering::Relaxed);
@@ -612,9 +611,7 @@ pub fn begin_mdma_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
 
     crate::dma2d::set_mdma_diagnostic_active(true);
     if !crate::dma2d::mark_async_glyph_chain_started() {
-        crate::dma2d::set_mdma_diagnostic_active(false);
         ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
-        MDMA_ARM_FAILED.fetch_add(1, Ordering::Relaxed);
         return false;
     }
 
@@ -630,7 +627,6 @@ pub fn begin_mdma_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
         crate::dma2d::set_mdma_diagnostic_active(false);
         crate::dma2d::reset_async_glyph_state();
         ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
-        MDMA_ARM_FAILED.fetch_add(1, Ordering::Relaxed);
         return false;
     }
 
