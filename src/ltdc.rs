@@ -27,17 +27,11 @@ const BYTES_PER_PIXEL: usize = 2;
 const FRAMEBUFFER_WIDTH: usize = H_ACTIVE as usize;
 const STRIPE_HEIGHT: usize = crate::font::CELL_HEIGHT;
 const STRIPE_COUNT: u16 = crate::font::TEXT_ROWS as u16;
-const CPU_HZ: u64 = 480_000_000;
 // APB1 is 120 MHz with its timer clock doubled to 240 MHz.
 const TIM2_CLOCK_HZ: u32 = 240_000_000;
 // 26.625 us from the LTDC event: 26.625 us * 240 MHz = 6,390 timer clocks.
 // Midpoint between the small right-side artifact at 26.25 us and left-side artifact at 27 us.
 const TIM2_COMPARE_TICKS: u32 = 6_390;
-const PIXEL_CLOCK_HZ: u64 = 148_500_000;
-const H_TOTAL: u64 =
-    (H_SYNC + H_BACK_PORCH + H_ACTIVE + H_FRONT_PORCH) as u64;
-const STRIPE_BUDGET_CYCLES: u32 =
-    ((STRIPE_HEIGHT as u64 * H_TOTAL * CPU_HZ) / PIXEL_CLOCK_HZ) as u32;
 
 // Keep the text grid, glyph geometry, and LTDC active area in lockstep.
 const _: () = assert!(crate::font::TEXT_COLUMNS * crate::font::CELL_WIDTH == H_ACTIVE as usize);
@@ -59,11 +53,6 @@ static RED_BUFFER_ADDRESS: AtomicU32 = AtomicU32::new(0);
 // Monotonic stripe number: do not reset the color sequence at frame boundaries.
 static TOTAL_STRIPES: AtomicU32 = AtomicU32::new(0);
 static PENDING_REFILL: AtomicU32 = AtomicU32::new(0);
-static REFILL_OVERRUNS: AtomicU32 = AtomicU32::new(0);
-static HBLANK_MISSES: AtomicU32 = AtomicU32::new(0);
-static LAST_DRAW_CYCLES: AtomicU32 = AtomicU32::new(0);
-static MAX_DRAW_CYCLES: AtomicU32 = AtomicU32::new(0);
-static LAST_DIAG_UPDATE_CYCLES: AtomicU32 = AtomicU32::new(0);
 // Framebuffer address staged by LTDC and committed by the timed compare ISR.
 static PENDING_CFBAR: AtomicU32 = AtomicU32::new(0);
 
@@ -125,28 +114,7 @@ pub fn service_buffer_updates() {
     let stripe_index = ((request >> 8) & 0x3F) as u16;
     let buffer = buffer_address as *mut u16;
     // Render all 24 rows directly into the inactive stripe buffer.
-    let draw_cycles = crate::font::draw_stripe(buffer, stripe_index);
-    // Exclude the CPU-rendered diagnostic row from DMA2D stripe timing.
-    if stripe_index != 1 {
-        LAST_DRAW_CYCLES.store(draw_cycles, Ordering::Relaxed);
-        MAX_DRAW_CYCLES.fetch_max(draw_cycles, Ordering::Relaxed);
-    }
-    let max_cycles = MAX_DRAW_CYCLES.load(Ordering::Relaxed);
-    // Keep the text-buffer diagnostic readable: update it at most once per second.
-    let now = cortex_m::peripheral::DWT::cycle_count();
-    let previous = LAST_DIAG_UPDATE_CYCLES.load(Ordering::Relaxed);
-    if now.wrapping_sub(previous) >= CPU_HZ as u32
-        && LAST_DIAG_UPDATE_CYCLES
-            .compare_exchange(previous, now, Ordering::Relaxed, Ordering::Relaxed)
-            .is_ok()
-    {
-        crate::font::set_timing_diagnostic(
-            LAST_DRAW_CYCLES.load(Ordering::Relaxed),
-            max_cycles,
-            STRIPE_BUDGET_CYCLES,
-            REFILL_OVERRUNS.load(Ordering::Relaxed),
-            HBLANK_MISSES.load(Ordering::Relaxed),
-        );    }
+    crate::font::draw_stripe(buffer, stripe_index);
 }
 fn reload_immediately(display: &hal_ltdc::Ltdc) {
     display.inner().srcr.write(|w| w.imr().set_bit());
@@ -290,14 +258,6 @@ pub fn init(
     RED_BUFFER_ADDRESS.store(red_framebuffer, Ordering::Relaxed);
     TOTAL_STRIPES.store(0, Ordering::Relaxed);
     PENDING_REFILL.store(0, Ordering::Relaxed);
-    REFILL_OVERRUNS.store(0, Ordering::Relaxed);
-    HBLANK_MISSES.store(0, Ordering::Relaxed);
-    LAST_DRAW_CYCLES.store(0, Ordering::Relaxed);
-    MAX_DRAW_CYCLES.store(0, Ordering::Relaxed);
-    LAST_DIAG_UPDATE_CYCLES.store(
-        cortex_m::peripheral::DWT::cycle_count(),
-        Ordering::Relaxed,
-    );
     // Start the first frame at row zero of the red stripe buffer.
     configure_layer(&display, red_framebuffer);
 
@@ -377,12 +337,7 @@ fn LTDC() {
         let request = 0x8000_0000
             | (refill_is_blue as u32)
             | ((next_stripe as u32) << 8);
-        if PENDING_REFILL
-            .compare_exchange(0, request, Ordering::AcqRel, Ordering::Relaxed)
-            .is_err()
-        {
-            REFILL_OVERRUNS.fetch_add(1, Ordering::Relaxed);
-        }
+        let _ = PENDING_REFILL.compare_exchange(0, request, Ordering::AcqRel, Ordering::Relaxed);
 
         // The line-22 event starts TIM2. Its compare commits CFBAR during
         // the following line's horizontal blanking, before that line's
