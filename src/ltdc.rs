@@ -165,6 +165,7 @@ pub fn service_buffer_updates() {
             TIMER_LAST_X.load(Ordering::Relaxed),
             TIMER_MIN_X.load(Ordering::Relaxed),
             TIMER_MAX_X.load(Ordering::Relaxed),
+            TIMER_LAST_Y.load(Ordering::Relaxed),
             HBLANK_MISSES.load(Ordering::Relaxed),
             TIM2_CLOCK_HZ,
         );
