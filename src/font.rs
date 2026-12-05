@@ -590,13 +590,12 @@ pub fn begin_async_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
     true
 }
 
-fn fallback_async_stripe(buffer: *mut u16, row: u16) {
+fn stop_failed_async_stripe() {
     MDMA_FALLBACKS.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
     crate::mdma::abort();
     ASYNC_MDMA_PHASE.store(0, core::sync::atomic::Ordering::Release);
     ASYNC_DMA2D_DONE.store(0, core::sync::atomic::Ordering::Release);
     ASYNC_STRIPE_ACTIVE.store(0, core::sync::atomic::Ordering::Release);
-    draw_stripe(buffer, row);
     crate::dma2d::reset_async_glyph_state();
     let _ = configure_async_renderer();
 }
@@ -614,7 +613,7 @@ pub fn service_async_stripe() -> bool {
 
     if crate::mdma::take_error() {
         MDMA_ERRORS.fetch_add(1, Ordering::Relaxed);
-        fallback_async_stripe(buffer, row);
+        stop_failed_async_stripe();
         return true;
     }
 
