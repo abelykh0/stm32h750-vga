@@ -121,7 +121,3 @@ pub fn abort() {
     write_mdma(CIFCR, CIFCR_CLEAR_ALL);
 }
 
-/// True while MDMA is still waiting for, or executing, the DMA2D request.
-pub fn is_enabled() -> bool {
-    read_mdma(CCR) & CCR_ENABLE != 0
-}
