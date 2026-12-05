@@ -515,14 +515,6 @@ pub fn configure_async_renderer() -> bool {
 /// DMA2D_TC-triggered MDMA block to program and launch glyph 1. The remaining
 /// glyphs continue through the known-good interrupt-driven CPU pipeline.
 pub fn begin_async_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
-    // Keep the diagnostic row on the synchronous renderer for now. Its
-    // frequently changing, mixed-color fields make it a poor target for
-    // debugging the asynchronous DMA2D/MDMA path. Returning false lets the
-    // existing caller draw the complete row synchronously.
-    if stripe_index == 4 {
-        return false;
-    }
-
     if buffer.is_null() || stripe_index as usize >= TEXT_ROWS
         || ASYNC_STRIPE_ACTIVE
             .compare_exchange(0, 1, core::sync::atomic::Ordering::AcqRel,
@@ -536,11 +528,6 @@ pub fn begin_async_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
     let cells = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) };
     let first = cells[row * TEXT_COLUMNS];
     let second = cells[row * TEXT_COLUMNS + 1];
-    if second.foreground != cells[0].foreground || second.background != cells[0].background {
-        ASYNC_STRIPE_ACTIVE.store(0, core::sync::atomic::Ordering::Release);
-        return false;
-    }
-
     ASYNC_STRIPE_BUFFER.store(buffer as u32, core::sync::atomic::Ordering::Relaxed);
     ASYNC_STRIPE_ROW.store(stripe_index as u32, core::sync::atomic::Ordering::Relaxed);
     ASYNC_STRIPE_COLUMN.store(0, core::sync::atomic::Ordering::Relaxed);
