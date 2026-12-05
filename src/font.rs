@@ -388,7 +388,7 @@ pub fn set_cpu_usage(percent: u8) {
         let cell = &mut cells[4 * TEXT_COLUMNS + 20 + offset];
         cell.character = character;
         cell.foreground = 0xFFFF;
-        cell.background = 0x001F;
+        cell.background = 0x0000;
     }
 }
 
@@ -442,7 +442,7 @@ pub fn set_mdma_diagnostics() {
         let cell = &mut cells[4 * TEXT_COLUMNS + column];
         cell.character = character;
         cell.foreground = 0xFFFF;
-        cell.background = 0x001F;
+        cell.background = 0x0000;
         column += 1;
     }
     for (label, value) in values {
@@ -457,7 +457,7 @@ pub fn set_mdma_diagnostics() {
             let cell = &mut cells[4 * TEXT_COLUMNS + column];
             cell.character = character;
             cell.foreground = 0xFFFF;
-            cell.background = 0x001F;
+            cell.background = 0x0000;
             column += 1;
         }
     }
