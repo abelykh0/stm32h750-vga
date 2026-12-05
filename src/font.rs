@@ -374,14 +374,6 @@ pub fn set_clock_time(hours: u8, minutes: u8, seconds: u8) {
     }
 }
 
-static CPU_PERCENT: core::sync::atomic::AtomicU32 =
-    core::sync::atomic::AtomicU32::new(0);
-
-/// Save the latest CPU occupancy for the dedicated diagnostic row.
-pub fn set_cpu_usage(percent: u8) {
-    CPU_PERCENT.store(percent.min(100) as u32, core::sync::atomic::Ordering::Relaxed);
-}
-
 static MDMA_ARMED: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 static MDMA_ARM_FAILED: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 static MDMA_HANDOFF: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
@@ -407,115 +399,7 @@ static ASYNC_DMA2D_DONE: core::sync::atomic::AtomicU32 =
     core::sync::atomic::AtomicU32::new(0);
 
 
-fn append_mdma_diag_word(extra: &mut [u8; 54], pos: &mut usize, label: u8, value: u32) {
-    let hex = |n: u32| -> u8 {
-        if n < 10 { b'0' + n as u8 } else { b'A' + (n - 10) as u8 }
-    };
-    extra[*pos] = label;
-    *pos += 1;
-    for shift in (0..8).rev() {
-        extra[*pos] = hex((value >> (shift * 4)) & 0xF);
-        *pos += 1;
-    }
-    extra[*pos] = b' ';
-    *pos += 1;
-}
-
-/// Rebuild the complete diagnostic row from column zero.
-pub fn set_mdma_diagnostics() {
-    use core::sync::atomic::Ordering;
-    let (glyph_successes, glyph_failures, glyph_error_status) =
-        crate::dma2d::glyph_diagnostics();
-    let values = [
-        (b'A', MDMA_ARMED.load(Ordering::Relaxed)),
-        (b'Q', MDMA_ARM_FAILED.load(Ordering::Relaxed)),
-        (b'H', MDMA_HANDOFF.load(Ordering::Relaxed)),
-        (b'E', MDMA_ERRORS.load(Ordering::Relaxed)),
-        (b'T', MDMA_TIMEOUTS.load(Ordering::Relaxed)),
-        (b'F', MDMA_FALLBACKS.load(Ordering::Relaxed)),
-        (b'G', MDMA_GLYPH_FAILURES.load(Ordering::Relaxed)),
-        (b'L', MDMA_NEXT_LAUNCH_FAILURES.load(Ordering::Relaxed)),
-        (b'R', crate::ltdc::refill_request_dropped()),
-        (b'I', glyph_successes),
-        (b'J', ASYNC_STRIPE_COLUMN.load(Ordering::Relaxed)),
-        (b'P', ASYNC_MDMA_PHASE.load(Ordering::Relaxed)),
-        (b'Z', glyph_error_status),
-    ];
-    let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
-    let mut column = 0usize;
-    let cpu = CPU_PERCENT.load(Ordering::Relaxed).min(100) as u8;
-    let cpu_text = [
-        b'C', b'P', b'U', b' ',
-        b'0' + cpu / 10,
-        b'0' + cpu % 10,
-        b'%',
-    ];
-    for character in cpu_text {
-        let cell = &mut cells[4 * TEXT_COLUMNS + column];
-        cell.character = character;
-        cell.foreground = 0xFFFF;
-        cell.background = 0x0000;
-        column += 1;
-    }
-    let separator = &mut cells[4 * TEXT_COLUMNS + column];
-    separator.character = b' ';
-    separator.foreground = 0xFFFF;
-    separator.background = 0x0000;
-    column += 1;
-    let (mdma_cisr, mdma_cesr) = crate::mdma::last_error_registers();
-    let (ctcr, cbndtr, csar, cdar) = crate::mdma::last_transfer_registers();
-    let hex = |value: u32| -> u8 {
-        if value < 10 { b'0' + value as u8 } else { b'A' + (value - 10) as u8 }
-    };
-    let mut extra = [b' '; 54];
-    let mut pos = 0usize;
-    extra[pos] = b'M'; pos += 1;
-    extra[pos] = hex((mdma_cisr >> 4) & 0xF); pos += 1;
-    extra[pos] = hex(mdma_cisr & 0xF); pos += 1;
-    extra[pos] = b' '; pos += 1;
-    extra[pos] = b'X'; pos += 1;
-    for shift in (0..8).rev() {
-        extra[pos] = hex((mdma_cesr >> (shift * 4)) & 0xF);
-        pos += 1;
-    }
-    extra[pos] = b' '; pos += 1;
-    append_mdma_diag_word(&mut extra, &mut pos, b'C', ctcr);
-    append_mdma_diag_word(&mut extra, &mut pos, b'B', cbndtr);
-    append_mdma_diag_word(&mut extra, &mut pos, b'S', csar);
-    append_mdma_diag_word(&mut extra, &mut pos, b'D', cdar);
-    for character in extra[..pos].iter().copied() {
-        let cell = &mut cells[4 * TEXT_COLUMNS + column];
-        cell.character = character;
-        cell.foreground = 0xFFFF;
-        cell.background = 0x0000;
-        column += 1;
-    }
-    // Six hex digits per counter keep all diagnostics on this one row.
-    // Values are displayed modulo 2^24; the live counters remain 32-bit.
-    for (label, value) in values {
-        let mut digits = [b' '; 7];
-        digits[0] = label;
-        for index in 0..6 {
-            digits[index + 1] = hex((value >> ((5 - index) * 4)) & 0xF);
-        }
-        for character in digits {
-            let cell = &mut cells[4 * TEXT_COLUMNS + column];
-            cell.character = character;
-            cell.foreground = 0xFFFF;
-            cell.background = 0x0000;
-            column += 1;
-        }
-    }
-    while column < TEXT_COLUMNS {
-        let cell = &mut cells[4 * TEXT_COLUMNS + column];
-        cell.character = b' ';
-        cell.foreground = 0xFFFF;
-        cell.background = 0x0000;
-        column += 1;
-    }
-}
-
-/// Install the fixed-format/color DMA2D setup after synchronous startup draws.
+/// Install the fixed-format/color DMA2D setup before the first MDMA stripe.
 pub fn configure_async_renderer() -> bool {
     let cells = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) };
     let first = cells[0];
@@ -541,14 +425,27 @@ pub fn begin_async_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
     }
 
     let row = stripe_index as usize;
-    // Do not pre-render the row on the CPU: only the first ten cells are
-    // written by this MDMA test. The remaining cells retain their prior contents.
+    // Clear columns 10..159 to black, then render only columns 0..9.
+    // Both operations are DMA2D commands launched by the same MDMA list.
     let cells = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) };
     ASYNC_STRIPE_BUFFER.store(buffer as u32, Ordering::Relaxed);
     ASYNC_STRIPE_ROW.store(stripe_index as u32, Ordering::Relaxed);
     ASYNC_STRIPE_COLUMN.store(0, Ordering::Relaxed);
     ASYNC_DMA2D_DONE.store(0, Ordering::Relaxed);
     ASYNC_MDMA_PHASE.store(0, Ordering::Relaxed);
+
+    let clear_command = crate::dma2d::build_async_rgb565_fill_command(
+        unsafe { buffer.add(10 * CELL_WIDTH) },
+        ((TEXT_COLUMNS - 10) * CELL_WIDTH) as u16,
+        CELL_HEIGHT as u16,
+        1920,
+        0,
+        false,
+    );
+    if !crate::mdma::prepare_command(0, &clear_command) {
+        ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
+        return false;
+    }
 
     for column in 0..10 {
         let cell = cells[row * TEXT_COLUMNS + column];
@@ -564,7 +461,7 @@ pub fn begin_async_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
             cell.background,
             column + 1 == 10,
         );
-        if !crate::mdma::prepare_glyph(column, &command) {
+        if !crate::mdma::prepare_command(column + 1, &command) {
             ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
             return false;
         }
@@ -614,7 +511,7 @@ pub fn service_async_stripe() -> bool {
         return true;
     }
 
-    let progress = crate::mdma::current_glyph_index().min(10);
+    let progress = crate::mdma::current_glyph_index().saturating_sub(1).min(10);
     ASYNC_STRIPE_COLUMN.store(progress, Ordering::Relaxed);
 
     if crate::mdma::take_complete() {
@@ -649,38 +546,6 @@ pub fn service_async_stripe() -> bool {
         stop_failed_async_stripe();
     }
     true
-}
-
-/// Draw one stripe directly from the original 1-bpp GLYPHS table.
-/// Used only for the live MDMA diagnostic row so its changing text is
-/// refreshed by the CPU; every other stripe remains on the MDMA + DMA2D path.
-pub fn draw_stripe_cpu(buffer: *mut u16, stripe_index: u16) {
-    const FRAMEBUFFER_PITCH: usize = 1920;
-
-    let row = stripe_index as usize;
-    if buffer.is_null() || row >= TEXT_ROWS {
-        return;
-    }
-
-    let cells = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) };
-    for column in 0..TEXT_COLUMNS {
-        let cell = cells[row * TEXT_COLUMNS + column];
-        let glyph = &GLYPHS[(cell.character - 32) as usize];
-        let destination = unsafe { buffer.add(column * CELL_WIDTH) };
-
-        for y in 0..CELL_HEIGHT {
-            let bits = glyph[y];
-            let line = unsafe { destination.add(y * FRAMEBUFFER_PITCH) };
-            for x in 0..CELL_WIDTH {
-                let pixel = if bits & (0x8000 >> x) != 0 {
-                    cell.foreground
-                } else {
-                    cell.background
-                };
-                unsafe { line.add(x).write(pixel) };
-            }
-        }
-    }
 }
 
 /// Draw one text stripe through flash-resident A4 glyphs and DMA2D.
