@@ -380,7 +380,8 @@ fn update_mdma_diagnostic_line() {
 
     let (cisr, cesr) = crate::mdma::last_error_registers();
     let (ctcr, cbndtr, csar, cdar) = crate::mdma::last_transfer_registers();
-    let fields: [([u8; 2], u32); 11] = [
+    let (dma2d_cr, dma2d_isr, dma2d_last_irq) = crate::dma2d::diagnostic_registers();
+    let fields: [([u8; 2], u32); 14] = [
         (*b"AR", MDMA_ARMED.load(Ordering::Relaxed)),
         (*b"HO", MDMA_HANDOFF.load(Ordering::Relaxed)),
         (*b"ER", MDMA_ERRORS.load(Ordering::Relaxed)),
@@ -392,6 +393,9 @@ fn update_mdma_diagnostic_line() {
         (*b"BN", cbndtr),
         (*b"SA", csar),
         (*b"DA", cdar),
+        (*b"DC", dma2d_cr),
+        (*b"DI", dma2d_isr),
+        (*b"DL", dma2d_last_irq),
     ];
     let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
     let mut column = 0usize;
@@ -436,7 +440,7 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
     let cells = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) };
     let cpu_start = cortex_m::peripheral::DWT::cycle_count();
 
-    for column in 0..121 {
+    for column in 0..154 {
         let cell = cells[row * TEXT_COLUMNS + column];
         let source = GLYPHS_A4[(cell.character - 32) as usize].as_ptr();
         let destination = unsafe { buffer.add(column * CELL_WIDTH) };
