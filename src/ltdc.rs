@@ -337,10 +337,12 @@ fn TIM2() {
         crate::ltdc::service_buffer_updates();
 
         let now = cortex_m::peripheral::DWT::cycle_count();
-        if RTC_READY.load(Ordering::Relaxed) != 0
-            && now.wrapping_sub(LAST_RTC_UPDATE.load(Ordering::Relaxed)) >= 480_000_000
-        {
-            LAST_RTC_UPDATE.store(now, Ordering::Relaxed);
+        if RTC_READY.load(Ordering::Relaxed) != 0 && crate::rtc::second_boundary() {
+            crate::cpu::record_rtc_second_boundary(now);
+            let cycles = crate::cpu::cycles_per_rtc_second();
+            if cycles != 0 {
+                crate::font::set_cycles_per_second(cycles);
+            }
             if let Some((hours, minutes, seconds)) = crate::rtc::read_time() {
                 crate::font::set_clock_time(hours, minutes, seconds);
             }
