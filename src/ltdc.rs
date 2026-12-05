@@ -90,12 +90,15 @@ fn start_timer2() {
 
 fn prepare_framebuffers() -> (u32, u32) {
     let storage = unsafe { core::ptr::addr_of_mut!(STRIPE_STORAGE.0).cast::<u8>() };
+    // .axisram is NOLOAD, so Rust's static zero initializer is not applied.
+    // Explicitly clear both scanout buffers before the LTDC layer is enabled.
+    // This is startup initialization only; all text rendering uses MDMA + DMA2D.
+    unsafe { core::ptr::write_bytes(storage, 0, STRIPE_STORAGE_SIZE) };
+
     // Layout: [red: 24 rows][blue: 24 rows], with no guard rows.
     let red = storage;
     let blue = unsafe { red.add(STRIPE_BUFFER_SIZE) };
 
-    // Stripe storage is zero-initialized, so the display starts black.
-    // All visible text is subsequently produced by the MDMA + DMA2D path.
     let _ = crate::font::configure_async_renderer();
 
     (blue as u32, red as u32)
