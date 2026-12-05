@@ -519,6 +519,7 @@ pub fn begin_async_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
 
     let row = stripe_index as usize;
     let cells = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) };
+    let first = cells[row * TEXT_COLUMNS];
     let second = cells[row * TEXT_COLUMNS + 1];
     if second.foreground != cells[0].foreground || second.background != cells[0].background {
         ASYNC_STRIPE_ACTIVE.store(0, core::sync::atomic::Ordering::Release);
@@ -553,7 +554,7 @@ pub fn begin_async_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
         core::sync::atomic::Ordering::Relaxed,
     );
     ASYNC_MDMA_PHASE.store(1, core::sync::atomic::Ordering::Release);
-    if launch_async_glyph_without_tc_interrupt() {
+    if launch_async_glyph_without_tc_interrupt(first.foreground, first.background) {
         // Glyph 0 is active; MDMA will launch glyph 1 on its completion.
         // The next CPU-launched glyph after glyph 1 is therefore column 2.
         ASYNC_STRIPE_COLUMN.store(1, core::sync::atomic::Ordering::Relaxed);
@@ -567,28 +568,33 @@ pub fn begin_async_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
 }
 
 fn launch_async_glyph() -> bool {
-    launch_async_glyph_with_tc_interrupt(true)
+    launch_async_glyph_with_tc_interrupt(true, None)
 }
 
-fn launch_async_glyph_without_tc_interrupt() -> bool {
-    launch_async_glyph_with_tc_interrupt(false)
+fn launch_async_glyph_without_tc_interrupt(foreground: u16, background: u16) -> bool {
+    launch_async_glyph_with_tc_interrupt(false, Some((foreground, background)))
 }
 
-fn launch_async_glyph_with_tc_interrupt(complete_interrupt: bool) -> bool {
+fn launch_async_glyph_with_tc_interrupt(
+    complete_interrupt: bool,
+    initial_colors: Option<(u16, u16)>,
+) -> bool {
     let row = ASYNC_STRIPE_ROW.load(core::sync::atomic::Ordering::Relaxed) as usize;
     let column = ASYNC_STRIPE_COLUMN.load(core::sync::atomic::Ordering::Relaxed) as usize;
     let buffer = ASYNC_STRIPE_BUFFER.load(core::sync::atomic::Ordering::Relaxed) as *mut u16;
     let cells = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) };
     let cell = cells[row * TEXT_COLUMNS + column];
-    if cell.foreground != cells[0].foreground || cell.background != cells[0].background {
-        return false;
-    }
+    let (foreground, background) = initial_colors.unwrap_or((cell.foreground, cell.background));
     let source = GLYPHS_A4[(cell.character - 32) as usize].as_ptr();
     let destination = unsafe { buffer.add(column * CELL_WIDTH) };
     if complete_interrupt {
-        crate::dma2d::start_async_a4_glyph(source, destination)
+        crate::dma2d::start_async_a4_glyph(
+            source, destination, foreground, background,
+        )
     } else {
-        crate::dma2d::start_async_a4_glyph_without_tc_interrupt(source, destination)
+        crate::dma2d::start_async_a4_glyph_without_tc_interrupt(
+            source, destination, foreground, background,
+        )
     }
 }
 
