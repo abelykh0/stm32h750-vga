@@ -140,9 +140,13 @@ pub fn service_buffer_updates() {
         current_stripe + 1
     };
     let buffer = buffer_address as *mut u16;
-    // Every stripe uses the same MDMA + DMA2D command chain.
-    // There is no CPU or synchronous DMA2D rendering path.
-    let _ = crate::font::begin_async_stripe(buffer, stripe_index);
+    // Row 4 remains the known-working CPU-orchestrated DMA2D reference.
+    // All other rows use the ten-character MDMA command chain.
+    if stripe_index == 4 {
+        let _ = crate::font::draw_stripe(buffer, stripe_index);
+    } else {
+        let _ = crate::font::begin_async_stripe(buffer, stripe_index);
+    }
 }
 fn reload_immediately(display: &hal_ltdc::Ltdc) {
     display.inner().srcr.write(|w| w.imr().set_bit());
