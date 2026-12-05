@@ -420,6 +420,17 @@ pub fn copy_rgb565_pitched(
     status & (ISR_TRANSFER_ERROR | ISR_CONFIGURATION_ERROR) == 0
 }
 
+/// DMA2D control word used by the MDMA start sequencer.
+pub fn async_a4_glyph_start_word(complete_interrupt: bool) -> u32 {
+    let mut control = CR_MODE_MEMORY_TO_MEMORY_BLEND_FIXED_BG
+        | CR_TRANSFER_ERROR_INTERRUPT
+        | CR_START;
+    if complete_interrupt {
+        control |= CR_TRANSFER_COMPLETE_INTERRUPT;
+    }
+    control
+}
+
 /// Build the 18-word DMA2D register image used by the MDMA handoff.
 ///
 /// Words are ordered from NLR (0x44) down to CR (0x00), so a decrementing

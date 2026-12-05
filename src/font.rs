@@ -543,7 +543,7 @@ pub fn begin_async_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
     true
 }
 
-/// Prepare and launch all 160 glyphs through one MDMA linked-list sequence.
+/// Prepare and launch all 160 glyphs through the two-channel MDMA sequencer.
 pub fn begin_mdma_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
     use core::sync::atomic::Ordering;
     if buffer.is_null() || stripe_index as usize >= TEXT_ROWS
@@ -560,30 +560,27 @@ pub fn begin_mdma_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
         Ordering::Relaxed,
     );
     let cells = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) };
-    for column in 0..TEXT_COLUMNS {
+    let first = cells[row * TEXT_COLUMNS];
+
+    // Current rows use one foreground/background pair. Glyph zero installs
+    // those colors; later MDMA updates only the two addresses and CR.START.
+    for column in 1..TEXT_COLUMNS {
         let cell = cells[row * TEXT_COLUMNS + column];
+        if cell.foreground != first.foreground || cell.background != first.background {
+            ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
+            return false;
+        }
         let source = GLYPHS_A4[(cell.character - 32) as usize].as_ptr();
         let destination = unsafe { buffer.add(column * CELL_WIDTH) };
-        let command = crate::dma2d::build_async_a4_glyph_command(
-            source,
-            destination,
-            CELL_WIDTH as u16,
-            CELL_HEIGHT as u16,
-            1920,
-            cell.foreground,
-            cell.background,
+        let start_word = crate::dma2d::async_a4_glyph_start_word(
             column + 1 == TEXT_COLUMNS,
         );
-        if !crate::mdma::prepare_command(column, &command) {
+        if !crate::mdma::prepare_glyph(column, source, destination, start_word) {
             ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
             return false;
         }
     }
-    let prep_cycles = cortex_m::peripheral::DWT::cycle_count()
-        .wrapping_sub(ASYNC_STRIPE_START_CYCLE.load(Ordering::Relaxed));
-    MDMA_LAST_PREP_CYCLES.store(prep_cycles, Ordering::Relaxed);
 
-    let first = cells[row * TEXT_COLUMNS];
     let first_source = GLYPHS_A4[(first.character - 32) as usize].as_ptr();
     crate::dma2d::set_expected_glyph(first_source, 0);
     ASYNC_STRIPE_BUFFER.store(buffer as u32, Ordering::Relaxed);
@@ -593,13 +590,32 @@ pub fn begin_mdma_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
     ASYNC_MDMA_PHASE.store(0, Ordering::Relaxed);
 
     crate::dma2d::set_mdma_diagnostic_active(true);
+
+    // Arm both hardware-triggered channels before starting glyph zero. The
+    // first DMA2D_TC then releases address updates followed by CR.START.
+    if !crate::mdma::arm_glyph_chain() {
+        crate::dma2d::set_mdma_diagnostic_active(false);
+        crate::dma2d::reset_async_glyph_state();
+        ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
+        MDMA_ARM_FAILED.fetch_add(1, Ordering::Relaxed);
+        return false;
+    }
+
+    let prep_cycles = cortex_m::peripheral::DWT::cycle_count()
+        .wrapping_sub(ASYNC_STRIPE_START_CYCLE.load(Ordering::Relaxed));
+    MDMA_LAST_PREP_CYCLES.store(prep_cycles, Ordering::Relaxed);
     MDMA_RUN_START_CYCLE.store(
         cortex_m::peripheral::DWT::cycle_count(),
         Ordering::Relaxed,
     );
-    if !crate::dma2d::mark_async_glyph_chain_started()
-        || !crate::mdma::arm_glyph_chain()
-    {
+
+    if !crate::dma2d::start_async_a4_glyph_without_tc_interrupt(
+        first_source,
+        buffer,
+        first.foreground,
+        first.background,
+    ) {
+        crate::mdma::abort();
         crate::dma2d::set_mdma_diagnostic_active(false);
         crate::dma2d::reset_async_glyph_state();
         ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
