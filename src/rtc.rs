@@ -6,7 +6,7 @@
 use core::sync::atomic::{AtomicU32, Ordering};
 use stm32h7xx_hal::pac;
 
-static LAST_SUBSECOND: AtomicU32 = AtomicU32::new(u32::MAX);
+static LAST_SECOND: AtomicU32 = AtomicU32::new(u32::MAX);
 
 /// Start the LSE-backed RTC and initialize it to 00:00:00 on 2000-01-01
 /// only if its calendar has never been initialized.
@@ -117,18 +117,15 @@ pub fn read_time() -> Option<(u8, u8, u8)> {
 }
 
 
-/// Return true once when the RTC synchronous subsecond counter rolls over
-/// at a calendar-second boundary. The configured synchronous prescaler is 255.
+/// Return true once when the RTC calendar seconds field changes.
+/// This avoids depending on the synchronous prescaler value or SSR rollover.
 pub fn second_boundary() -> bool {
     let rtc = unsafe { &*pac::RTC::ptr() };
-    // Read the shadow registers in the required order. Reading DR releases
-    // the shadow lock so the next TIM2 sample observes a fresh SSR value.
-    let current = rtc.ssr.read().bits() & 0xFF;
-    let _time = rtc.tr.read().bits();
+    // Read SSR, TR, then DR: reading DR releases the calendar shadow lock.
+    let _subsecond = rtc.ssr.read().bits();
+    let time = rtc.tr.read().bits();
     let _date = rtc.dr.read().bits();
-    let previous = LAST_SUBSECOND.swap(current, Ordering::AcqRel);
-    if previous == u32::MAX {
-        return false;
-    }
-    current > previous
+    let current = time & 0x7F;
+    let previous = LAST_SECOND.swap(current, Ordering::AcqRel);
+    previous != u32::MAX && current != previous
 }
