@@ -636,6 +636,38 @@ pub fn service_async_stripe() -> bool {
     true
 }
 
+/// Draw one stripe directly from the original 1-bpp GLYPHS table.
+/// Used only for the live MDMA diagnostic row so its changing text is
+/// refreshed by the CPU; every other stripe remains on the MDMA + DMA2D path.
+pub fn draw_stripe_cpu(buffer: *mut u16, stripe_index: u16) {
+    const FRAMEBUFFER_PITCH: usize = 1920;
+
+    let row = stripe_index as usize;
+    if buffer.is_null() || row >= TEXT_ROWS {
+        return;
+    }
+
+    let cells = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) };
+    for column in 0..TEXT_COLUMNS {
+        let cell = cells[row * TEXT_COLUMNS + column];
+        let glyph = &GLYPHS[(cell.character - 32) as usize];
+        let destination = unsafe { buffer.add(column * CELL_WIDTH) };
+
+        for y in 0..CELL_HEIGHT {
+            let bits = glyph[y];
+            let line = unsafe { destination.add(y * FRAMEBUFFER_PITCH) };
+            for x in 0..CELL_WIDTH {
+                let pixel = if bits & (0x8000 >> x) != 0 {
+                    cell.foreground
+                } else {
+                    cell.background
+                };
+                unsafe { line.add(x).write(pixel) };
+            }
+        }
+    }
+}
+
 /// Draw one text stripe through flash-resident A4 glyphs and DMA2D.
 pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) {
     const FRAMEBUFFER_PITCH: usize = 1920;
