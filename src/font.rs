@@ -398,6 +398,8 @@ static MDMA_HANDOFF: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU
 static MDMA_ERRORS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 static MDMA_TIMEOUTS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 static MDMA_FALLBACKS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static MDMA_GLYPH_FAILURES: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static MDMA_NEXT_LAUNCH_FAILURES: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 
 static ASYNC_STRIPE_ACTIVE: core::sync::atomic::AtomicU32 =
     core::sync::atomic::AtomicU32::new(0);
@@ -437,6 +439,8 @@ pub fn set_mdma_diagnostics() {
         (b'E', MDMA_ERRORS.load(Ordering::Relaxed)),
         (b'T', MDMA_TIMEOUTS.load(Ordering::Relaxed)),
         (b'F', MDMA_FALLBACKS.load(Ordering::Relaxed)),
+        (b'G', MDMA_GLYPH_FAILURES.load(Ordering::Relaxed)),
+        (b'L', MDMA_NEXT_LAUNCH_FAILURES.load(Ordering::Relaxed)),
     ];
     let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
     let mut column = 40usize;
@@ -627,6 +631,7 @@ pub fn service_async_stripe() -> bool {
 
     if let Some(success) = crate::dma2d::take_async_glyph_result() {
         if !success {
+            MDMA_GLYPH_FAILURES.fetch_add(1, Ordering::Relaxed);
             fallback_async_stripe(buffer, row);
             return true;
         }
@@ -641,6 +646,7 @@ pub fn service_async_stripe() -> bool {
         }
         ASYNC_STRIPE_COLUMN.store(next_column, Ordering::Relaxed);
         if !launch_async_glyph() {
+            MDMA_NEXT_LAUNCH_FAILURES.fetch_add(1, Ordering::Relaxed);
             fallback_async_stripe(buffer, row);
         }
         return true;
