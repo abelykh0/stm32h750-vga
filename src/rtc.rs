@@ -82,7 +82,7 @@ pub fn initialize() -> bool {
 }
 
 #[inline]
-fn write_protection_key(rtc: &pac::RTC, key: u8) {
+fn write_protection_key(rtc: &pac::rtc::RegisterBlock, key: u8) {
     rtc.wpr.write(|w| unsafe { w.bits(key as u32) });
 }
 
