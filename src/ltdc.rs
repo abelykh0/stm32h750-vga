@@ -29,6 +29,8 @@ const FRAMEBUFFER_WIDTH: usize = H_ACTIVE as usize;
 const STRIPE_HEIGHT: usize = crate::font::CELL_HEIGHT;
 const STRIPE_COUNT: u16 = crate::font::TEXT_ROWS as u16;
 const CPU_HZ: u64 = 480_000_000;
+// APB1 is 120 MHz with its timer clock doubled to 240 MHz.
+const TIM2_CLOCK_HZ: u32 = 240_000_000;
 const PIXEL_CLOCK_HZ: u64 = 148_500_000;
 const H_TOTAL: u64 =
     (H_SYNC + H_BACK_PORCH + H_ACTIVE + H_FRONT_PORCH) as u64;
@@ -60,7 +62,30 @@ static HBLANK_MISSES: AtomicU32 = AtomicU32::new(0);
 static LAST_DRAW_CYCLES: AtomicU32 = AtomicU32::new(0);
 static MAX_DRAW_CYCLES: AtomicU32 = AtomicU32::new(0);
 static LAST_DIAG_UPDATE_CYCLES: AtomicU32 = AtomicU32::new(0);
+static TIMER_MIN_TICKS: AtomicU32 = AtomicU32::new(u32::MAX);
+static TIMER_MAX_TICKS: AtomicU32 = AtomicU32::new(0);
 
+
+fn configure_timer2() {
+    let rcc = unsafe { &*pac::RCC::ptr() };
+    rcc.apb1lenr.modify(|_, w| w.tim2en().set_bit());
+
+    let timer = unsafe { &*pac::TIM2::ptr() };
+    timer.cr1.write(|w| w.cen().clear_bit());
+    timer.psc.write(|w| unsafe { w.psc().bits(0) });
+    timer.arr.write(|w| unsafe { w.arr().bits(u32::MAX) });
+    timer.egr.write(|w| w.ug().set_bit());
+    timer.cnt.write(|w| unsafe { w.cnt().bits(0) });
+}
+
+/// Start TIM2 as a stopwatch at the beginning of each LTDC line ISR.
+#[inline(always)]
+fn start_timer2() {
+    let timer = unsafe { &*pac::TIM2::ptr() };
+    timer.cr1.modify(|_, w| w.cen().clear_bit());
+    timer.cnt.write(|w| unsafe { w.cnt().bits(0) });
+    timer.cr1.modify(|_, w| w.cen().set_bit());
+}
 
 fn prepare_framebuffers() -> (u32, u32) {
     let storage = unsafe { core::ptr::addr_of_mut!(STRIPE_STORAGE.0).cast::<u8>() };
@@ -121,6 +146,9 @@ pub fn service_buffer_updates() {
             max_cycles,
             STRIPE_BUDGET_CYCLES,
             REFILL_OVERRUNS.load(Ordering::Relaxed),
+            TIMER_MIN_TICKS.load(Ordering::Relaxed),
+            TIMER_MAX_TICKS.load(Ordering::Relaxed),
+            TIM2_CLOCK_HZ,
         );
     }
 }
@@ -259,6 +287,8 @@ pub fn init(
         pixel_clock_pol: true,
     });
 
+    configure_timer2();
+
     let (blue_framebuffer, red_framebuffer) = prepare_framebuffers();
     BLUE_BUFFER_ADDRESS.store(blue_framebuffer, Ordering::Relaxed);
     RED_BUFFER_ADDRESS.store(red_framebuffer, Ordering::Relaxed);
@@ -299,6 +329,8 @@ fn LTDC() {
     let ltdc = unsafe { &*pac::LTDC::ptr() };
 
     if ltdc.isr.read().lif().bit_is_set() {
+        // Timestamp this LTDC event independently of the existing switch path.
+        start_timer2();
         ltdc.icr.write(|w| w.clif().set_bit());
         ltdc.ier.modify(|_, w| w.lie().clear_bit());
 
@@ -366,6 +398,9 @@ fn LTDC() {
             let x = (position >> 16) as u16;
             let y = position as u16;
             if y == target_line {
+                let elapsed_ticks = unsafe { &*pac::TIM2::ptr() }.cnt.read().cnt().bits();
+                TIMER_MIN_TICKS.fetch_min(elapsed_ticks, Ordering::Relaxed);
+                TIMER_MAX_TICKS.fetch_max(elapsed_ticks, Ordering::Relaxed);
                 synchronized = x < H_ACTIVE_START;
                 break;
             }
