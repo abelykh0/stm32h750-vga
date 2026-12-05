@@ -1,8 +1,8 @@
-//! MDMA-triggered DMA2D glyph handoff experiment.
+//! MDMA linked-list engine for launching every DMA2D glyph in a stripe.
 //!
-//! A single MDMA block writes the DMA2D register image in descending address
-//! order. CR is therefore written last and starts the next glyph only after
-//! all of its addresses and format registers have been loaded.
+//! The first glyph is launched by an MDMA software request. Every subsequent
+//! glyph is launched by a DMA2D transfer-complete hardware request. The CPU
+//! prepares the command list and schedules stripes; it never launches glyphs.
 
 use core::ptr::{copy_nonoverlapping, read_volatile, write_volatile};
 use stm32h7xx_hal::pac;
@@ -22,10 +22,51 @@ const CTBR: usize = CHANNEL0 + 0x28;
 const CMAR: usize = CHANNEL0 + 0x30;
 const CMDR: usize = CHANNEL0 + 0x34;
 
+const GLYPHS_PER_STRIPE: usize = 160;
+const COMMAND_WORDS: usize = 18;
+const COMMAND_BYTES: usize = COMMAND_WORDS * 4;
+const NODE_WORDS: usize = 10;
+
 const CCR_ENABLE: u32 = 1;
+const CCR_SWRQ: u32 = 1 << 17;
+const CCR_TRANSFER_COMPLETE_INTERRUPT: u32 = 1 << 4;
 const CISR_TRANSFER_ERROR: u32 = 1 << 0;
-const CISR_BLOCK_TRANSFER_COMPLETE: u32 = 1 << 3;
+const CISR_CHANNEL_TRANSFER_COMPLETE: u32 = 1 << 1;
 const CIFCR_CLEAR_ALL: u32 = 0x1F;
+
+// Each DMA2D_TC request transfers one 72-byte command block. The source
+// advances by words and the DMA2D register destination decrements by words.
+const MDMA_TCR_HARDWARE: u32 =
+    (0b01 << 28)
+    | (3 << 18)
+    | (0b10 << 10)
+    | (0b10 << 8)
+    | (0b10 << 6)
+    | (0b10 << 4)
+    | (0b10 << 2)
+    | 0b10;
+
+// The first node is software-triggered; after it completes, the linked-list
+// node switches the channel to DMA2D_TC hardware requests.
+const MDMA_TCR_SOFTWARE: u32 = MDMA_TCR_HARDWARE | (1 << 30);
+const MDMA_TBR_DMA2D_TC: u32 = 0x19;
+const MDMA_CCR: u32 = (0b10 << 6) | CCR_ENABLE;
+
+#[repr(align(32))]
+struct CommandBuffer([[u32; COMMAND_WORDS]; GLYPHS_PER_STRIPE]);
+
+#[repr(C, align(8))]
+#[derive(Clone, Copy)]
+struct LinkNode([u32; NODE_WORDS]);
+
+const EMPTY_NODE: LinkNode = LinkNode([0; NODE_WORDS]);
+
+#[unsafe(link_section = ".axisram")]
+static mut COMMANDS: CommandBuffer = CommandBuffer([[0; COMMAND_WORDS]; GLYPHS_PER_STRIPE]);
+
+#[unsafe(link_section = ".axisram")]
+static mut NODES: [LinkNode; GLYPHS_PER_STRIPE - 1] =
+    [EMPTY_NODE; GLYPHS_PER_STRIPE - 1];
 
 static LAST_CISR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 static LAST_CESR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
@@ -57,30 +98,6 @@ fn capture_transfer_registers() {
     LAST_CDAR.store(read_mdma(CDAR), Ordering::Relaxed);
 }
 
-// One 72-byte block: 18 32-bit DMA2D registers, written NLR -> CR.
-// One DMA2D_TC request triggers one complete block.
-const MDMA_TCR: u32 =
-    (0b01 << 28) // TRGM: one block per request
-    | (3 << 18) // TLEN: 4-byte buffer transfer
-    | (0b10 << 10) // DINCOS: 32-bit destination decrement
-    | (0b10 << 8) // SINCOS: 32-bit source increment
-    | (0b10 << 6) // DSIZE: 32-bit
-    | (0b10 << 4) // SSIZE: 32-bit
-    | (0b10 << 2) // DINC: decrement (DINC=10; DINCOS=10 selects word stride)
-    | 0b10; // SINC: increment
-
-// MDMA uses its AXI master port for peripheral-register accesses and
-// ordinary SRAM. The AHB master port is only for Cortex-M7 TCM accesses.
-// TSEL=0x19 is the DMA2D transfer-complete request; DBUS and SBUS stay 0.
-const MDMA_TBR: u32 = 0x19;
-const MDMA_CCR: u32 = (0b10 << 6) | CCR_ENABLE; // high priority, enabled
-
-#[repr(align(32))]
-struct CommandBuffer([u32; 18]);
-
-#[unsafe(link_section = ".axisram")]
-static mut COMMAND: CommandBuffer = CommandBuffer([0; 18]);
-
 #[inline]
 fn mdma_register(offset: usize) -> *mut u32 {
     unsafe { (pac::MDMA::ptr() as *mut u8).add(offset).cast::<u32>() }
@@ -96,11 +113,28 @@ fn read_mdma(offset: usize) -> u32 {
     unsafe { read_volatile(mdma_register(offset)) }
 }
 
-/// Arm MDMA to launch one glyph on the next DMA2D transfer-complete event.
+/// Store one glyph's DMA2D register image in the AXI-SRAM command list.
+pub fn prepare_glyph(index: usize, command: &[u32; COMMAND_WORDS]) -> bool {
+    if index >= GLYPHS_PER_STRIPE {
+        return false;
+    }
+    let commands = unsafe { core::ptr::addr_of_mut!(COMMANDS.0).cast::<u32>() };
+    unsafe {
+        copy_nonoverlapping(
+            command.as_ptr(),
+            commands.add(index * COMMAND_WORDS),
+            COMMAND_WORDS,
+        );
+    }
+    true
+}
+
+/// Arm the full 160-glyph linked list and issue the initial software request.
 ///
-/// The command must contain 18 words ordered from DMA2D NLR (offset 0x44)
-/// down to CR (offset 0x00). The final CR write starts DMA2D.
-pub fn arm_dma2d_glyph(command: &[u32; 18]) -> bool {
+/// MDMA writes the first command immediately. It then loads one descriptor
+/// after each block and waits for the next DMA2D_TC request. The final node
+/// has a null link, so MDMA disables itself after launching glyph 159.
+pub fn arm_glyph_chain() -> bool {
     let rcc = unsafe { &*pac::RCC::ptr() };
     rcc.ahb3enr.modify(|_, w| w.mdmaen().set_bit());
     let _ = rcc.ahb3enr.read();
@@ -109,25 +143,52 @@ pub fn arm_dma2d_glyph(command: &[u32; 18]) -> bool {
         return false;
     }
 
-    let command_ptr = unsafe { core::ptr::addr_of_mut!(COMMAND.0).cast::<u32>() };
-    unsafe { copy_nonoverlapping(command.as_ptr(), command_ptr, 18) };
+    let commands = unsafe { core::ptr::addr_of_mut!(COMMANDS.0).cast::<u32>() };
+    let nodes = unsafe { core::ptr::addr_of_mut!(NODES).cast::<LinkNode>() };
+
+    // Nodes 0..158 launch glyphs 1..159. Each node is the ten-word MDMA
+    // linked-list structure defined by RM0433, with its next pointer in CLAR.
+    for glyph in 1..GLYPHS_PER_STRIPE {
+        let node = unsafe { nodes.add(glyph - 1) };
+        let next = if glyph + 1 < GLYPHS_PER_STRIPE {
+            unsafe { nodes.add(glyph) as u32 }
+        } else {
+            0
+        };
+        let command = unsafe { commands.add(glyph * COMMAND_WORDS) };
+        let words = [
+            MDMA_TCR_HARDWARE,                 // CTCR
+            COMMAND_BYTES as u32,              // CBNDTR
+            command as u32,                    // CSAR
+            (pac::DMA2D::ptr() as u32) + 0x44, // CDAR: NLR, decrement to CR
+            0,                                 // CBRUR
+            next,                              // CLAR
+            MDMA_TBR_DMA2D_TC,                 // CTBR
+            0,                                 // Reserved
+            0,                                 // CMAR
+            0,                                 // CMDR
+        ];
+        unsafe { copy_nonoverlapping(words.as_ptr(), (*node).0.as_mut_ptr(), NODE_WORDS) };
+    }
+
     cortex_m::asm::dsb();
 
+    // Initial transfer is glyph zero, initiated by SWRQ. The first linked
+    // node switches SWRM off and selects the DMA2D_TC hardware request.
     write_mdma(CIFCR, CIFCR_CLEAR_ALL);
-    write_mdma(CTCR, MDMA_TCR);
-    write_mdma(CBNDTR, 18 * 4);
-    write_mdma(CSAR, command_ptr as u32);
-    write_mdma(
-        CDAR,
-        (pac::DMA2D::ptr() as u32).wrapping_add(0x44),
-    );
+    write_mdma(CTCR, MDMA_TCR_SOFTWARE);
+    write_mdma(CBNDTR, COMMAND_BYTES as u32);
+    write_mdma(CSAR, commands as u32);
+    write_mdma(CDAR, (pac::DMA2D::ptr() as u32) + 0x44);
     write_mdma(CBRUR, 0);
-    write_mdma(CLAR, 0);
-    write_mdma(CTBR, MDMA_TBR);
+    write_mdma(CLAR, nodes as u32);
+    write_mdma(CTBR, 0);
     write_mdma(CMAR, 0);
     write_mdma(CMDR, 0);
     cortex_m::asm::dsb();
+
     write_mdma(CCR, MDMA_CCR);
+    write_mdma(CCR, MDMA_CCR | CCR_SWRQ);
     true
 }
 
@@ -146,23 +207,28 @@ pub fn take_error() -> bool {
     true
 }
 
-/// Return true only when MDMA reports completion of the entire block.
-/// TCIF (bit 4) only reports an individual buffer transfer; BTIF (bit 3)
-/// is the event required before DMA2D may be handed back to the CPU.
+/// Return true when the entire linked list (all 160 glyph launches) completed.
 pub fn take_complete() -> bool {
     let status = read_mdma(CISR);
-    if status & CISR_BLOCK_TRANSFER_COMPLETE == 0 {
+    if status & CISR_CHANNEL_TRANSFER_COMPLETE == 0 {
         return false;
     }
 
     LAST_CISR.store(status, core::sync::atomic::Ordering::Relaxed);
     LAST_CESR.store(read_mdma(CESR), core::sync::atomic::Ordering::Relaxed);
     capture_transfer_registers();
-    write_mdma(CIFCR, CISR_BLOCK_TRANSFER_COMPLETE);
+    write_mdma(CIFCR, CISR_CHANNEL_TRANSFER_COMPLETE);
     true
 }
 
-/// Abort a waiting or failed one-block handoff.
+/// Current glyph command index, derived from the MDMA source address.
+pub fn current_glyph_index() -> u32 {
+    let commands = unsafe { core::ptr::addr_of!(COMMANDS.0).cast::<u32>() as u32 };
+    let source = read_mdma(CSAR);
+    source.wrapping_sub(commands) / COMMAND_BYTES as u32
+}
+
+/// Abort a waiting or failed linked-list transfer.
 pub fn abort() {
     let control = read_mdma(CCR);
     if control & CCR_ENABLE != 0 {
@@ -174,8 +240,7 @@ pub fn abort() {
     write_mdma(CIFCR, CIFCR_CLEAR_ALL);
 }
 
-
-/// True while MDMA is waiting for or executing the DMA2D request.
+/// True while MDMA is waiting for or executing a glyph command.
 pub fn is_enabled() -> bool {
     read_mdma(CCR) & CCR_ENABLE != 0
 }
