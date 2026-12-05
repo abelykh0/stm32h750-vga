@@ -140,12 +140,19 @@ pub fn service_buffer_updates() {
         current_stripe + 1
     };
     let buffer = buffer_address as *mut u16;
-    // Row 4 is the CPU-orchestrated DMA2D reference; other rows launch
-    // one glyph asynchronously through DMA2D, with MDMA bypassed.
-    if stripe_index == 4 {
-        let _ = crate::font::draw_stripe(buffer, stripe_index);
-    } else {
-        let _ = crate::font::begin_async_stripe(buffer, stripe_index);
+    // Row 4 is the CPU-orchestrated DMA2D reference.
+    // Row 5 isolates the direct asynchronous DMA2D path.
+    // All remaining rows test a single MDMA-launched DMA2D glyph.
+    match stripe_index {
+        4 => {
+            let _ = crate::font::draw_stripe(buffer, stripe_index);
+        }
+        5 => {
+            let _ = crate::font::begin_async_stripe(buffer, stripe_index);
+        }
+        _ => {
+            let _ = crate::font::begin_mdma_stripe(buffer, stripe_index);
+        }
     }
 }
 fn reload_immediately(display: &hal_ltdc::Ltdc) {
