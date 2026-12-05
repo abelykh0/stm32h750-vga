@@ -340,6 +340,7 @@ pub fn set_timing_diagnostic(
     timer_last_x: u32,
     timer_min_x: u32,
     timer_max_x: u32,
+    timer_last_y: u32,
     hblank_misses: u32,
     timer_clock_hz: u32,
 ) {
@@ -416,6 +417,8 @@ pub fn set_timing_diagnostic(
     );
     timer_line[52] = b'/';
     decimal(&mut timer_line[53..57], timer_max_x % 10_000);
+    timer_line[58..60].copy_from_slice(b"y=");
+    decimal(&mut timer_line[60..64], timer_last_y % 10_000);
 
     let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
     for (row, line) in [(1usize, render_line), (2usize, timer_line)] {
