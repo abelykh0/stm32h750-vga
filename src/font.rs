@@ -431,7 +431,7 @@ pub fn set_mdma_diagnostics() {
     let hex = |value: u32| -> u8 {
         if value < 10 { b'0' + value as u8 } else { b'A' + (value - 10) as u8 }
     };
-    let mut extra = [b' '; 48];
+    let mut extra = [b' '; 54];
     let mut pos = 0usize;
     let mut push_word = |label: u8, value: u32| {
         extra[pos] = label;
