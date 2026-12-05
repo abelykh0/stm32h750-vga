@@ -6,7 +6,8 @@
 use core::sync::atomic::{AtomicU32, Ordering};
 
 static INTERRUPT_CYCLES: AtomicU32 = AtomicU32::new(0);
-static FOREGROUND_CYCLES: AtomicU32 = AtomicU32::new(0);
+static LAST_SAMPLE_CYCLE: AtomicU32 = AtomicU32::new(0);
+static LAST_SAMPLE_IRQ_CYCLES: AtomicU32 = AtomicU32::new(0);
 
 #[inline]
 pub fn interrupt_cycles() -> u32 {
@@ -19,14 +20,30 @@ pub fn record_interrupt(start: u32) {
     INTERRUPT_CYCLES.fetch_add(elapsed, Ordering::Relaxed);
 }
 
-#[inline]
-pub fn record_foreground(start: u32, irq_before: u32) {
-    let elapsed = cortex_m::peripheral::DWT::cycle_count().wrapping_sub(start);
-    let irq_elapsed = interrupt_cycles().wrapping_sub(irq_before);
-    FOREGROUND_CYCLES.fetch_add(elapsed.saturating_sub(irq_elapsed), Ordering::Relaxed);
-}
+/// Return CPU-free percentage once per approximately one-second interval.
+///
+/// The foreground sleeps with WFI, so instrumented interrupt execution is
+/// the sustained CPU work included in this measurement.
+pub fn sample_free_percent(now: u32) -> Option<u8> {
+    let last_cycle = LAST_SAMPLE_CYCLE.load(Ordering::Relaxed);
+    if last_cycle == 0 {
+        LAST_SAMPLE_IRQ_CYCLES.store(interrupt_cycles(), Ordering::Relaxed);
+        LAST_SAMPLE_CYCLE.store(now, Ordering::Relaxed);
+        return None;
+    }
 
-#[inline]
-pub fn take_foreground_cycles() -> u32 {
-    FOREGROUND_CYCLES.swap(0, Ordering::AcqRel)
+    let elapsed = now.wrapping_sub(last_cycle);
+    if elapsed < 480_000_000 {
+        return None;
+    }
+
+    let irq_now = interrupt_cycles();
+    let irq_elapsed = irq_now.wrapping_sub(
+        LAST_SAMPLE_IRQ_CYCLES.load(Ordering::Relaxed),
+    );
+    LAST_SAMPLE_IRQ_CYCLES.store(irq_now, Ordering::Relaxed);
+    LAST_SAMPLE_CYCLE.store(now, Ordering::Relaxed);
+
+    let busy = irq_elapsed.min(elapsed);
+    Some(((elapsed - busy) * 100 / elapsed) as u8)
 }
