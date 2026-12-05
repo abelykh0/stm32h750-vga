@@ -380,7 +380,10 @@ fn update_mdma_diagnostic_line() {
 
     let [fgmar, omar, pf, fgor, fgcolr, oor, nlr, opf] =
         crate::dma2d::diagnostic_registers();
-    let fields: [([u8; 2], u32); 8] = [
+    const STRIPE_DEADLINE_CYCLES: u32 = 170_000;
+    let last_cycles = MDMA_LAST_CYCLES.load(Ordering::Relaxed);
+    let last_on_time = MDMA_LAST_ON_TIME.load(Ordering::Relaxed);
+    let fields: [([u8; 2], u32); 11] = [
         (*b"FM", fgmar),
         (*b"OM", omar),
         (*b"PF", pf),
@@ -389,6 +392,9 @@ fn update_mdma_diagnostic_line() {
         (*b"OR", oor),
         (*b"NL", nlr),
         (*b"OP", opf),
+        (*b"CY", last_cycles),
+        (*b"BD", STRIPE_DEADLINE_CYCLES),
+        (*b"OK", last_on_time),
     ];
     let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
     let mut column = 0usize;
@@ -460,6 +466,10 @@ static MDMA_TIMEOUTS: core::sync::atomic::AtomicU32 = core::sync::atomic::Atomic
 static MDMA_FALLBACKS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 static MDMA_GLYPH_FAILURES: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 static MDMA_NEXT_LAUNCH_FAILURES: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static MDMA_LAST_CYCLES: core::sync::atomic::AtomicU32 =
+    core::sync::atomic::AtomicU32::new(0);
+static MDMA_LAST_ON_TIME: core::sync::atomic::AtomicU32 =
+    core::sync::atomic::AtomicU32::new(0);
 
 static ASYNC_STRIPE_ACTIVE: core::sync::atomic::AtomicU32 =
     core::sync::atomic::AtomicU32::new(0);
@@ -535,6 +545,10 @@ pub fn begin_mdma_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
     }
 
     let row = stripe_index as usize;
+    ASYNC_STRIPE_START_CYCLE.store(
+        cortex_m::peripheral::DWT::cycle_count(),
+        Ordering::Relaxed,
+    );
     let cells = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) };
     for column in 0..TEXT_COLUMNS {
         let cell = cells[row * TEXT_COLUMNS + column];
@@ -577,10 +591,6 @@ pub fn begin_mdma_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
     }
 
     MDMA_ARMED.fetch_add(1, Ordering::Relaxed);
-    ASYNC_STRIPE_START_CYCLE.store(
-        cortex_m::peripheral::DWT::cycle_count(),
-        Ordering::Relaxed,
-    );
     ASYNC_MDMA_PHASE.store(1, Ordering::Release);
     true
 }
@@ -611,6 +621,18 @@ pub fn service_async_stripe() -> bool {
     }
 
     if crate::mdma::take_complete() {
+        // The active stripe interval is 24 * 2200 / 148.5 MHz.
+        // At 480 MHz this is about 170,667 CPU cycles; use 170,000
+        // as a conservative deadline. Completion is timestamped when
+        // foreground observes MDMA's channel-complete flag.
+        const STRIPE_DEADLINE_CYCLES: u32 = 170_000;
+        let elapsed = cortex_m::peripheral::DWT::cycle_count()
+            .wrapping_sub(ASYNC_STRIPE_START_CYCLE.load(Ordering::Relaxed));
+        MDMA_LAST_CYCLES.store(elapsed, Ordering::Relaxed);
+        MDMA_LAST_ON_TIME.store(
+            (elapsed <= STRIPE_DEADLINE_CYCLES) as u32,
+            Ordering::Relaxed,
+        );
         crate::dma2d::capture_after_mdma_write();
         ASYNC_MDMA_PHASE.store(2, Ordering::Release);
         ASYNC_STRIPE_COLUMN.store(TEXT_COLUMNS as u32, Ordering::Relaxed);
