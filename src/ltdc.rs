@@ -336,9 +336,11 @@ fn TIM2() {
 
         // Sample once per confirmed RTC second. The RTC supplies wall time;
         // DWT supplies active Cortex-M7 cycles at the configured 480 MHz rate.
-        if RTC_READY.load(Ordering::Relaxed) != 0 && crate::rtc::second_boundary() {
-            let _ = crate::cpu::sample_free_percent();
-            if let Some((hours, minutes, seconds)) = crate::rtc::read_time() {
+        if RTC_READY.load(Ordering::Relaxed) != 0 {
+            if let Some((hours, minutes, seconds, _day, _month, _year)) =
+                crate::rtc::calendar_second_boundary()
+            {
+                let _ = crate::cpu::sample_free_percent();
                 crate::font::set_clock_time(hours, minutes, seconds);
             }
         }
