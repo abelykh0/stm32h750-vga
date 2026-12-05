@@ -5,7 +5,7 @@
 
 use core::ptr::{read_volatile, write_volatile};
 use core::sync::atomic::{AtomicU32, Ordering};
-use stm32h7xx_hal::pac;
+use stm32h7xx_hal::{interrupt, pac};
 
 const CR: usize = 0x00;
 const ISR: usize = 0x04;
