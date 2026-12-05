@@ -541,9 +541,8 @@ pub fn begin_async_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
     }
 
     let row = stripe_index as usize;
-    // Establish a complete, stable CPU-rendered baseline. MDMA then overwrites
-    // only the first ten glyph cells, isolating the linked-list DMA path.
-    draw_stripe_cpu(buffer, stripe_index);
+    // Do not pre-render the row on the CPU: only the first ten cells are
+    // written by this MDMA test. The remaining cells retain their prior contents.
     let cells = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) };
     ASYNC_STRIPE_BUFFER.store(buffer as u32, Ordering::Relaxed);
     ASYNC_STRIPE_ROW.store(stripe_index as u32, Ordering::Relaxed);
