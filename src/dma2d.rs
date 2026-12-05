@@ -897,6 +897,12 @@ pub fn set_mdma_diagnostic_active(active: bool) {
     MDMA_DIAGNOSTIC_ACTIVE.store(active, Ordering::Release);
 }
 
+/// Snapshot DMA2D addresses immediately after the MDMA register-write transfer.
+pub fn capture_after_mdma_write() {
+    LAST_FGMAR.store(read_register(0x0C), Ordering::Relaxed);
+    LAST_OMAR.store(read_register(0x3C), Ordering::Relaxed);
+}
+
 /// Record the source address and column requested for the next MDMA glyph.
 pub fn set_expected_glyph(source: *const u8, column: usize) {
     EXPECTED_FGMAR.store(source as u32, Ordering::Relaxed);
