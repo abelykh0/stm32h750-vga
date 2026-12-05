@@ -285,6 +285,7 @@ pub fn init(
 #[allow(non_snake_case)]
 #[interrupt]
 fn TIM2() {
+    let irq_start = cortex_m::peripheral::DWT::cycle_count();
     let timer = unsafe { &*pac::TIM2::ptr() };
     if timer.sr.read().cc1if().bit_is_set() {
         timer.cr1.modify(|_, w| w.cen().clear_bit());
@@ -299,12 +300,14 @@ fn TIM2() {
             ltdc.srcr.write(|w| w.imr().set_bit());
         }
     }
+    crate::cpu::record_interrupt(irq_start);
 }
 
 /// Select a 24-line source buffer while keeping the LTDC window full-height.
 #[allow(non_snake_case)]
 #[interrupt]
 fn LTDC() {
+    let irq_start = cortex_m::peripheral::DWT::cycle_count();
     let ltdc = unsafe { &*pac::LTDC::ptr() };
 
     if ltdc.isr.read().lif().bit_is_set() {
@@ -364,4 +367,5 @@ fn LTDC() {
         let framebuffer = buffer.wrapping_sub(line_offset);
         PENDING_CFBAR.store(framebuffer, Ordering::Release);
     }
+    crate::cpu::record_interrupt(irq_start);
 }
