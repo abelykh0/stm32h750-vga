@@ -22,7 +22,7 @@ const CTBR: usize = CHANNEL0 + 0x28;
 const CMAR: usize = CHANNEL0 + 0x30;
 const CMDR: usize = CHANNEL0 + 0x34;
 
-const GLYPHS_PER_STRIPE: usize = 160;
+const GLYPHS_PER_STRIPE: usize = 10;
 const COMMAND_WORDS: usize = 18;
 const COMMAND_BYTES: usize = COMMAND_WORDS * 4;
 const NODE_WORDS: usize = 10;
