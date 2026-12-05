@@ -374,6 +374,24 @@ pub fn set_clock_time(hours: u8, minutes: u8, seconds: u8) {
     }
 }
 
+/// Update the CPU occupancy field in row four.
+pub fn set_cpu_usage(percent: u8) {
+    let value = percent.min(100);
+    let characters = [
+        b'C', b'P', b'U', b' ',
+        b'0' + value / 10,
+        b'0' + value % 10,
+        b'%',
+    ];
+    let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
+    for (offset, character) in characters.into_iter().enumerate() {
+        let cell = &mut cells[4 * TEXT_COLUMNS + 20 + offset];
+        cell.character = character;
+        cell.foreground = 0xFFFF;
+        cell.background = 0x001F;
+    }
+}
+
 /// Draw one text stripe through flash-resident A4 glyphs and DMA2D.
 pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) {
     const FRAMEBUFFER_PITCH: usize = 1920;
