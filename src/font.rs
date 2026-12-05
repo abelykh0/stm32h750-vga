@@ -400,6 +400,8 @@ static ASYNC_STRIPE_ROW: core::sync::atomic::AtomicU32 =
     core::sync::atomic::AtomicU32::new(0);
 static ASYNC_STRIPE_COLUMN: core::sync::atomic::AtomicU32 =
     core::sync::atomic::AtomicU32::new(0);
+static ASYNC_STRIPE_START_CYCLE: core::sync::atomic::AtomicU32 =
+    core::sync::atomic::AtomicU32::new(0);
 
 /// Install the fixed-format/color DMA2D setup after synchronous startup draws.
 pub fn configure_async_renderer() -> bool {
@@ -414,8 +416,11 @@ pub fn configure_async_renderer() -> bool {
     )
 }
 
-/// Begin refilling one inactive stripe. Subsequent glyphs are launched by
-/// service_async_stripe() as DMA2D completion interrupts arrive.
+/// Begin refilling one inactive stripe.
+///
+/// This first handoff experiment launches glyph 0 from the CPU and uses one
+/// DMA2D_TC-triggered MDMA block to program and launch glyph 1. The remaining
+/// glyphs continue through the known-good interrupt-driven CPU pipeline.
 pub fn begin_async_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
     if buffer.is_null() || stripe_index as usize >= TEXT_ROWS
         || ASYNC_STRIPE_ACTIVE
@@ -426,18 +431,60 @@ pub fn begin_async_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
         return false;
     }
 
+    let row = stripe_index as usize;
+    let cells = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) };
+    let second = cells[row * TEXT_COLUMNS + 1];
+    if second.foreground != cells[0].foreground || second.background != cells[0].background {
+        ASYNC_STRIPE_ACTIVE.store(0, core::sync::atomic::Ordering::Release);
+        return false;
+    }
+
     ASYNC_STRIPE_BUFFER.store(buffer as u32, core::sync::atomic::Ordering::Relaxed);
     ASYNC_STRIPE_ROW.store(stripe_index as u32, core::sync::atomic::Ordering::Relaxed);
     ASYNC_STRIPE_COLUMN.store(0, core::sync::atomic::Ordering::Relaxed);
-    if launch_async_glyph() {
+
+    let second_source = GLYPHS_A4[(second.character - 32) as usize].as_ptr();
+    let second_destination = unsafe { buffer.add(CELL_WIDTH) };
+    let command = crate::dma2d::build_async_a4_glyph_command(
+        second_source,
+        second_destination,
+        CELL_WIDTH as u16,
+        CELL_HEIGHT as u16,
+        1920,
+        second.foreground,
+        second.background,
+        true,
+    );
+    if !crate::mdma::arm_dma2d_glyph(&command) {
+        ASYNC_STRIPE_ACTIVE.store(0, core::sync::atomic::Ordering::Release);
+        return false;
+    }
+
+    ASYNC_STRIPE_START_CYCLE.store(
+        cortex_m::peripheral::DWT::cycle_count(),
+        core::sync::atomic::Ordering::Relaxed,
+    );
+    if launch_async_glyph_without_tc_interrupt() {
+        // Glyph 0 is active; MDMA will launch glyph 1 on its completion.
+        // The next CPU-launched glyph after glyph 1 is therefore column 2.
+        ASYNC_STRIPE_COLUMN.store(1, core::sync::atomic::Ordering::Relaxed);
         true
     } else {
+        crate::mdma::abort();
         ASYNC_STRIPE_ACTIVE.store(0, core::sync::atomic::Ordering::Release);
         false
     }
 }
 
 fn launch_async_glyph() -> bool {
+    launch_async_glyph_with_tc_interrupt(true)
+}
+
+fn launch_async_glyph_without_tc_interrupt() -> bool {
+    launch_async_glyph_with_tc_interrupt(false)
+}
+
+fn launch_async_glyph_with_tc_interrupt(complete_interrupt: bool) -> bool {
     let row = ASYNC_STRIPE_ROW.load(core::sync::atomic::Ordering::Relaxed) as usize;
     let column = ASYNC_STRIPE_COLUMN.load(core::sync::atomic::Ordering::Relaxed) as usize;
     let buffer = ASYNC_STRIPE_BUFFER.load(core::sync::atomic::Ordering::Relaxed) as *mut u16;
@@ -448,7 +495,19 @@ fn launch_async_glyph() -> bool {
     }
     let source = GLYPHS_A4[(cell.character - 32) as usize].as_ptr();
     let destination = unsafe { buffer.add(column * CELL_WIDTH) };
-    crate::dma2d::start_async_a4_glyph(source, destination)
+    if complete_interrupt {
+        crate::dma2d::start_async_a4_glyph(source, destination)
+    } else {
+        crate::dma2d::start_async_a4_glyph_without_tc_interrupt(source, destination)
+    }
+}
+
+fn fallback_async_stripe(buffer: *mut u16, row: u16) {
+    crate::mdma::abort();
+    ASYNC_STRIPE_ACTIVE.store(0, core::sync::atomic::Ordering::Release);
+    draw_stripe(buffer, row);
+    crate::dma2d::reset_async_glyph_state();
+    let _ = configure_async_renderer();
 }
 
 /// Advance the stripe renderer without waiting for DMA2D. Returns true while
@@ -459,13 +518,28 @@ pub fn service_async_stripe() -> bool {
         return false;
     }
 
+    let row = ASYNC_STRIPE_ROW.load(Ordering::Relaxed) as u16;
+    let buffer = ASYNC_STRIPE_BUFFER.load(Ordering::Relaxed) as *mut u16;
+
+    if crate::mdma::take_error() {
+        fallback_async_stripe(buffer, row);
+        return true;
+    }
+
+    // If the DMA2D_TC request never reaches MDMA, avoid leaving the stripe
+    // permanently stalled. 100,000 cycles is about 208 us at 480 MHz.
+    if crate::mdma::is_enabled()
+        && cortex_m::peripheral::DWT::cycle_count().wrapping_sub(
+            ASYNC_STRIPE_START_CYCLE.load(Ordering::Relaxed),
+        ) > 100_000
+    {
+        fallback_async_stripe(buffer, row);
+        return true;
+    }
+
     if let Some(success) = crate::dma2d::take_async_glyph_result() {
-        let row = ASYNC_STRIPE_ROW.load(Ordering::Relaxed) as u16;
-        let buffer = ASYNC_STRIPE_BUFFER.load(Ordering::Relaxed) as *mut u16;
         if !success {
-            ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
-            draw_stripe(buffer, row);
-            let _ = configure_async_renderer();
+            fallback_async_stripe(buffer, row);
             return true;
         }
 
@@ -476,9 +550,7 @@ pub fn service_async_stripe() -> bool {
         }
         ASYNC_STRIPE_COLUMN.store(next_column, Ordering::Relaxed);
         if !launch_async_glyph() {
-            ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
-            draw_stripe(buffer, row);
-            let _ = configure_async_renderer();
+            fallback_async_stripe(buffer, row);
         }
     }
     true
