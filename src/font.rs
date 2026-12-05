@@ -536,10 +536,6 @@ pub fn begin_async_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
     let cells = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) };
     let first = cells[row * TEXT_COLUMNS];
     let second = cells[row * TEXT_COLUMNS + 1];
-    if second.foreground != cells[0].foreground || second.background != cells[0].background {
-        ASYNC_STRIPE_ACTIVE.store(0, core::sync::atomic::Ordering::Release);
-        return false;
-    }
 
     ASYNC_STRIPE_BUFFER.store(buffer as u32, core::sync::atomic::Ordering::Relaxed);
     ASYNC_STRIPE_ROW.store(stripe_index as u32, core::sync::atomic::Ordering::Relaxed);
