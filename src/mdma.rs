@@ -23,15 +23,38 @@ const CMAR: usize = CHANNEL0 + 0x30;
 const CMDR: usize = CHANNEL0 + 0x34;
 
 const CCR_ENABLE: u32 = 1;
-const CISR_TRANSFER_ERROR: u32 = 1;
+const CISR_TRANSFER_ERROR: u32 = 1 << 0;
+const CISR_TRANSFER_COMPLETE: u32 = 1 << 4;
 const CIFCR_CLEAR_ALL: u32 = 0x1F;
 
 static LAST_CISR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 static LAST_CESR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static LAST_CTCR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static LAST_CBNDTR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static LAST_CSAR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static LAST_CDAR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 
 pub fn last_error_registers() -> (u32, u32) {
     use core::sync::atomic::Ordering;
     (LAST_CISR.load(Ordering::Relaxed), LAST_CESR.load(Ordering::Relaxed))
+}
+
+pub fn last_transfer_registers() -> (u32, u32, u32, u32) {
+    use core::sync::atomic::Ordering;
+    (
+        LAST_CTCR.load(Ordering::Relaxed),
+        LAST_CBNDTR.load(Ordering::Relaxed),
+        LAST_CSAR.load(Ordering::Relaxed),
+        LAST_CDAR.load(Ordering::Relaxed),
+    )
+}
+
+fn capture_transfer_registers() {
+    use core::sync::atomic::Ordering;
+    LAST_CTCR.store(read_mdma(CTCR), Ordering::Relaxed);
+    LAST_CBNDTR.store(read_mdma(CBNDTR), Ordering::Relaxed);
+    LAST_CSAR.store(read_mdma(CSAR), Ordering::Relaxed);
+    LAST_CDAR.store(read_mdma(CDAR), Ordering::Relaxed);
 }
 
 // One 72-byte block: 18 32-bit DMA2D registers, written NLR -> CR.
@@ -116,8 +139,23 @@ pub fn take_error() -> bool {
 
     LAST_CISR.store(status, core::sync::atomic::Ordering::Relaxed);
     LAST_CESR.store(read_mdma(CESR), core::sync::atomic::Ordering::Relaxed);
+    capture_transfer_registers();
     write_mdma(CIFCR, CISR_TRANSFER_ERROR);
     write_mdma(CCR, read_mdma(CCR) & !CCR_ENABLE);
+    true
+}
+
+/// Return true only when MDMA reports a completed transfer.
+pub fn take_complete() -> bool {
+    let status = read_mdma(CISR);
+    if status & CISR_TRANSFER_COMPLETE == 0 {
+        return false;
+    }
+
+    LAST_CISR.store(status, core::sync::atomic::Ordering::Relaxed);
+    LAST_CESR.store(read_mdma(CESR), core::sync::atomic::Ordering::Relaxed);
+    capture_transfer_registers();
+    write_mdma(CIFCR, CISR_TRANSFER_COMPLETE);
     true
 }
 
