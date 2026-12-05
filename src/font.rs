@@ -443,8 +443,7 @@ pub fn configure_async_renderer() -> bool {
     )
 }
 
-/// Prepare and start an MDMA-linked ten-glyph sequence for a stripe.
-/// The CPU builds the command list but never launches an individual glyph.
+/// Start one A4 glyph directly with DMA2D. MDMA is not involved.
 pub fn begin_async_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
     use core::sync::atomic::Ordering;
     if buffer.is_null() || stripe_index as usize >= TEXT_ROWS
@@ -456,111 +455,47 @@ pub fn begin_async_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
     }
 
     let row = stripe_index as usize;
-    // Render only columns 0..9. The unused columns stay zero from startup.
-    let cells = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) };
+    let cell = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) }[row * TEXT_COLUMNS];
+    let source = GLYPHS_A4[(cell.character - 32) as usize].as_ptr();
     ASYNC_STRIPE_BUFFER.store(buffer as u32, Ordering::Relaxed);
     ASYNC_STRIPE_ROW.store(stripe_index as u32, Ordering::Relaxed);
     ASYNC_STRIPE_COLUMN.store(0, Ordering::Relaxed);
     ASYNC_DMA2D_DONE.store(0, Ordering::Relaxed);
     ASYNC_MDMA_PHASE.store(0, Ordering::Relaxed);
-
-    for column in 0..1 {
-        let cell = cells[row * TEXT_COLUMNS + column];
-        let source = GLYPHS_A4[(cell.character - 32) as usize].as_ptr();
-        let destination = unsafe { buffer.add(column * CELL_WIDTH) };
-        let command = crate::dma2d::build_async_a4_glyph_command(
-            source,
-            destination,
-            CELL_WIDTH as u16,
-            CELL_HEIGHT as u16,
-            1920,
-            cell.foreground,
-            cell.background,
-            column + 1 == 1,
-        );
-        if !crate::mdma::prepare_command(column, &command) {
-            ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
-            return false;
-        }
-    }
-
-    if !crate::dma2d::mark_async_glyph_chain_started() {
-        ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
-        return false;
-    }
-    if !crate::mdma::arm_glyph_chain() {
-        crate::dma2d::reset_async_glyph_state();
-        ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
-        MDMA_ARM_FAILED.fetch_add(1, Ordering::Relaxed);
-        return false;
-    }
-
-    MDMA_ARMED.fetch_add(1, Ordering::Relaxed);
     ASYNC_STRIPE_START_CYCLE.store(
         cortex_m::peripheral::DWT::cycle_count(),
         Ordering::Relaxed,
     );
-    ASYNC_MDMA_PHASE.store(1, Ordering::Release);
+
+    if !crate::dma2d::start_async_a4_glyph(
+        source, buffer, cell.foreground, cell.background,
+    ) {
+        ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
+        return false;
+    }
     true
 }
 
-fn stop_failed_async_stripe() {
-    MDMA_FALLBACKS.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-    crate::mdma::abort();
-    ASYNC_MDMA_PHASE.store(0, core::sync::atomic::Ordering::Release);
-    ASYNC_DMA2D_DONE.store(0, core::sync::atomic::Ordering::Release);
-    ASYNC_STRIPE_ACTIVE.store(0, core::sync::atomic::Ordering::Release);
-    crate::dma2d::reset_async_glyph_state();
-    let _ = configure_async_renderer();
-}
-
-/// Service MDMA list completion and the final DMA2D completion interrupt.
-/// No per-glyph CPU launch or DMA2D polling occurs here.
+/// Consume completion of the single DMA2D-only glyph.
 pub fn service_async_stripe() -> bool {
     use core::sync::atomic::Ordering;
     if ASYNC_STRIPE_ACTIVE.load(Ordering::Acquire) == 0 {
         return false;
     }
 
-    if crate::mdma::take_error() {
-        MDMA_ERRORS.fetch_add(1, Ordering::Relaxed);
-        stop_failed_async_stripe();
-        return true;
-    }
-
-    let progress = crate::mdma::current_glyph_index().min(10);
-    ASYNC_STRIPE_COLUMN.store(progress, Ordering::Relaxed);
-
-    if crate::mdma::take_complete() {
-        ASYNC_MDMA_PHASE.store(2, Ordering::Release);
-        MDMA_HANDOFF.fetch_add(1, Ordering::Relaxed);
-        ASYNC_STRIPE_COLUMN.store(10, Ordering::Relaxed);
-    }
-
     if let Some(success) = crate::dma2d::take_async_glyph_result() {
         if !success {
             MDMA_GLYPH_FAILURES.fetch_add(1, Ordering::Relaxed);
-            stop_failed_async_stripe();
-            return true;
         }
-        ASYNC_DMA2D_DONE.store(1, Ordering::Release);
-    }
-
-    if ASYNC_DMA2D_DONE.load(Ordering::Acquire) != 0
-        && ASYNC_MDMA_PHASE.load(Ordering::Acquire) == 2
-        && !crate::mdma::is_enabled()
-    {
-        ASYNC_MDMA_PHASE.store(0, Ordering::Release);
         ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
         return true;
     }
 
-    // The clear-plus-ten-glyph sequence should take well below this limit. This
-    // timeout is for a stalled DMA2D request chain, not an individual glyph.
     let now = cortex_m::peripheral::DWT::cycle_count();
     if now.wrapping_sub(ASYNC_STRIPE_START_CYCLE.load(Ordering::Relaxed)) > 1_000_000 {
         MDMA_TIMEOUTS.fetch_add(1, Ordering::Relaxed);
-        stop_failed_async_stripe();
+        crate::dma2d::reset_async_glyph_state();
+        ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
     }
     true
 }
