@@ -71,6 +71,14 @@ static TIMER_LAST_X: AtomicU32 = AtomicU32::new(0);
 static TIMER_MIN_X: AtomicU32 = AtomicU32::new(u32::MAX);
 static TIMER_MAX_X: AtomicU32 = AtomicU32::new(0);
 static TIMER_LAST_Y: AtomicU32 = AtomicU32::new(0);
+static SWITCH_BEFORE_LAST_X: AtomicU32 = AtomicU32::new(0);
+static SWITCH_BEFORE_MIN_X: AtomicU32 = AtomicU32::new(u32::MAX);
+static SWITCH_BEFORE_MAX_X: AtomicU32 = AtomicU32::new(0);
+static SWITCH_BEFORE_LAST_Y: AtomicU32 = AtomicU32::new(0);
+static SWITCH_AFTER_LAST_X: AtomicU32 = AtomicU32::new(0);
+static SWITCH_AFTER_MIN_X: AtomicU32 = AtomicU32::new(u32::MAX);
+static SWITCH_AFTER_MAX_X: AtomicU32 = AtomicU32::new(0);
+static SWITCH_AFTER_LAST_Y: AtomicU32 = AtomicU32::new(0);
 // Framebuffer address staged by LTDC and committed by the timed compare ISR.
 static PENDING_CFBAR: AtomicU32 = AtomicU32::new(0);
 
@@ -167,6 +175,14 @@ pub fn service_buffer_updates() {
             TIMER_MIN_X.load(Ordering::Relaxed),
             TIMER_MAX_X.load(Ordering::Relaxed),
             TIMER_LAST_Y.load(Ordering::Relaxed),
+            SWITCH_BEFORE_LAST_X.load(Ordering::Relaxed),
+            SWITCH_BEFORE_MIN_X.load(Ordering::Relaxed),
+            SWITCH_BEFORE_MAX_X.load(Ordering::Relaxed),
+            SWITCH_BEFORE_LAST_Y.load(Ordering::Relaxed),
+            SWITCH_AFTER_LAST_X.load(Ordering::Relaxed),
+            SWITCH_AFTER_MIN_X.load(Ordering::Relaxed),
+            SWITCH_AFTER_MAX_X.load(Ordering::Relaxed),
+            SWITCH_AFTER_LAST_Y.load(Ordering::Relaxed),
             HBLANK_MISSES.load(Ordering::Relaxed),
             TIM2_CLOCK_HZ,
         );
@@ -367,11 +383,27 @@ fn TIM2() {
         let framebuffer = PENDING_CFBAR.swap(0, Ordering::AcqRel);
         if framebuffer != 0 {
             let ltdc = unsafe { &*pac::LTDC::ptr() };
+            let before = ltdc.cpsr.read().bits();
+            let before_x = (before >> 16) & 0xFFFF;
+            let before_y = before & 0xFFFF;
+            SWITCH_BEFORE_LAST_X.store(before_x, Ordering::Relaxed);
+            SWITCH_BEFORE_MIN_X.fetch_min(before_x, Ordering::Relaxed);
+            SWITCH_BEFORE_MAX_X.fetch_max(before_x, Ordering::Relaxed);
+            SWITCH_BEFORE_LAST_Y.store(before_y, Ordering::Relaxed);
+
             ltdc.layer1.cfbar.write(|w| w.cfbadd().bits(framebuffer));
             ltdc.srcr.write(|w| w.imr().set_bit());
             while ltdc.srcr.read().imr().bit_is_set() {
                 core::hint::spin_loop();
             }
+
+            let after = ltdc.cpsr.read().bits();
+            let after_x = (after >> 16) & 0xFFFF;
+            let after_y = after & 0xFFFF;
+            SWITCH_AFTER_LAST_X.store(after_x, Ordering::Relaxed);
+            SWITCH_AFTER_MIN_X.fetch_min(after_x, Ordering::Relaxed);
+            SWITCH_AFTER_MAX_X.fetch_max(after_x, Ordering::Relaxed);
+            SWITCH_AFTER_LAST_Y.store(after_y, Ordering::Relaxed);
         }
 
         let position = unsafe { &*pac::LTDC::ptr() }.cpsr.read().bits();
