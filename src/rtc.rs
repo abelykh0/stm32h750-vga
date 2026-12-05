@@ -46,35 +46,38 @@ pub fn initialize() -> bool {
         }
     });
 
-    if !rtc.isr.read().inits().bit_is_set() {
-        // Unlock RTC register write protection.
-        write_protection_key(rtc, 0xCA);
-        write_protection_key(rtc, 0x53);
+    // Reapply the RTC prescalers on every startup. The backup-domain calendar
+    // may have been initialized by older firmware with different divider values.
+    let calendar_initialized = rtc.isr.read().inits().bit_is_set();
 
-        rtc.isr.modify(|_, w| w.init().set_bit());
-        let mut timeout = 1_000_000u32;
-        while !rtc.isr.read().initf().bit_is_set() && timeout != 0 {
-            timeout -= 1;
-        }
-        if !rtc.isr.read().initf().bit_is_set() {
-            write_protection_key(rtc, 0xFF);
-            return false;
-        }
+    // Unlock RTC register write protection and enter initialization mode.
+    write_protection_key(rtc, 0xCA);
+    write_protection_key(rtc, 0x53);
+    rtc.isr.modify(|_, w| w.init().set_bit());
+    let mut timeout = 1_000_000u32;
+    while !rtc.isr.read().initf().bit_is_set() && timeout != 0 {
+        timeout -= 1;
+    }
+    if !rtc.isr.read().initf().bit_is_set() {
+        write_protection_key(rtc, 0xFF);
+        return false;
+    }
 
-        // LSE 32768 Hz / 128 / 256 = 1 Hz.
-        // RM0433 requires separate writes to the two prescaler fields.
-        rtc.prer.modify(|_, w| unsafe { w.prediv_s().bits(255) });
-        rtc.prer.modify(|_, w| unsafe { w.prediv_a().bits(127) });
-        rtc.cr.modify(|_, w| w.fmt().clear_bit());
+    // LSE 32768 Hz / 128 / 256 = 1 Hz.
+    // RM0433 requires separate writes to the two prescaler fields.
+    rtc.prer.modify(|_, w| unsafe { w.prediv_s().bits(255) });
+    rtc.prer.modify(|_, w| unsafe { w.prediv_a().bits(127) });
+    rtc.cr.modify(|_, w| w.fmt().clear_bit());
 
+    if !calendar_initialized {
         // Initialize midnight, 2001-01-01 (Monday; Monday = 1).
         // The year must be nonzero for the hardware INITS flag to latch.
         rtc.tr.write(|w| unsafe { w.bits(0) });
         rtc.dr.write(|w| unsafe { w.bits((1 << 13) | (1 << 8) | (1 << 16) | 1) });
-
-        rtc.isr.modify(|_, w| w.init().clear_bit());
-        write_protection_key(rtc, 0xFF);
     }
+
+    rtc.isr.modify(|_, w| w.init().clear_bit());
+    write_protection_key(rtc, 0xFF);
 
     // Synchronize calendar shadow registers after a CPU reset.
     rtc.isr.modify(|_, w| w.rsf().clear_bit());
