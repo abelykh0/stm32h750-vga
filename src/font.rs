@@ -555,13 +555,16 @@ pub fn begin_mdma_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
     ASYNC_DMA2D_DONE.store(0, Ordering::Relaxed);
     ASYNC_MDMA_PHASE.store(0, Ordering::Relaxed);
 
+    crate::dma2d::set_mdma_diagnostic_active(true);
     if !crate::mdma::prepare_command(0, &command)
         || !crate::dma2d::mark_async_glyph_chain_started()
     {
+        crate::dma2d::set_mdma_diagnostic_active(false);
         ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
         return false;
     }
     if !crate::mdma::arm_glyph_chain() {
+        crate::dma2d::set_mdma_diagnostic_active(false);
         crate::dma2d::reset_async_glyph_state();
         ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
         MDMA_ARM_FAILED.fetch_add(1, Ordering::Relaxed);
@@ -580,6 +583,7 @@ pub fn begin_mdma_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
 fn stop_failed_mdma_stripe() {
     MDMA_FALLBACKS.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
     crate::mdma::abort();
+    crate::dma2d::set_mdma_diagnostic_active(false);
     ASYNC_MDMA_PHASE.store(0, core::sync::atomic::Ordering::Release);
     ASYNC_DMA2D_DONE.store(0, core::sync::atomic::Ordering::Release);
     ASYNC_STRIPE_ACTIVE.store(0, core::sync::atomic::Ordering::Release);
@@ -615,6 +619,7 @@ pub fn service_async_stripe() -> bool {
 
     if phase != 0 || ASYNC_MDMA_PHASE.load(Ordering::Acquire) != 0 {
         if let Some(success) = crate::dma2d::take_async_glyph_result() {
+            crate::dma2d::set_mdma_diagnostic_active(false);
             if !success {
                 MDMA_GLYPH_FAILURES.fetch_add(1, Ordering::Relaxed);
                 stop_failed_mdma_stripe();
@@ -652,10 +657,12 @@ pub fn service_async_stripe() -> bool {
                 true,
             );
 
+            crate::dma2d::set_mdma_diagnostic_active(true);
             if !crate::dma2d::mark_async_glyph_chain_started()
                 || !crate::mdma::prepare_command(0, &command)
                 || !crate::mdma::arm_glyph_chain()
             {
+                crate::dma2d::set_mdma_diagnostic_active(false);
                 MDMA_NEXT_LAUNCH_FAILURES.fetch_add(1, Ordering::Relaxed);
                 stop_failed_mdma_stripe();
                 return true;
