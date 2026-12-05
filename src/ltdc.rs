@@ -94,7 +94,7 @@ fn prepare_framebuffers() -> (u32, u32) {
         crate::font::draw_stripe(blue.cast::<u16>(), 1);
     }
     // Synchronous startup rendering leaves DMA2D configured for async glyphs.
-    let _ = crate::font::configure_async_renderer();
+    let _ = crate::font::configure_async_stripe_renderer();
 
     (blue as u32, red as u32)
 }
