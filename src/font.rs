@@ -190,7 +190,7 @@ pub fn init() {
     // Center the glyph run in the 160-column display; use white on RGB565 blue.
     for row in 0..2 {
         let row_cells = &mut cells[row * TEXT_COLUMNS..(row + 1) * TEXT_COLUMNS];
-        for (index, cell) in row_cells.iter_mut().enumerate() {
+        for cell in row_cells.iter_mut() {
             cell.character = b' ';
             cell.foreground = 0xFFFF;
             cell.background = 0x001F;
