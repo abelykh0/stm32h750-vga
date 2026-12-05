@@ -12,8 +12,8 @@ pub fn initialize() -> bool {
     let pwr = unsafe { &*pac::PWR::ptr() };
     let rtc = unsafe { &*pac::RTC::ptr() };
 
-    // Enable the PWR interface clock and unlock the backup domain.
-    rcc.apb4enr.modify(|_, w| w.pwren().set_bit());
+    // Enable the RTC APB interface and unlock the backup domain.
+    rcc.apb4enr.modify(|_, w| w.rtcapben().set_bit());
     pwr.cr1.modify(|_, w| w.dbp().set_bit());
 
     // Do not reset or replace a backup domain configured for another source.
@@ -24,7 +24,7 @@ pub fn initialize() -> bool {
 
     // Start the 32.768 kHz LSE crystal and wait for it to stabilize.
     rcc.bdcr.modify(|_, w| w.lseon().set_bit());
-    let mut timeout = 100_000_000u32;
+    let mut timeout = 480_000_000u32;
     while !rcc.bdcr.read().lserdy().bit_is_set() && timeout != 0 {
         timeout -= 1;
     }
