@@ -608,9 +608,6 @@ pub fn service_async_stripe() -> bool {
         return false;
     }
 
-    let row = ASYNC_STRIPE_ROW.load(Ordering::Relaxed) as u16;
-    let buffer = ASYNC_STRIPE_BUFFER.load(Ordering::Relaxed) as *mut u16;
-
     if crate::mdma::take_error() {
         MDMA_ERRORS.fetch_add(1, Ordering::Relaxed);
         stop_failed_async_stripe();
@@ -629,7 +626,7 @@ pub fn service_async_stripe() -> bool {
     if let Some(success) = crate::dma2d::take_async_glyph_result() {
         if !success {
             MDMA_GLYPH_FAILURES.fetch_add(1, Ordering::Relaxed);
-            fallback_async_stripe(buffer, row);
+            stop_failed_async_stripe();
             return true;
         }
         ASYNC_DMA2D_DONE.store(1, Ordering::Release);
