@@ -221,9 +221,9 @@ pub fn set_rtc_diagnostics(
     text[9..14].copy_from_slice(b" LSE=");
     text[14] = if lse_ready { b'1' } else { b'0' };
     text[15..18].copy_from_slice(b" A=");
-    write_decimal(&mut text, 18, prediv_a, 3);
+    write_decimal(&mut text, 18, prediv_a as u32, 3);
     text[21..24].copy_from_slice(b" S=");
-    write_decimal(&mut text, 24, prediv_s, 3);
+    write_decimal(&mut text, 24, prediv_s as u32, 3);
     text[27..32].copy_from_slice(b" CPS=");
     write_decimal(&mut text, 32, cycles_per_rtc_second, 9);
 
