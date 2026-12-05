@@ -413,6 +413,20 @@ static ASYNC_MDMA_PHASE: core::sync::atomic::AtomicU32 =
     core::sync::atomic::AtomicU32::new(0);
 
 
+fn append_mdma_diag_word(extra: &mut [u8; 54], pos: &mut usize, label: u8, value: u32) {
+    let hex = |n: u32| -> u8 {
+        if n < 10 { b'0' + n as u8 } else { b'A' + (n - 10) as u8 }
+    };
+    extra[*pos] = label;
+    *pos += 1;
+    for shift in (0..8).rev() {
+        extra[*pos] = hex((value >> (shift * 4)) & 0xF);
+        *pos += 1;
+    }
+    extra[*pos] = b' ';
+    *pos += 1;
+}
+
 /// Update MDMA handoff counters in row four, away from the CPU field.
 pub fn set_mdma_diagnostics() {
     use core::sync::atomic::Ordering;
@@ -433,16 +447,6 @@ pub fn set_mdma_diagnostics() {
     };
     let mut extra = [b' '; 54];
     let mut pos = 0usize;
-    let mut push_word = |label: u8, value: u32| {
-        extra[pos] = label;
-        pos += 1;
-        for shift in (0..8).rev() {
-            extra[pos] = hex((value >> (shift * 4)) & 0xF);
-            pos += 1;
-        }
-        extra[pos] = b' ';
-        pos += 1;
-    };
     extra[pos] = b'M'; pos += 1;
     extra[pos] = hex((mdma_cisr >> 4) & 0xF); pos += 1;
     extra[pos] = hex(mdma_cisr & 0xF); pos += 1;
@@ -453,10 +457,10 @@ pub fn set_mdma_diagnostics() {
         pos += 1;
     }
     extra[pos] = b' '; pos += 1;
-    push_word(b'C', ctcr);
-    push_word(b'B', cbndtr);
-    push_word(b'S', csar);
-    push_word(b'D', cdar);
+    append_mdma_diag_word(&mut extra, &mut pos, b'C', ctcr);
+    append_mdma_diag_word(&mut extra, &mut pos, b'B', cbndtr);
+    append_mdma_diag_word(&mut extra, &mut pos, b'S', csar);
+    append_mdma_diag_word(&mut extra, &mut pos, b'D', cdar);
     for character in extra[..pos].iter().copied() {
         let cell = &mut cells[4 * TEXT_COLUMNS + column];
         cell.character = character;
