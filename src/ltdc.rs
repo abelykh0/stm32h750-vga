@@ -30,10 +30,10 @@ const STRIPE_COUNT: u16 = crate::font::TEXT_ROWS as u16;
 const CPU_HZ: u64 = 480_000_000;
 // APB1 is 120 MHz with its timer clock doubled to 240 MHz.
 const TIM2_CLOCK_HZ: u32 = 240_000_000;
-// 14.5 us from the LTDC event: 14.5 us * 240 MHz = 3,480 timer clocks.
-// Shift the CFBAR commit 0.5 us later, closer to active video but still in HBlank.
-// Start one raster line earlier and allow about 30 us before committing.
-const TIM2_COMPARE_TICKS: u32 = 7_200;
+// 15 us from the LTDC event: 15 us * 240 MHz = 3,600 timer clocks.
+// With the line-22 event, this moves the CFBAR commit about one raster line
+// earlier than the previous line-23 / 15-us test.
+const TIM2_COMPARE_TICKS: u32 = 3_600;
 const PIXEL_CLOCK_HZ: u64 = 148_500_000;
 const H_TOTAL: u64 =
     (H_SYNC + H_BACK_PORCH + H_ACTIVE + H_FRONT_PORCH) as u64;
@@ -385,7 +385,7 @@ fn LTDC() {
             REFILL_OVERRUNS.fetch_add(1, Ordering::Relaxed);
         }
 
-        // The line-23 event starts TIM2. Its compare commits CFBAR during
+        // The line-22 event starts TIM2. Its compare commits CFBAR during
         // the following line's horizontal blanking, before that line's
         // active pixels. No guard row is needed: at the stripe boundary,
         // the raster line offset must resolve directly to row zero.
