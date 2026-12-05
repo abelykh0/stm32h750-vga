@@ -1,38 +1,42 @@
-# STM32H750 VGA / LTDC bring-up
+# STM32H750 1080p text-mode experiment
 
-Rust `no_std` firmware for the STM32H750 development board.
+The goal of this project is a stable, readable **1920×1080 text display at 60 Hz** on an STM32H750, using a conventional character-cell layout rather than a full-screen bitmap or a desktop-style graphics stack.
 
-## Clock configuration
+The target is 160 columns × 45 rows, with 12×24-pixel glyphs. The font contains 256 byte-addressable glyph slots and uses Windows-1251 for text, including Cyrillic and box-drawing characters.
 
-- HSE: 25 MHz
-- SYSCLK: 480 MHz (PLL1, VOS0)
-- HCLK: 240 MHz
-- APB1/APB2/APB3/APB4: 120 MHz
-- LTDC pixel clock: 148.5 MHz from PLL3_R
+## Why this is interesting
 
-## LTDC mode
+A 1920×1080 RGB565 framebuffer would require 4,147,200 bytes (about 3.96 MiB). That is a substantial allocation for this MCU's on-chip memory, especially when the CPU also needs memory for code, stack, text data, and peripheral buffers. The renderer therefore does not keep a full-screen framebuffer.
 
-The timing generator is configured for 1920×1080 at 60 Hz:
+Instead, it renders the screen as 24-line stripes into two alternating buffers. Each RGB565 stripe is 92,160 bytes (90 KiB). The LTDC scans out one buffer while the other is prepared. MDMA and DMA2D handle the glyph expansion and pixel filling so the CPU does not have to draw every pixel itself.
 
-| Parameter | Horizontal | Vertical |
-|---|---:|---:|
-| Sync | 44 | 5 |
-| Back porch | 148 | 36 |
-| Active | 1920 | 1080 |
-| Front porch | 88 | 4 |
-| Total | 2200 | 1125 |
+The other challenge is timing. At 1920×1080 and 60 Hz, the display timing generator runs at 148.5 MHz, with 2200 pixel clocks per line and 1125 lines per frame. A stripe must be ready and its buffer address switched at the correct scan position. Missing that deadline produces visible corruption, tearing, or skipped rows. The project uses LTDC and timer interrupts to coordinate stripe rendering and buffer changes; the main loop remains idle.
 
-The LTDC GPIO signals use the supplied board mapping and AF14. PA1 is reassigned from the board LED to LTDC_R2.
+## Hardware
 
-## Layer 1 CLUT
+- **Board:** DevEBox STM32H750VBT6 development board (STM32H7XX-M).
+- **MCU:** STMicroelectronics STM32H750VBT6, Arm Cortex-M7.
+- **System clock:** 480 MHz SYSCLK, with a 240 MHz AHB/HCLK.
+- **Clock sources:** 25 MHz HSE for the system PLLs; 32.768 kHz LSE for the RTC.
+- **Display controller:** STM32H750 LTDC, using its parallel RGB signals.
+- **Pixel format:** RGB565.
+- **Display mode:** 1920×1080 at 60 Hz; 148.5 MHz pixel clock.
 
-Layer 1 is prepared for 8-bit indexed color (L8). A 256-entry palette is generated at compile time using the supplied C algorithm and loaded into the LTDC CLUT. The CLUT is enabled and Layer 1 displays an eight-bar L8 test pattern in the top 1920×20 pixels. The 38,400-byte framebuffer is placed in AXI SRAM at `0x24000000`, which is accessible to the LTDC bus master; the CPU stack and ordinary data remain in DTCM. The rest of the active display area uses the black LTDC background.
+The LTDC output is a parallel RGB interface, not an analogue VGA signal. A compatible RGB display or suitable external interface hardware is required.
 
-The palette uses the index's low six bits: bits 0–1 select red, bits 2–3 select green, and bits 4–5 select blue. Each channel is expanded using the exact shifts in the original code; this is not a full-range 0–255 expansion.
+## Rendering layout
 
-No external SDRAM is required for this test pattern.
+- 160 character columns × 45 character rows.
+- 12×24-pixel glyphs; 256 glyph slots.
+- Two alternating 24-line RGB565 stripe buffers in on-chip AXI SRAM.
+- MDMA prepares per-glyph transfer commands; DMA2D performs pixel expansion/filling.
+- LTDC scanout and timer interrupts coordinate stripe deadlines and buffer switching.
+
+The design deliberately avoids allocating a full 1920×1080 framebuffer.
 
 ## Build
+
+Install the target and build the firmware:
 
 ```sh
 rustup target add thumbv7em-none-eabihf
@@ -41,6 +45,6 @@ cargo build --release
 
 The target is configured in `.cargo/config.toml`.
 
-## Validation status
+## Status
 
-The source changes have not yet been compiled or tested on hardware. Confirm the board's oscillator, LTDC pin mapping, and display polarity against the exact board revision and display interface before connecting a panel.
+This is an active hardware bring-up and optimization project. The source describes the current implementation; successful compilation and stable operation should be confirmed on the target board and display.
