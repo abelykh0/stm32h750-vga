@@ -14,7 +14,6 @@ use stm32h7xx_hal::{
 const H_SYNC: u16 = 44;
 const H_BACK_PORCH: u16 = 148;
 const H_ACTIVE: u16 = 1920;
-const H_ACTIVE_START: u16 = H_SYNC + H_BACK_PORCH + 1;
 const H_FRONT_PORCH: u16 = 88;
 
 const V_SYNC: u16 = 5;
