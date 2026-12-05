@@ -30,9 +30,9 @@ const STRIPE_COUNT: u16 = crate::font::TEXT_ROWS as u16;
 const CPU_HZ: u64 = 480_000_000;
 // APB1 is 120 MHz with its timer clock doubled to 240 MHz.
 const TIM2_CLOCK_HZ: u32 = 240_000_000;
-// 22.5 us from the LTDC event: 22.5 us * 240 MHz = 5,400 timer clocks.
-// Keep the line-22 event and test the midpoint of the requested 20-25 us range.
-const TIM2_COMPARE_TICKS: u32 = 5_400;
+// 26.25 us from the LTDC event: 26.25 us * 240 MHz = 6,300 timer clocks.
+// Keep the line-22 event and test the midpoint between the 22.5-us and 30-us results.
+const TIM2_COMPARE_TICKS: u32 = 6_300;
 const PIXEL_CLOCK_HZ: u64 = 148_500_000;
 const H_TOTAL: u64 =
     (H_SYNC + H_BACK_PORCH + H_ACTIVE + H_FRONT_PORCH) as u64;
