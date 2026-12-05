@@ -37,13 +37,14 @@ const CIFCR_CLEAR_ALL: u32 = 0x1F;
 // advances by words and the DMA2D register destination decrements by words.
 const MDMA_TCR_HARDWARE: u32 =
     (0b01 << 28)
-    | (3 << 18)
+    | (15 << 18) // TLEN: 16-byte buffer transfers (four 32-bit words)
+    | (1 << 12) // SBURST: 2-beat source bursts from AXI SRAM
     | (0b10 << 10)
     | (0b10 << 8)
     | (0b10 << 6)
     | (0b10 << 4)
     | (0b11 << 2) // DINC: decrement through DMA2D registers
-    | 0b10; // SINC: increment through command words
+    | 0b10; // SINC: increment through command words; destination stays single-beat
 
 // The first node is software-triggered; after it completes, the linked-list
 // node switches the channel to DMA2D_TC hardware requests.
