@@ -68,6 +68,7 @@ pub fn run_benchmark() -> ! {
     let counter = &BENCHMARK_ITERATIONS as *const AtomicU32 as *const u32;
     unsafe {
         asm!(
+            "movs r0, #0",
             "2:",
             "movw r1, #256",
             "3:",
@@ -83,11 +84,8 @@ pub fn run_benchmark() -> ! {
             "subs r0, r0, #1",
             "bne 2b",
             "b 2b",
-            counter = in(reg) counter,
-            in("r0") 0u32,
-            out("r1") _,
-            out("r2") _,
-            out("r3") _,
+            counter = in("r4") counter,
+            clobber_abi("C"),
             options(noreturn, nostack),
         );
     }
