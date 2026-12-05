@@ -205,6 +205,41 @@ pub fn init() {
     }
 }
 
+
+/// Display RTC source, LSE readiness, prescalers, and measured SSR ticks on row 3.
+pub fn set_rtc_diagnostics(source: u8, lse_ready: bool, prediv_a: u16, prediv_s: u16, ssr_delta: u16) {
+    let mut text = [b' '; 48];
+    let prefix = b"RTC SRC=";
+    text[..prefix.len()].copy_from_slice(prefix);
+    text[8] = b'0' + source.min(9);
+    text[9..14].copy_from_slice(b" LSE=");
+    text[14] = if lse_ready { b'1' } else { b'0' };
+    text[15..18].copy_from_slice(b" A=");
+    write_decimal(&mut text, 18, prediv_a);
+    text[22..25].copy_from_slice(b" S=");
+    write_decimal(&mut text, 25, prediv_s);
+    text[30..36].copy_from_slice(b" dSSR=");
+    write_decimal(&mut text, 36, ssr_delta);
+
+    let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
+    let start = 3 * TEXT_COLUMNS;
+    for (offset, character) in text.into_iter().enumerate() {
+        let cell = &mut cells[start + offset];
+        cell.character = character;
+        cell.foreground = 0xFFFF;
+        cell.background = 0x0000;
+    }
+}
+
+fn write_decimal(buffer: &mut [u8], start: usize, value: u16) {
+    let hundreds = value / 100;
+    let tens = (value / 10) % 10;
+    let units = value % 10;
+    buffer[start] = b'0' + hundreds as u8;
+    buffer[start + 1] = b'0' + tens as u8;
+    buffer[start + 2] = b'0' + units as u8;
+}
+
 /// Display the sampled CPU-free percentage in white on black at the end of row 4.
 pub fn set_cpu_free_percent(percent: u8) {
     let value = percent.min(100);
