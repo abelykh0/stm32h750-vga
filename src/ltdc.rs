@@ -140,20 +140,8 @@ pub fn service_buffer_updates() {
         current_stripe + 1
     };
     let buffer = buffer_address as *mut u16;
-    // Row 4 is the CPU-orchestrated DMA2D reference.
-    // Row 5 isolates the direct asynchronous DMA2D path.
-    // All remaining rows use the single-channel MDMA register-image sequencer.
-    match stripe_index {
-        4 => {
-            let _ = crate::font::draw_stripe(buffer, stripe_index);
-        }
-        5 => {
-            let _ = crate::font::begin_async_stripe(buffer, stripe_index);
-        }
-        _ => {
-            let _ = crate::font::begin_mdma_stripe(buffer, stripe_index);
-        }
-    }
+    // Every text row uses the same single-channel MDMA + DMA2D renderer.
+    let _ = crate::font::begin_mdma_stripe(buffer, stripe_index);
 }
 fn reload_immediately(display: &hal_ltdc::Ltdc) {
     display.inner().srcr.write(|w| w.imr().set_bit());
