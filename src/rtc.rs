@@ -97,7 +97,10 @@ fn decode_bcd(value: u32) -> Option<u8> {
 /// Read the RTC time as (hours, minutes, seconds) in 24-hour format.
 pub fn read_time() -> Option<(u8, u8, u8)> {
     let rtc = unsafe { &*pac::RTC::ptr() };
+    // Read SSR, TR, then DR: reading DR releases the calendar shadow lock.
+    let _subsecond = rtc.ssr.read().bits();
     let time = rtc.tr.read().bits();
+    let _date = rtc.dr.read().bits();
 
     let seconds = decode_bcd(time & 0x7F)?;
     let minutes = decode_bcd((time >> 8) & 0x7F)?;
