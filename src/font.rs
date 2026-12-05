@@ -621,10 +621,16 @@ pub fn service_async_stripe() -> bool {
     }
 
     if crate::mdma::take_complete() {
-        // The active stripe interval is 24 * 2200 / 148.5 MHz.
-        // At 480 MHz this is about 170,667 CPU cycles; use 170,000
-        // as a conservative deadline. Completion is timestamped when
-        // foreground observes MDMA's channel-complete flag.
+        crate::dma2d::capture_after_mdma_write();
+        ASYNC_MDMA_PHASE.store(2, Ordering::Release);
+        ASYNC_STRIPE_COLUMN.store(TEXT_COLUMNS as u32, Ordering::Relaxed);
+        MDMA_HANDOFF.fetch_add(1, Ordering::Relaxed);
+    }
+
+    if let Some(success) = crate::dma2d::take_async_glyph_result() {
+        // Timestamp the final DMA2D completion, not merely the end of the
+        // MDMA command-list transfer. The 24-line interval is about 170,667
+        // CPU cycles at 480 MHz; 170,000 is a conservative deadline.
         const STRIPE_DEADLINE_CYCLES: u32 = 170_000;
         let elapsed = cortex_m::peripheral::DWT::cycle_count()
             .wrapping_sub(ASYNC_STRIPE_START_CYCLE.load(Ordering::Relaxed));
@@ -633,13 +639,6 @@ pub fn service_async_stripe() -> bool {
             (elapsed <= STRIPE_DEADLINE_CYCLES) as u32,
             Ordering::Relaxed,
         );
-        crate::dma2d::capture_after_mdma_write();
-        ASYNC_MDMA_PHASE.store(2, Ordering::Release);
-        ASYNC_STRIPE_COLUMN.store(TEXT_COLUMNS as u32, Ordering::Relaxed);
-        MDMA_HANDOFF.fetch_add(1, Ordering::Relaxed);
-    }
-
-    if let Some(success) = crate::dma2d::take_async_glyph_result() {
         crate::dma2d::set_mdma_diagnostic_active(false);
         if !success {
             MDMA_GLYPH_FAILURES.fetch_add(1, Ordering::Relaxed);
