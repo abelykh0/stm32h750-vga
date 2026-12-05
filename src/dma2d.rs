@@ -160,7 +160,6 @@ pub fn fill_rgb565_pitched(
 
     loop {
         let status = read_register(ISR);
-    LAST_GLYPH_IRQ_STATUS.store(status, Ordering::Relaxed);
         if status & ISR_TRANSFER_ERROR != 0 {
             write_register(IFCR, IFCR_CLEAR_TRANSFER_FLAGS);
             return false;
@@ -887,6 +886,7 @@ pub fn diagnostic_registers() -> (u32, u32, u32) {
 fn DMA2D() {
     let irq_start = cortex_m::peripheral::DWT::cycle_count();
     let status = read_register(ISR);
+    LAST_GLYPH_IRQ_STATUS.store(status, Ordering::Relaxed);
     if status & (ISR_TRANSFER_ERROR | ISR_CONFIGURATION_ERROR) != 0 {
         LAST_GLYPH_ERROR_STATUS.store(status, Ordering::Relaxed);
         GLYPH_FAILURE_COUNT.fetch_add(1, Ordering::Relaxed);
