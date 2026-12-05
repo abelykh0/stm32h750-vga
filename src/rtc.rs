@@ -1,0 +1,110 @@
+//! LSE-backed STM32H750 RTC initialization and time access.
+//!
+//! The backup-domain calendar is initialized only on first use. Existing
+//! time is preserved across ordinary system resets.
+
+use stm32h7xx_hal::pac;
+
+/// Start the LSE-backed RTC and initialize it to 00:00:00 on 2000-01-01
+/// only if its calendar has never been initialized.
+pub fn initialize() -> bool {
+    let rcc = unsafe { &*pac::RCC::ptr() };
+    let pwr = unsafe { &*pac::PWR::ptr() };
+    let rtc = unsafe { &*pac::RTC::ptr() };
+
+    // Enable the PWR interface clock and unlock the backup domain.
+    rcc.apb4enr.modify(|_, w| w.pwren().set_bit());
+    pwr.cr1.modify(|_, w| w.dbp().set_bit());
+
+    // Do not reset or replace a backup domain configured for another source.
+    let clock_source = rcc.bdcr.read().rtcsel().bits();
+    if clock_source != 0 && clock_source != 1 {
+        return false;
+    }
+
+    // Start the 32.768 kHz LSE crystal and wait for it to stabilize.
+    rcc.bdcr.modify(|_, w| w.lseon().set_bit());
+    let mut timeout = 100_000_000u32;
+    while !rcc.bdcr.read().lserdy().bit_is_set() && timeout != 0 {
+        timeout -= 1;
+    }
+    if !rcc.bdcr.read().lserdy().bit_is_set() {
+        return false;
+    }
+
+    // Select LSE only when no source has been selected; preserve an existing
+    // LSE configuration and enable the RTC clock.
+    rcc.bdcr.modify(|_, w| unsafe {
+        if clock_source == 0 {
+            w.rtcsel().bits(1).rtcen().set_bit()
+        } else {
+            w.rtcen().set_bit()
+        }
+    });
+
+    if !rtc.isr.read().inits().bit_is_set() {
+        // Unlock RTC register write protection.
+        write_protection_key(rtc, 0xCA);
+        write_protection_key(rtc, 0x53);
+
+        rtc.isr.modify(|_, w| w.init().set_bit());
+        let mut timeout = 1_000_000u32;
+        while !rtc.isr.read().initf().bit_is_set() && timeout != 0 {
+            timeout -= 1;
+        }
+        if !rtc.isr.read().initf().bit_is_set() {
+            write_protection_key(rtc, 0xFF);
+            return false;
+        }
+
+        // LSE 32768 Hz / 128 / 256 = 1 Hz.
+        // RM0433 requires separate writes to the two prescaler fields.
+        rtc.prer.modify(|_, w| unsafe { w.prediv_s().bits(255) });
+        rtc.prer.modify(|_, w| unsafe { w.prediv_a().bits(127) });
+        rtc.cr.modify(|_, w| w.fmt().clear_bit());
+
+        // Initialize midnight, 2000-01-01 (Saturday; Monday = 1).
+        rtc.tr.write(|w| unsafe { w.bits(0) });
+        rtc.dr.write(|w| unsafe { w.bits((6 << 13) | (1 << 8) | 1) });
+
+        rtc.isr.modify(|_, w| w.init().clear_bit());
+        write_protection_key(rtc, 0xFF);
+    }
+
+    // Synchronize calendar shadow registers after a CPU reset.
+    rtc.isr.modify(|_, w| w.rsf().clear_bit());
+    let mut timeout = 1_000_000u32;
+    while !rtc.isr.read().rsf().bit_is_set() && timeout != 0 {
+        timeout -= 1;
+    }
+    rtc.isr.read().rsf().bit_is_set()
+}
+
+#[inline]
+fn write_protection_key(rtc: &pac::RTC, key: u8) {
+    rtc.wpr.write(|w| unsafe { w.bits(key as u32) });
+}
+
+fn decode_bcd(value: u32) -> Option<u8> {
+    let units = (value & 0x0F) as u8;
+    let tens = ((value >> 4) & 0x0F) as u8;
+    if units > 9 || tens > 9 {
+        return None;
+    }
+    Some(tens * 10 + units)
+}
+
+/// Read the RTC time as (hours, minutes, seconds) in 24-hour format.
+pub fn read_time() -> Option<(u8, u8, u8)> {
+    let rtc = unsafe { &*pac::RTC::ptr() };
+    let time = rtc.tr.read().bits();
+
+    let seconds = decode_bcd(time & 0x7F)?;
+    let minutes = decode_bcd((time >> 8) & 0x7F)?;
+    let hours = decode_bcd((time >> 16) & 0x3F)?;
+
+    if hours >= 24 || minutes >= 60 || seconds >= 60 {
+        return None;
+    }
+    Some((hours, minutes, seconds))
+}
