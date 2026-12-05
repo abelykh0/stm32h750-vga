@@ -10,6 +10,7 @@ use stm32h7xx_hal::pac;
 const CHANNEL0: usize = 0x40;
 const CISR: usize = CHANNEL0 + 0x00;
 const CIFCR: usize = CHANNEL0 + 0x04;
+const CESR: usize = CHANNEL0 + 0x08;
 const CCR: usize = CHANNEL0 + 0x0C;
 const CTCR: usize = CHANNEL0 + 0x10;
 const CBNDTR: usize = CHANNEL0 + 0x14;
@@ -24,6 +25,14 @@ const CMDR: usize = CHANNEL0 + 0x34;
 const CCR_ENABLE: u32 = 1;
 const CISR_TRANSFER_ERROR: u32 = 1;
 const CIFCR_CLEAR_ALL: u32 = 0x1F;
+
+static LAST_CISR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static LAST_CESR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
+pub fn last_error_registers() -> (u32, u32) {
+    use core::sync::atomic::Ordering;
+    (LAST_CISR.load(Ordering::Relaxed), LAST_CESR.load(Ordering::Relaxed))
+}
 
 // One 72-byte block: 18 32-bit DMA2D registers, written NLR -> CR.
 // One DMA2D_TC request triggers one complete block.
@@ -100,10 +109,13 @@ pub fn arm_dma2d_glyph(command: &[u32; 18]) -> bool {
 
 /// Return and clear an MDMA channel-0 transfer error, if one occurred.
 pub fn take_error() -> bool {
-    if read_mdma(CISR) & CISR_TRANSFER_ERROR == 0 {
+    let status = read_mdma(CISR);
+    if status & CISR_TRANSFER_ERROR == 0 {
         return false;
     }
 
+    LAST_CISR.store(status, core::sync::atomic::Ordering::Relaxed);
+    LAST_CESR.store(read_mdma(CESR), core::sync::atomic::Ordering::Relaxed);
     write_mdma(CIFCR, CISR_TRANSFER_ERROR);
     write_mdma(CCR, read_mdma(CCR) & !CCR_ENABLE);
     true
