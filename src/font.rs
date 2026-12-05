@@ -374,6 +374,52 @@ pub fn set_clock_time(hours: u8, minutes: u8, seconds: u8) {
     }
 }
 
+/// Refresh row 4 with MDMA counters and the last captured channel registers.
+fn update_mdma_diagnostic_line() {
+    use core::sync::atomic::Ordering;
+
+    let (cisr, cesr) = crate::mdma::last_error_registers();
+    let (ctcr, cbndtr, csar, cdar) = crate::mdma::last_transfer_registers();
+    let fields: [([u8; 2], u32); 11] = [
+        (*b"AR", MDMA_ARMED.load(Ordering::Relaxed)),
+        (*b"HO", MDMA_HANDOFF.load(Ordering::Relaxed)),
+        (*b"ER", MDMA_ERRORS.load(Ordering::Relaxed)),
+        (*b"TO", MDMA_TIMEOUTS.load(Ordering::Relaxed)),
+        (*b"AF", MDMA_ARM_FAILED.load(Ordering::Relaxed)),
+        (*b"CI", cisr),
+        (*b"CE", cesr),
+        (*b"CT", ctcr),
+        (*b"BN", cbndtr),
+        (*b"SA", csar),
+        (*b"DA", cdar),
+    ];
+    let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
+    let mut column = 0usize;
+    for (label, value) in fields {
+        for character in label {
+            let cell = &mut cells[4 * TEXT_COLUMNS + column];
+            cell.character = character;
+            cell.foreground = 0xFFFF;
+            cell.background = 0x001F;
+            column += 1;
+        }
+        for shift in (0..8).rev() {
+            let nibble = ((value >> (shift * 4)) & 0xF) as u8;
+            let character = if nibble < 10 { b'0' + nibble } else { b'A' + nibble - 10 };
+            let cell = &mut cells[4 * TEXT_COLUMNS + column];
+            cell.character = character;
+            cell.foreground = 0xFFFF;
+            cell.background = 0x001F;
+            column += 1;
+        }
+        let cell = &mut cells[4 * TEXT_COLUMNS + column];
+        cell.character = b' ';
+        cell.foreground = 0xFFFF;
+        cell.background = 0x001F;
+        column += 1;
+    }
+}
+
 /// Render a complete stripe using the CPU-orchestrated DMA2D path.
 pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
     const FRAMEBUFFER_PITCH: usize = 1920;
@@ -386,7 +432,7 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
     let cells = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) };
     let cpu_start = cortex_m::peripheral::DWT::cycle_count();
 
-    for column in 0..10 {
+    for column in 0..110 {
         let cell = cells[row * TEXT_COLUMNS + column];
         let source = GLYPHS_A4[(cell.character - 32) as usize].as_ptr();
         let destination = unsafe { buffer.add(column * CELL_WIDTH) };
