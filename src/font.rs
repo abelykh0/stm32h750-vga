@@ -594,7 +594,7 @@ fn stop_failed_mdma_stripe() {
 /// Consume completion of the single DMA2D-only glyph.
 pub fn service_async_stripe() -> bool {
     use core::sync::atomic::Ordering;
-    const MDMA_TEST_COLUMNS: usize = 10;
+    const MDMA_TEST_COLUMNS: usize = TEXT_COLUMNS;
 
     if ASYNC_STRIPE_ACTIVE.load(Ordering::Acquire) == 0 {
         return false;
