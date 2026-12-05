@@ -773,21 +773,34 @@ pub fn configure_async_a4_glyph_pitched(
 }
 
 /// Start a glyph using the previously configured fixed pipeline.
-pub fn start_async_a4_glyph(source: *const u8, destination: *mut u16) -> bool {
-    start_async_a4_glyph_with_tc_interrupt(source, destination, true)
+pub fn start_async_a4_glyph(
+    source: *const u8,
+    destination: *mut u16,
+    foreground: u16,
+    background: u16,
+) -> bool {
+    start_async_a4_glyph_with_tc_interrupt(
+        source, destination, foreground, background, true,
+    )
 }
 
 /// Start the first glyph in an MDMA handoff; only transfer errors interrupt.
 pub fn start_async_a4_glyph_without_tc_interrupt(
     source: *const u8,
     destination: *mut u16,
+    foreground: u16,
+    background: u16,
 ) -> bool {
-    start_async_a4_glyph_with_tc_interrupt(source, destination, false)
+    start_async_a4_glyph_with_tc_interrupt(
+        source, destination, foreground, background, false,
+    )
 }
 
 fn start_async_a4_glyph_with_tc_interrupt(
     source: *const u8,
     destination: *mut u16,
+    foreground: u16,
+    background: u16,
     complete_interrupt: bool,
 ) -> bool {
     if source.is_null() || destination.is_null()
@@ -802,6 +815,17 @@ fn start_async_a4_glyph_with_tc_interrupt(
         return false;
     }
 
+    let rgb888 = |color: u16| -> u32 {
+        let red5 = ((color >> 11) & 0x1F) as u32;
+        let green6 = ((color >> 5) & 0x3F) as u32;
+        let blue5 = (color & 0x1F) as u32;
+        let red = (red5 << 3) | (red5 >> 2);
+        let green = (green6 << 2) | (green6 >> 4);
+        let blue = (blue5 << 3) | (blue5 >> 2);
+        (red << 16) | (green << 8) | blue
+    };
+    write_register(FGCOLR, rgb888(foreground));
+    write_register(BGCOLR, rgb888(background));
     write_register(FGMAR, source as u32);
     write_register(OMAR, destination as u32);
     cortex_m::asm::dsb();
