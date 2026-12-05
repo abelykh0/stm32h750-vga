@@ -473,11 +473,13 @@ pub fn set_mdma_diagnostics() {
         cell.background = 0x0000;
         column += 1;
     }
+    // Keep all diagnostics inside row 4. The register dump above uses
+    // 54 columns, leaving 66 columns for nine compact 24-bit counters.
     for (label, value) in values {
-        let mut digits = [b' '; 10];
+        let mut digits = [b' '; 7];
         digits[0] = label;
-        for index in 0..8 {
-            digits[index + 1] = hex((value >> ((7 - index) * 4)) & 0xF);
+        for index in 0..6 {
+            digits[index + 1] = hex((value >> ((5 - index) * 4)) & 0xF);
         }
         for character in digits {
             let cell = &mut cells[4 * TEXT_COLUMNS + column];
