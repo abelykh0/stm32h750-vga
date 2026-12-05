@@ -341,6 +341,37 @@ pub fn init() {
         row_cells[2].character = b':';
         row_cells[3].character = b' ';
     }
+
+    // Reserve the first row for a small RTC clock while keeping the rest of
+    // the numbered glyph test pattern intact.
+    for (offset, character) in b"RTC --:--:--".iter().copied().enumerate() {
+        let cell = &mut cells[4 + offset];
+        cell.character = character;
+        cell.foreground = 0xFFFF;
+        cell.background = 0x001F;
+    }
+}
+
+/// Update the eight-character HH:MM:SS field in row zero.
+pub fn set_clock_time(hours: u8, minutes: u8, seconds: u8) {
+    let time = [
+        b'0' + hours / 10,
+        b'0' + hours % 10,
+        b':',
+        b'0' + minutes / 10,
+        b'0' + minutes % 10,
+        b':',
+        b'0' + seconds / 10,
+        b'0' + seconds % 10,
+    ];
+
+    let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
+    for (offset, character) in time.into_iter().enumerate() {
+        let cell = &mut cells[8 + offset];
+        cell.character = character;
+        cell.foreground = 0xFFFF;
+        cell.background = 0x001F;
+    }
 }
 
 /// Update three diagnostic rows in the text buffer. Rendering remains on the
