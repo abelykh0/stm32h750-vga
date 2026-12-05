@@ -206,15 +206,14 @@ pub fn init() {
 }
 
 
-/// Display RTC source, LSE readiness, prescalers, measured SSR ticks,
-/// and calendar-second rollovers on row 3.
+/// Display RTC source, LSE readiness, prescalers, and measured DWT
+/// cycles per RTC calendar second on row 3.
 pub fn set_rtc_diagnostics(
     source: u8,
     lse_ready: bool,
     prediv_a: u16,
     prediv_s: u16,
-    ssr_ticks: u16,
-    calendar_seconds: u8,
+    cycles_per_rtc_second: u32,
 ) {
     let mut text = [b' '; 48];
     text[..8].copy_from_slice(b"RTC SRC=");
@@ -225,10 +224,8 @@ pub fn set_rtc_diagnostics(
     write_decimal(&mut text, 18, prediv_a, 3);
     text[21..24].copy_from_slice(b" S=");
     write_decimal(&mut text, 24, prediv_s, 3);
-    text[27..30].copy_from_slice(b" T=");
-    write_decimal(&mut text, 30, ssr_ticks, 4);
-    text[34..37].copy_from_slice(b" C=");
-    write_decimal(&mut text, 37, calendar_seconds as u16, 2);
+    text[27..32].copy_from_slice(b" CPS=");
+    write_decimal(&mut text, 32, cycles_per_rtc_second, 9);
 
     let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
     let start = 3 * TEXT_COLUMNS;
@@ -240,8 +237,8 @@ pub fn set_rtc_diagnostics(
     }
 }
 
-fn write_decimal(buffer: &mut [u8], start: usize, value: u16, width: usize) {
-    let mut divisor = 1u16;
+fn write_decimal(buffer: &mut [u8], start: usize, value: u32, width: usize) {
+    let mut divisor = 1u32;
     for _ in 1..width {
         divisor *= 10;
     }
