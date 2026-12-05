@@ -412,7 +412,7 @@ pub fn configure_async_renderer() -> bool {
     )
 }
 
-/// Prepare and start an MDMA-linked sequence for all 160 glyphs in a stripe.
+/// Prepare and start an MDMA-linked clear-plus-ten-glyph sequence for a stripe.
 /// The CPU builds the command list but never launches an individual glyph.
 pub fn begin_async_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
     use core::sync::atomic::Ordering;
@@ -538,7 +538,7 @@ pub fn service_async_stripe() -> bool {
         return true;
     }
 
-    // A complete 160-glyph stripe should take well below this limit. This
+    // The clear-plus-ten-glyph sequence should take well below this limit. This
     // timeout is for a stalled DMA2D request chain, not an individual glyph.
     let now = cortex_m::peripheral::DWT::cycle_count();
     if now.wrapping_sub(ASYNC_STRIPE_START_CYCLE.load(Ordering::Relaxed)) > 1_000_000 {
