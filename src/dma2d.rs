@@ -880,19 +880,27 @@ static LAST_OOR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::
 static LAST_NLR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 static LAST_OPFCCR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 static LAST_CR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static LAST_PIXEL_0: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static LAST_PIXEL_1: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static LAST_PIXEL_2: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static LAST_PIXEL_3: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static LAST_PIXEL_4: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static LAST_PIXEL_5: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static LAST_PIXEL_6: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static LAST_PIXEL_7: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 
-pub fn diagnostic_registers() -> [u32; 10] {
+pub fn diagnostic_registers() -> [u32; 14] {
     [
         LAST_FGMAR.load(Ordering::Relaxed),
-        LAST_FGPFCCR.load(Ordering::Relaxed),
-        LAST_FGOR.load(Ordering::Relaxed),
-        LAST_FGCOLR.load(Ordering::Relaxed),
         LAST_OMAR.load(Ordering::Relaxed),
-        LAST_OOR.load(Ordering::Relaxed),
-        LAST_NLR.load(Ordering::Relaxed),
-        LAST_OPFCCR.load(Ordering::Relaxed),
-        LAST_CR.load(Ordering::Relaxed),
-        LAST_GLYPH_IRQ_STATUS.load(Ordering::Relaxed),
+        LAST_PIXEL_0.load(Ordering::Relaxed),
+        LAST_PIXEL_1.load(Ordering::Relaxed),
+        LAST_PIXEL_2.load(Ordering::Relaxed),
+        LAST_PIXEL_3.load(Ordering::Relaxed),
+        LAST_PIXEL_4.load(Ordering::Relaxed),
+        LAST_PIXEL_5.load(Ordering::Relaxed),
+        LAST_PIXEL_6.load(Ordering::Relaxed),
+        LAST_PIXEL_7.load(Ordering::Relaxed),
     ]
 }
 
@@ -904,6 +912,15 @@ fn DMA2D() {
     let irq_start = cortex_m::peripheral::DWT::cycle_count();
     let status = read_register(ISR);
     LAST_GLYPH_IRQ_STATUS.store(status, Ordering::Relaxed);
+    let output = read_register(OMAR) as *const u16;
+    LAST_PIXEL_0.store(unsafe { read_volatile(output.add(0 * 1920 + 0)) } as u32, Ordering::Relaxed);
+    LAST_PIXEL_1.store(unsafe { read_volatile(output.add(0 * 1920 + 5)) } as u32, Ordering::Relaxed);
+    LAST_PIXEL_2.store(unsafe { read_volatile(output.add(0 * 1920 + 11)) } as u32, Ordering::Relaxed);
+    LAST_PIXEL_3.store(unsafe { read_volatile(output.add(12 * 1920 + 0)) } as u32, Ordering::Relaxed);
+    LAST_PIXEL_4.store(unsafe { read_volatile(output.add(12 * 1920 + 5)) } as u32, Ordering::Relaxed);
+    LAST_PIXEL_5.store(unsafe { read_volatile(output.add(12 * 1920 + 11)) } as u32, Ordering::Relaxed);
+    LAST_PIXEL_6.store(unsafe { read_volatile(output.add(23 * 1920 + 0)) } as u32, Ordering::Relaxed);
+    LAST_PIXEL_7.store(unsafe { read_volatile(output.add(23 * 1920 + 11)) } as u32, Ordering::Relaxed);
     LAST_FGMAR.store(read_register(0x0C), Ordering::Relaxed);
     LAST_FGPFCCR.store(read_register(0x14), Ordering::Relaxed);
     LAST_FGOR.store(read_register(0x10), Ordering::Relaxed);
