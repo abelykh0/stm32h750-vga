@@ -95,29 +95,48 @@ pub fn init() {
     
      */
 
-    // Display the complete glyph set on every row. Prefix each row with its
-    // two-digit row number and a separator so vertical position is explicit.
+    /*
+     * Previous font/line-number demo, retained for easy restoration:
+     *
+     * for row in 0..TEXT_ROWS {
+     *     let row_cells = &mut cells[row * TEXT_COLUMNS..(row + 1) * TEXT_COLUMNS];
+     *     for (column, cell) in row_cells.iter_mut().enumerate() {
+     *         cell.character = (row * TEXT_COLUMNS + column) as u8;
+     *         cell.foreground = 0xFFFF;
+     *         cell.background = 0x001F;
+     *     }
+     *     row_cells[0].character = b'0' + (row / 10) as u8;
+     *     row_cells[1].character = b'0' + (row % 10) as u8;
+     *     row_cells[2].character = b':';
+     *     row_cells[3].character = b' ';
+     * }
+     *
+     * for (offset, character) in b"RTC --:--:--".iter().copied().enumerate() {
+     *     let cell = &mut cells[4 + offset];
+     *     cell.character = character;
+     *     cell.foreground = 0xFFFF;
+     *     cell.background = 0x001F;
+     * }
+     */
+
+    // Three full-width RGB565 gradients made entirely from space glyphs.
+    // Rows 0..14: red, 15..29: green, 30..44: blue.
+    // Each row sweeps from channel minimum to maximum across all 160 columns.
     for row in 0..TEXT_ROWS {
+        let channel = row / 15;
         let row_cells = &mut cells[row * TEXT_COLUMNS..(row + 1) * TEXT_COLUMNS];
+
         for (column, cell) in row_cells.iter_mut().enumerate() {
-            cell.character = (row * TEXT_COLUMNS + column) as u8;
+            let level = column as u32;
+            let maximum = (TEXT_COLUMNS - 1) as u32;
+            let red = if channel == 0 { level * 31 / maximum } else { 0 };
+            let green = if channel == 1 { level * 63 / maximum } else { 0 };
+            let blue = if channel == 2 { level * 31 / maximum } else { 0 };
+
+            cell.character = b' ';
             cell.foreground = 0xFFFF;
-            cell.background = 0x001F; // blue RGB565 background
+            cell.background = ((red << 11) | (green << 5) | blue) as u16;
         }
-
-        row_cells[0].character = b'0' + (row / 10) as u8;
-        row_cells[1].character = b'0' + (row % 10) as u8;
-        row_cells[2].character = b':';
-        row_cells[3].character = b' ';
-    }
-
-    // Reserve the first row for a small RTC clock while keeping the rest of
-    // the numbered glyph test pattern intact.
-    for (offset, character) in b"RTC --:--:--".iter().copied().enumerate() {
-        let cell = &mut cells[4 + offset];
-        cell.character = character;
-        cell.foreground = 0xFFFF;
-        cell.background = 0x001F;
     }
 }
 
