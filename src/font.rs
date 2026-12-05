@@ -371,9 +371,9 @@ pub fn set_timing_diagnostic(
     let min_tenths_us = if timer_min_ticks == u32::MAX {
         0
     } else {
-        timer_min_ticks.saturating_mul(10_000_000) / timer_clock_hz
+        ((timer_min_ticks as u64 * 10_000_000) / timer_clock_hz as u64) as u32
     };
-    let max_tenths_us = timer_max_ticks.saturating_mul(10_000_000) / timer_clock_hz;
+    let max_tenths_us = ((timer_max_ticks as u64 * 10_000_000) / timer_clock_hz as u64) as u32;
     line[30] = b'T';
     decimal(&mut line[31..33], (min_tenths_us / 10).min(99));
     line[33] = b'.';
