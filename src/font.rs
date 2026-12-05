@@ -474,13 +474,11 @@ pub fn set_mdma_diagnostics() {
         column += 1;
     }
     for (label, value) in values {
-        let digits = [
-            label,
-            b'0' + ((value / 100) % 10) as u8,
-            b'0' + ((value / 10) % 10) as u8,
-            b'0' + (value % 10) as u8,
-            b' ',
-        ];
+        let mut digits = [b' '; 10];
+        digits[0] = label;
+        for index in 0..8 {
+            digits[index + 1] = hex((value >> ((7 - index) * 4)) & 0xF);
+        }
         for character in digits {
             let cell = &mut cells[4 * TEXT_COLUMNS + column];
             cell.character = character;
