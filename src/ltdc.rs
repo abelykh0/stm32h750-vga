@@ -31,6 +31,8 @@ const STRIPE_COUNT: u16 = crate::font::TEXT_ROWS as u16;
 const CPU_HZ: u64 = 480_000_000;
 // APB1 is 120 MHz with its timer clock doubled to 240 MHz.
 const TIM2_CLOCK_HZ: u32 = 240_000_000;
+// 14.5 us from the LTDC event: 14.5 us * 240 MHz = 3,480 timer clocks.
+const TIM2_COMPARE_TICKS: u32 = 3_480;
 const PIXEL_CLOCK_HZ: u64 = 148_500_000;
 const H_TOTAL: u64 =
     (H_SYNC + H_BACK_PORCH + H_ACTIVE + H_FRONT_PORCH) as u64;
@@ -69,6 +71,7 @@ static TIMER_SAMPLE_COUNT: AtomicU32 = AtomicU32::new(0);
 static TIMER_LAST_X: AtomicU32 = AtomicU32::new(0);
 static TIMER_MIN_X: AtomicU32 = AtomicU32::new(u32::MAX);
 static TIMER_MAX_X: AtomicU32 = AtomicU32::new(0);
+static TIMER_LAST_Y: AtomicU32 = AtomicU32::new(0);
 
 
 fn configure_timer2() {
@@ -79,15 +82,19 @@ fn configure_timer2() {
     timer.cr1.write(|w| w.cen().clear_bit());
     timer.psc.write(|w| unsafe { w.psc().bits(0) });
     timer.arr.write(|w| unsafe { w.arr().bits(u32::MAX) });
+    timer.ccr1.write(|w| unsafe { w.ccr().bits(TIM2_COMPARE_TICKS) });
     timer.egr.write(|w| w.ug().set_bit());
     timer.cnt.write(|w| unsafe { w.cnt().bits(0) });
+    timer.sr.modify(|_, w| w.cc1if().clear_bit());
+    timer.dier.modify(|_, w| w.cc1ie().set_bit());
 }
 
-/// Start TIM2 as a stopwatch at the beginning of each LTDC line ISR.
+/// Arm a hardware compare interrupt relative to the LTDC line event.
 #[inline(always)]
 fn start_timer2() {
     let timer = unsafe { &*pac::TIM2::ptr() };
     timer.cr1.modify(|_, w| w.cen().clear_bit());
+    timer.sr.modify(|_, w| w.cc1if().clear_bit());
     timer.cnt.write(|w| unsafe { w.cnt().bits(0) });
     timer.cr1.modify(|_, w| w.cen().set_bit());
 }
@@ -327,11 +334,46 @@ pub fn init(
     display.inner().lipcr.write(|w| w.lipos().bits(first_event));
     display.inner().icr.write(|w| w.clif().set_bit());
     display.inner().ier.modify(|_, w| w.lie().set_bit());
-    unsafe { cortex_m::peripheral::NVIC::unmask(pac::Interrupt::LTDC) };
+    // TIM2 must preempt LTDC so its raster sample is taken at the compare
+    // instant, not delayed until the LTDC handler finishes.
+    unsafe {
+        cortex_m::peripheral::NVIC::set_priority(pac::Interrupt::TIM2, 0);
+        cortex_m::peripheral::NVIC::set_priority(pac::Interrupt::LTDC, 1);
+        cortex_m::peripheral::NVIC::unmask(pac::Interrupt::TIM2);
+        cortex_m::peripheral::NVIC::unmask(pac::Interrupt::LTDC);
+    }
 
     led
 }
 
+
+/// Capture the raster position at the TIM2 hardware compare event.
+#[allow(non_snake_case)]
+#[interrupt]
+fn TIM2() {
+    let timer = unsafe { &*pac::TIM2::ptr() };
+    if timer.sr.read().cc1if().bit_is_set() {
+        // Stop the free-running counter and acknowledge the compare first.
+        let elapsed_ticks = timer.cnt.read().cnt().bits();
+        timer.cr1.modify(|_, w| w.cen().clear_bit());
+        timer.sr.modify(|_, w| w.cc1if().clear_bit());
+
+        // Read CPSR in the high-priority timer handler, independent of the
+        // LTDC handler's polling loop.
+        let position = unsafe { &*pac::LTDC::ptr() }.cpsr.read().bits();
+        let x = (position >> 16) as u16;
+        let y = position as u16;
+
+        TIMER_LAST_TICKS.store(elapsed_ticks, Ordering::Relaxed);
+        TIMER_MIN_TICKS.fetch_min(elapsed_ticks, Ordering::Relaxed);
+        TIMER_MAX_TICKS.fetch_max(elapsed_ticks, Ordering::Relaxed);
+        TIMER_LAST_X.store(x as u32, Ordering::Relaxed);
+        TIMER_MIN_X.fetch_min(x as u32, Ordering::Relaxed);
+        TIMER_MAX_X.fetch_max(x as u32, Ordering::Relaxed);
+        TIMER_LAST_Y.store(y as u32, Ordering::Relaxed);
+        TIMER_SAMPLE_COUNT.fetch_add(1, Ordering::Relaxed);
+    }
+}
 
 /// Select a 24-line source buffer while keeping the LTDC window full-height.
 #[allow(non_snake_case)]
@@ -409,14 +451,6 @@ fn LTDC() {
             let x = (position >> 16) as u16;
             let y = position as u16;
             if y == target_line {
-                let elapsed_ticks = unsafe { &*pac::TIM2::ptr() }.cnt.read().cnt().bits();
-                TIMER_LAST_TICKS.store(elapsed_ticks, Ordering::Relaxed);
-                TIMER_MIN_TICKS.fetch_min(elapsed_ticks, Ordering::Relaxed);
-                TIMER_MAX_TICKS.fetch_max(elapsed_ticks, Ordering::Relaxed);
-                TIMER_LAST_X.store(x as u32, Ordering::Relaxed);
-                TIMER_MIN_X.fetch_min(x as u32, Ordering::Relaxed);
-                TIMER_MAX_X.fetch_max(x as u32, Ordering::Relaxed);
-                TIMER_SAMPLE_COUNT.fetch_add(1, Ordering::Relaxed);
                 synchronized = x < H_ACTIVE_START;
                 break;
             }
