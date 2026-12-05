@@ -126,9 +126,14 @@ pub fn service_buffer_updates() {
     };
     let stripe_index = ((request >> 8) & 0x3F) as u16;
     let buffer = buffer_address as *mut u16;
-    // Start the MDMA handoff for this stripe. Keep synchronous rendering as
-    // an error fallback if the handoff cannot be armed or the first glyph
-    // cannot be started.
+    // Keep the live diagnostic stripe CPU-rendered from the original
+    // 1-bpp font table. All other stripes use the full MDMA + DMA2D chain.
+    if stripe_index == 4 {
+        crate::font::draw_stripe_cpu(buffer, stripe_index);
+        return;
+    }
+
+    // Start the MDMA handoff for every non-diagnostic stripe.
     if !crate::font::begin_async_stripe(buffer, stripe_index) {
         crate::font::draw_stripe(buffer, stripe_index);
         let _ = crate::font::configure_async_renderer();
