@@ -63,9 +63,10 @@ pub fn initialize() -> bool {
         rtc.prer.modify(|_, w| unsafe { w.prediv_a().bits(127) });
         rtc.cr.modify(|_, w| w.fmt().clear_bit());
 
-        // Initialize midnight, 2000-01-01 (Saturday; Monday = 1).
+        // Initialize midnight, 2001-01-01 (Monday; Monday = 1).
+        // The year must be nonzero for the hardware INITS flag to latch.
         rtc.tr.write(|w| unsafe { w.bits(0) });
-        rtc.dr.write(|w| unsafe { w.bits((6 << 13) | (1 << 8) | 1) });
+        rtc.dr.write(|w| unsafe { w.bits((1 << 13) | (1 << 8) | (1 << 16) | 1) });
 
         rtc.isr.modify(|_, w| w.init().clear_bit());
         write_protection_key(rtc, 0xFF);
