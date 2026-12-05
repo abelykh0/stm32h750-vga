@@ -82,9 +82,9 @@ fn configure_timer2() {
     timer.cr1.write(|w| w.cen().clear_bit());
     timer.psc.write(|w| unsafe { w.psc().bits(0) });
     timer.arr.write(|w| unsafe { w.arr().bits(u32::MAX) });
-    timer.ccr1.write(|w| unsafe { w.ccr().bits(TIM2_COMPARE_TICKS) });
+    timer.ccr1().write(|w| unsafe { w.ccr().bits(TIM2_COMPARE_TICKS) });
     timer.egr.write(|w| w.ug().set_bit());
-    timer.cnt.write(|w| unsafe { w.cnt().bits(0) });
+    timer.cnt.write(|w| w.cnt().bits(0));
     timer.sr.modify(|_, w| w.cc1if().clear_bit());
     timer.dier.modify(|_, w| w.cc1ie().set_bit());
 }
@@ -338,8 +338,9 @@ pub fn init(
     // TIM2 must preempt LTDC so its raster sample is taken at the compare
     // instant, not delayed until the LTDC handler finishes.
     unsafe {
-        cortex_m::peripheral::NVIC::set_priority(pac::Interrupt::TIM2, 0);
-        cortex_m::peripheral::NVIC::set_priority(pac::Interrupt::LTDC, 1);
+        let mut nvic = cortex_m::peripheral::NVIC::steal();
+        nvic.set_priority(pac::Interrupt::TIM2, 0);
+        nvic.set_priority(pac::Interrupt::LTDC, 1);
         cortex_m::peripheral::NVIC::unmask(pac::Interrupt::TIM2);
         cortex_m::peripheral::NVIC::unmask(pac::Interrupt::LTDC);
     }
