@@ -32,7 +32,8 @@ const CPU_HZ: u64 = 480_000_000;
 const TIM2_CLOCK_HZ: u32 = 240_000_000;
 // 14.5 us from the LTDC event: 14.5 us * 240 MHz = 3,480 timer clocks.
 // Shift the CFBAR commit 0.5 us later, closer to active video but still in HBlank.
-const TIM2_COMPARE_TICKS: u32 = 3_600;
+// Start one raster line earlier and allow about 30 us before committing.
+const TIM2_COMPARE_TICKS: u32 = 7_200;
 const PIXEL_CLOCK_HZ: u64 = 148_500_000;
 const H_TOTAL: u64 =
     (H_SYNC + H_BACK_PORCH + H_ACTIVE + H_FRONT_PORCH) as u64;
@@ -303,7 +304,7 @@ pub fn init(
 
     // Generate line events continuously; the ISR changes the displayed
     // stripe buffer only when the raster reaches a 24-line boundary.
-    let first_event = V_ACTIVE_START + STRIPE_HEIGHT as u16 - 1;
+    let first_event = V_ACTIVE_START + STRIPE_HEIGHT as u16 - 2;
     display.inner().lipcr.write(|w| w.lipos().bits(first_event));
     display.inner().icr.write(|w| w.clif().set_bit());
     display.inner().ier.modify(|_, w| w.lie().set_bit());
@@ -399,7 +400,7 @@ fn LTDC() {
         let next_target_line =
             V_ACTIVE_START + next_stripe * STRIPE_HEIGHT as u16;
         ltdc.lipcr
-            .write(|w| w.lipos().bits(next_target_line - 1));
+            .write(|w| w.lipos().bits(next_target_line - 2));
         ltdc.ier.modify(|_, w| w.lie().set_bit());
 
         // Stage the row-zero address for this stripe. TIM2 commits it
