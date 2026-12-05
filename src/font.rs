@@ -374,77 +374,17 @@ pub fn set_clock_time(hours: u8, minutes: u8, seconds: u8) {
     }
 }
 
-/// Update three diagnostic rows in the text buffer. Rendering remains on the
-/// normal A4/DMA2D path; this function only changes text cells.
-pub fn set_timing_diagnostic(
-    last_cycles: u32,
-    max_cycles: u32,
-    budget_cycles: u32,
-    overruns: u32,
-    hblank_misses: u32,
-) {
-    fn decimal(output: &mut [u8], value: u32) {
-        let mut value = value;
-        for digit in output.iter_mut().rev() {
-            *digit = b'0' + (value % 10) as u8;
-            value /= 10;
-        }
-    }
-    fn hex(output: &mut [u8], value: u32) {
-        const DIGITS: &[u8; 16] = b"0123456789ABCDEF";
-        let len = output.len();
-        for (index, digit) in output.iter_mut().enumerate() {
-            let shift = (len - 1 - index) * 4;
-            *digit = DIGITS[((value >> shift) & 0xF) as usize];
-        }
-    }
-
-    let (successes, failures, error_status) = crate::dma2d::glyph_diagnostics();
-
-    // Row 1: stripe rendering budget and DMA2D/refill health.
-    // Keep the remaining cells blank so the diagnostic has a trailing separator.
-    let mut render_line = [b' '; 64];
-    render_line[0] = b'L';
-    decimal(&mut render_line[1..5], last_cycles / 480);
-    render_line[6] = b'M';
-    decimal(&mut render_line[7..11], max_cycles / 480);
-    render_line[12] = b'B';
-    decimal(&mut render_line[13..17], budget_cycles / 480);
-    render_line[18..20].copy_from_slice(b"OK");
-    decimal(&mut render_line[20..23], successes % 1000);
-    render_line[24..26].copy_from_slice(b"ER");
-    decimal(&mut render_line[26..29], failures % 1000);
-    render_line[30..32].copy_from_slice(b"IS");
-    hex(&mut render_line[32..36], error_status);
-    render_line[37..39].copy_from_slice(b"OV");
-    decimal(&mut render_line[39..43], overruns % 10_000);
-    render_line[44..46].copy_from_slice(b"HB");
-    decimal(&mut render_line[46..50], hblank_misses % 10_000);
-
-    let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
-    let row_start = TEXT_COLUMNS;
-    for (column, character) in render_line.into_iter().enumerate() {
-        let cell = &mut cells[row_start + column];
-        cell.character = character;
-        cell.foreground = 0xFFFF;
-        cell.background = 0x0010;
-    }
-}
-
-/// Draw every row, including diagnostics, through flash-resident A4 glyphs
-/// and DMA2D.
-pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
+/// Draw one text stripe through flash-resident A4 glyphs and DMA2D.
+pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) {
     const FRAMEBUFFER_PITCH: usize = 1920;
 
     let row = stripe_index as usize;
     if row >= TEXT_ROWS {
-        return 0;
+        return;
     }
 
     let cells = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) };
-    let cpu_start = cortex_m::peripheral::DWT::cycle_count();
-
-    // Normal A4/DMA2D rendering for every cell, including the diagnostic row.
+    // Normal A4/DMA2D rendering for every cell.
     for column in 0..TEXT_COLUMNS {
         let cell = cells[row * TEXT_COLUMNS + column];
         let source = GLYPHS_A4[(cell.character - 32) as usize].as_ptr();
@@ -461,6 +401,5 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
         );
     }
 
-    cortex_m::peripheral::DWT::cycle_count().wrapping_sub(cpu_start)
 }
 
