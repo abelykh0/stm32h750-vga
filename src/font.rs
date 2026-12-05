@@ -519,7 +519,7 @@ pub fn begin_async_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
     // frequently changing, mixed-color fields make it a poor target for
     // debugging the asynchronous DMA2D/MDMA path. Returning false lets the
     // existing caller draw the complete row synchronously.
-    if stripe_index == 4 {
+    if stripe_index == 4 || stripe_index == 5 {
         return false;
     }
 
