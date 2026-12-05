@@ -521,7 +521,7 @@ pub fn begin_mdma_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
     }
 
     if !crate::mdma::arm_glyph_chain() {
-            crate::dma2d::reset_async_glyph_state();
+        crate::dma2d::reset_async_glyph_state();
         ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
         return false;
     }
@@ -529,6 +529,7 @@ pub fn begin_mdma_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
     ASYNC_MDMA_PHASE.store(1, Ordering::Release);
     true
 }
+
 
 fn stop_failed_mdma_stripe() {
     crate::mdma::abort();
@@ -548,21 +549,17 @@ pub fn service_async_stripe() -> bool {
     }
 
     if crate::mdma::take_error() {
-            stop_failed_mdma_stripe();
+        stop_failed_mdma_stripe();
         return true;
     }
 
     if crate::mdma::take_complete() {
         ASYNC_MDMA_PHASE.store(2, Ordering::Release);
-            }
+    }
 
     if let Some(success) = crate::dma2d::take_async_glyph_result() {
-        // Timestamp the final DMA2D completion, not merely the end of the
-        // MDMA command-list transfer. The 24-line interval is about 170,667
-        // CPU cycles at 480 MHz; 170,000 is a conservative deadline.
-        const STRIPE_DEADLINE_CYCLES: u32 = 170_000;
         if !success {
-                    stop_failed_mdma_stripe();
+            stop_failed_mdma_stripe();
             return true;
         }
         ASYNC_DMA2D_DONE.store(1, Ordering::Release);
@@ -577,9 +574,10 @@ pub fn service_async_stripe() -> bool {
         return true;
     }
 
+    // Retain recovery if a hardware chain stalls, so later stripes can proceed.
     let now = cortex_m::peripheral::DWT::cycle_count();
     if now.wrapping_sub(ASYNC_STRIPE_START_CYCLE.load(Ordering::Relaxed)) > 1_000_000 {
-            stop_failed_mdma_stripe();
+        stop_failed_mdma_stripe();
     }
     true
 }
