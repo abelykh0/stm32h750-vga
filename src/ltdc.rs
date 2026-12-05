@@ -387,7 +387,7 @@ fn LTDC() {
         // Prepare it for the stripe after the one currently being displayed.
         let refill_is_blue = total & 1 == 0;
         // Pack the LTDC sequence and target buffer color. The target
-        // stripe is derived in the foreground only if this sequence is current.
+        // stripe is derived by the following TIM2 interrupt if this sequence is current.
         let request = (total << 1) | (refill_is_blue as u32);
         if PENDING_REFILL
             .compare_exchange(0, request, Ordering::AcqRel, Ordering::Relaxed)
