@@ -24,7 +24,7 @@ const CMDR: usize = CHANNEL0 + 0x34;
 
 const CCR_ENABLE: u32 = 1;
 const CISR_TRANSFER_ERROR: u32 = 1 << 0;
-const CISR_TRANSFER_COMPLETE: u32 = 1 << 4;
+const CISR_BLOCK_TRANSFER_COMPLETE: u32 = 1 << 3;
 const CIFCR_CLEAR_ALL: u32 = 0x1F;
 
 static LAST_CISR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
@@ -146,17 +146,19 @@ pub fn take_error() -> bool {
     true
 }
 
-/// Return true only when MDMA reports a completed transfer.
+/// Return true only when MDMA reports completion of the entire block.
+/// TCIF (bit 4) only reports an individual buffer transfer; BTIF (bit 3)
+/// is the event required before DMA2D may be handed back to the CPU.
 pub fn take_complete() -> bool {
     let status = read_mdma(CISR);
-    if status & CISR_TRANSFER_COMPLETE == 0 {
+    if status & CISR_BLOCK_TRANSFER_COMPLETE == 0 {
         return false;
     }
 
     LAST_CISR.store(status, core::sync::atomic::Ordering::Relaxed);
     LAST_CESR.store(read_mdma(CESR), core::sync::atomic::Ordering::Relaxed);
     capture_transfer_registers();
-    write_mdma(CIFCR, CISR_TRANSFER_COMPLETE);
+    write_mdma(CIFCR, CISR_BLOCK_TRANSFER_COMPLETE);
     true
 }
 
