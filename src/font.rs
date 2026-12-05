@@ -432,6 +432,8 @@ fn append_mdma_diag_word(extra: &mut [u8; 54], pos: &mut usize, label: u8, value
 /// Update MDMA handoff counters in row four, away from the CPU field.
 pub fn set_mdma_diagnostics() {
     use core::sync::atomic::Ordering;
+    let (glyph_successes, glyph_failures, glyph_error_status) =
+        crate::dma2d::glyph_diagnostics();
     let values = [
         (b'A', MDMA_ARMED.load(Ordering::Relaxed)),
         (b'Q', MDMA_ARM_FAILED.load(Ordering::Relaxed)),
@@ -442,6 +444,10 @@ pub fn set_mdma_diagnostics() {
         (b'G', MDMA_GLYPH_FAILURES.load(Ordering::Relaxed)),
         (b'L', MDMA_NEXT_LAUNCH_FAILURES.load(Ordering::Relaxed)),
         (b'R', crate::ltdc::refill_request_dropped()),
+        (b'I', glyph_successes),
+        (b'J', ASYNC_STRIPE_COLUMN.load(Ordering::Relaxed)),
+        (b'P', ASYNC_MDMA_PHASE.load(Ordering::Relaxed)),
+        (b'Z', glyph_error_status),
     ];
     let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
     let mut column = 40usize;
@@ -473,13 +479,12 @@ pub fn set_mdma_diagnostics() {
         cell.background = 0x0000;
         column += 1;
     }
-    // Keep all diagnostics inside row 4. The register dump above uses
-    // 54 columns, leaving 66 columns for nine compact 24-bit counters.
+    // Counters intentionally continue into the following text row.
     for (label, value) in values {
-        let mut digits = [b' '; 7];
+        let mut digits = [b' '; 9];
         digits[0] = label;
-        for index in 0..6 {
-            digits[index + 1] = hex((value >> ((5 - index) * 4)) & 0xF);
+        for index in 0..8 {
+            digits[index + 1] = hex((value >> ((7 - index) * 4)) & 0xF);
         }
         for character in digits {
             let cell = &mut cells[4 * TEXT_COLUMNS + column];
