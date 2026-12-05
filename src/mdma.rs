@@ -22,7 +22,7 @@ const CTBR: usize = CHANNEL0 + 0x28;
 const CMAR: usize = CHANNEL0 + 0x30;
 const CMDR: usize = CHANNEL0 + 0x34;
 
-const COMMANDS_PER_STRIPE: usize = 11;
+const COMMANDS_PER_STRIPE: usize = 10;
 const COMMAND_WORDS: usize = 18;
 const COMMAND_BYTES: usize = COMMAND_WORDS * 4;
 const NODE_WORDS: usize = 10;
@@ -112,7 +112,7 @@ fn read_mdma(offset: usize) -> u32 {
     unsafe { read_volatile(mdma_register(offset)) }
 }
 
-/// Store one DMA2D register image in the AXI-SRAM command list.
+/// Store one glyph's DMA2D register image in the AXI-SRAM command list.
 pub fn prepare_command(index: usize, command: &[u32; COMMAND_WORDS]) -> bool {
     if index >= COMMANDS_PER_STRIPE {
         return false;
@@ -128,11 +128,11 @@ pub fn prepare_command(index: usize, command: &[u32; COMMAND_WORDS]) -> bool {
     true
 }
 
-/// Arm the fill-plus-ten-glyph linked list and issue the initial software request.
+/// Arm the ten-glyph linked list and issue the initial software request.
 ///
 /// MDMA writes the first command immediately. It then loads one descriptor
 /// after each block and waits for the next DMA2D_TC request. The final node
-/// has a null link, so MDMA disables itself after launching the tenth glyph.
+/// has a null link, so MDMA disables itself after launching glyph nine.
 pub fn arm_glyph_chain() -> bool {
     let rcc = unsafe { &*pac::RCC::ptr() };
     rcc.ahb3enr.modify(|_, w| w.mdmaen().set_bit());
@@ -145,7 +145,7 @@ pub fn arm_glyph_chain() -> bool {
     let commands = unsafe { core::ptr::addr_of_mut!(COMMANDS.0).cast::<u32>() };
     let nodes = unsafe { core::ptr::addr_of_mut!(NODES).cast::<LinkNode>() };
 
-    // Nodes 0..9 launch commands 1..10. Each node is the ten-word MDMA
+    // Nodes 0..8 launch glyphs 1..9. Each node is the ten-word MDMA
     // linked-list structure defined by RM0433, with its next pointer in CLAR.
     for command_index in 1..COMMANDS_PER_STRIPE {
         let node = unsafe { nodes.add(command_index - 1) };
@@ -172,7 +172,7 @@ pub fn arm_glyph_chain() -> bool {
 
     cortex_m::asm::dsb();
 
-    // Initial transfer is the clear command, initiated by SWRQ. The first linked
+    // Initial transfer is glyph zero, initiated by SWRQ. The first linked
     // node switches SWRM off and selects the DMA2D_TC hardware request.
     write_mdma(CIFCR, CIFCR_CLEAR_ALL);
     write_mdma(CTCR, MDMA_TCR_SOFTWARE);
@@ -206,7 +206,7 @@ pub fn take_error() -> bool {
     true
 }
 
-/// Return true when the clear-plus-ten-glyph linked list completed.
+/// Return true when the ten-glyph linked list completed.
 pub fn take_complete() -> bool {
     let status = read_mdma(CISR);
     if status & CISR_CHANNEL_TRANSFER_COMPLETE == 0 {
