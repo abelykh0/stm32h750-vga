@@ -377,6 +377,37 @@ pub fn set_clock_time(hours: u8, minutes: u8, seconds: u8) {
 pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
     const FRAMEBUFFER_PITCH: usize = 1920;
 
+/// Render a complete stripe using the CPU-orchestrated DMA2D path.
+pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
+    const FRAMEBUFFER_PITCH: usize = 1920;
+
+    let row = stripe_index as usize;
+    if buffer.is_null() || row >= TEXT_ROWS {
+        return 0;
+    }
+
+    let cells = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) };
+    let cpu_start = cortex_m::peripheral::DWT::cycle_count();
+
+    for column in 0..TEXT_COLUMNS {
+        let cell = cells[row * TEXT_COLUMNS + column];
+        let source = GLYPHS_A4[(cell.character - 32) as usize].as_ptr();
+        let destination = unsafe { buffer.add(column * CELL_WIDTH) };
+
+        let _ = crate::dma2d::blend_a4_glyph_pitched(
+            source,
+            destination,
+            CELL_WIDTH as u16,
+            CELL_HEIGHT as u16,
+            FRAMEBUFFER_PITCH as u16,
+            cell.foreground,
+            cell.background,
+        );
+    }
+
+    cortex_m::peripheral::DWT::cycle_count().wrapping_sub(cpu_start)
+}
+
 static MDMA_ARMED: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 static MDMA_ARM_FAILED: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 static MDMA_HANDOFF: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
@@ -486,7 +517,7 @@ fn stop_failed_async_stripe() {
     let _ = configure_async_renderer();
 }
 
-/// Service the single MDMA command and its DMA2D completion interrupt.
+/// Service MDMA list completion and the final DMA2D completion interrupt.
 /// No per-glyph CPU launch or DMA2D polling occurs here.
 pub fn service_async_stripe() -> bool {
     use core::sync::atomic::Ordering;
@@ -527,3 +558,12 @@ pub fn service_async_stripe() -> bool {
         return true;
     }
 
+    // The clear-plus-ten-glyph sequence should take well below this limit. This
+    // timeout is for a stalled DMA2D request chain, not an individual glyph.
+    let now = cortex_m::peripheral::DWT::cycle_count();
+    if now.wrapping_sub(ASYNC_STRIPE_START_CYCLE.load(Ordering::Relaxed)) > 1_000_000 {
+        MDMA_TIMEOUTS.fetch_add(1, Ordering::Relaxed);
+        stop_failed_async_stripe();
+    }
+    true
+}
