@@ -374,9 +374,6 @@ pub fn set_clock_time(hours: u8, minutes: u8, seconds: u8) {
     }
 }
 
-pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
-    const FRAMEBUFFER_PITCH: usize = 1920;
-
 /// Render a complete stripe using the CPU-orchestrated DMA2D path.
 pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
     const FRAMEBUFFER_PITCH: usize = 1920;
