@@ -185,6 +185,24 @@ pub fn init() {
             cell.foreground = LABEL_FOREGROUNDS[band];
         }
     }
+
+    // Show all 256 font slots across the first two rows, 128 glyphs per row.
+    // Center the glyph run in the 160-column display; use white on RGB565 blue.
+    for row in 0..2 {
+        let row_cells = &mut cells[row * TEXT_COLUMNS..(row + 1) * TEXT_COLUMNS];
+        for (index, cell) in row_cells.iter_mut().enumerate() {
+            cell.character = b' ';
+            cell.foreground = 0xFFFF;
+            cell.background = 0x001F;
+        }
+
+        for index in 0..128 {
+            let cell = &mut row_cells[16 + index];
+            cell.character = (row * 128 + index) as u8;
+            cell.foreground = 0xFFFF;
+            cell.background = 0x001F;
+        }
+    }
 }
 
 /// Display the sampled CPU-free percentage in white on black at the end of row 4.
@@ -228,7 +246,7 @@ pub fn set_cycles_per_second(cycles: u32) {
     }
 }
 
-/// Update the eight-character HH:MM:SS field in row zero.
+/// Update the eight-character HH:MM:SS field in row two.
 pub fn set_clock_time(hours: u8, minutes: u8, seconds: u8) {
     let time = [
         b'0' + hours / 10,
@@ -243,7 +261,7 @@ pub fn set_clock_time(hours: u8, minutes: u8, seconds: u8) {
 
     let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
     for (offset, character) in time.into_iter().enumerate() {
-        let cell = &mut cells[8 + offset];
+        let cell = &mut cells[2 * TEXT_COLUMNS + 8 + offset];
         cell.character = character;
         cell.foreground = 0xFFFF;
         cell.background = 0x001F;
