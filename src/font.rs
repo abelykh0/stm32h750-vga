@@ -543,7 +543,7 @@ pub fn begin_async_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
     true
 }
 
-/// Prepare and launch all 160 glyphs through the two-channel MDMA sequencer.
+/// Prepare and launch all 160 glyphs through the three-channel MDMA sequencer.
 pub fn begin_mdma_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
     use core::sync::atomic::Ordering;
     if buffer.is_null() || stripe_index as usize >= TEXT_ROWS
@@ -589,8 +589,8 @@ pub fn begin_mdma_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
 
     crate::dma2d::set_mdma_diagnostic_active(true);
 
-    // Arm both hardware-triggered channels before starting glyph zero. The
-    // first DMA2D_TC then releases address updates followed by CR.START.
+    // Arm all hardware-triggered channels before starting glyph zero. The
+    // first DMA2D_TC releases color updates, address updates, then CR.START.
     if !crate::mdma::arm_glyph_chain() {
         crate::dma2d::set_mdma_diagnostic_active(false);
         crate::dma2d::reset_async_glyph_state();
