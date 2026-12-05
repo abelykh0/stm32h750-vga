@@ -266,63 +266,80 @@ static GLYPHS_A4: [[u8; A4_GLYPH_BYTES]; 96] = build_a4_glyphs();
 /// Initialize a 256-color RGB332 palette test:
 /// 8 columns × 32 rows; each entry shows its 8-bit binary index and a color bar.
 pub fn init() {
-    const GROUP_CELLS: usize = 19;
-    const LABEL_CELLS: usize = 8;
-    const BAR_CELLS: usize = 8;
-    const LEFT_MARGIN: usize = 1;
-    const TEXT_BG: u16 = 0x0010;
-
     let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
     for cell in cells.iter_mut() {
         *cell = EMPTY_CELL;
-        cell.background = TEXT_BG;
     }
 
-    for index in 0..256usize {
-        let row = index / 8;
-        let group = index % 8;
-        let first = row * TEXT_COLUMNS + LEFT_MARGIN + group * GROUP_CELLS;
-
-        // 3:3:2 RGB palette expanded to the native RGB565 channel widths.
-        let red3 = ((index >> 5) & 0x07) as u32;
-        let green3 = ((index >> 2) & 0x07) as u32;
-        let blue2 = (index & 0x03) as u32;
-        let red5 = red3 * 31 / 7;
-        let green6 = green3 * 63 / 7;
-        let blue5 = blue2 * 31 / 3;
-        let color = ((red5 << 11) | (green6 << 5) | blue5) as u16;
-
-        // Each palette entry is a 19-character field: |, eight binary
-        // digits, |, eight lower-half block characters, |.
-        for border in [0, 9, 18] {
-            let cell = &mut cells[first + border];
-            cell.character = b'|';
-            cell.foreground = 0x7BEF;
+    /*
+     * Original 256-color RGB332 palette test, retained for later use.
+     * It occupied rows 0..31 and displayed binary indices plus color bars.
+        const GROUP_CELLS: usize = 19;
+        const LABEL_CELLS: usize = 8;
+        const BAR_CELLS: usize = 8;
+        const LEFT_MARGIN: usize = 1;
+        const TEXT_BG: u16 = 0x0010;
+    
+        let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
+        for cell in cells.iter_mut() {
+            *cell = EMPTY_CELL;
             cell.background = TEXT_BG;
         }
+    
+        for index in 0..256usize {
+            let row = index / 8;
+            let group = index % 8;
+            let first = row * TEXT_COLUMNS + LEFT_MARGIN + group * GROUP_CELLS;
+    
+            // 3:3:2 RGB palette expanded to the native RGB565 channel widths.
+            let red3 = ((index >> 5) & 0x07) as u32;
+            let green3 = ((index >> 2) & 0x07) as u32;
+            let blue2 = (index & 0x03) as u32;
+            let red5 = red3 * 31 / 7;
+            let green6 = green3 * 63 / 7;
+            let blue5 = blue2 * 31 / 3;
+            let color = ((red5 << 11) | (green6 << 5) | blue5) as u16;
+    
+            // Each palette entry is a 19-character field: |, eight binary
+            // digits, |, eight lower-half block characters, |.
+            for border in [0, 9, 18] {
+                let cell = &mut cells[first + border];
+                cell.character = b'|';
+                cell.foreground = 0x7BEF;
+                cell.background = TEXT_BG;
+            }
+    
+            for bit in 0..LABEL_CELLS {
+                let cell = &mut cells[first + 1 + bit];
+                cell.character = if index & (1 << (7 - bit)) != 0 { b'1' } else { b'0' };
+                cell.foreground = 0xFFFF;
+                cell.background = TEXT_BG;
+            }
+    
+            for offset in 0..BAR_CELLS {
+                let cell = &mut cells[first + 10 + offset];
+                cell.character = 127; // custom lower-half block glyph (▄)
+                cell.foreground = color;
+                cell.background = TEXT_BG;
+            }
+        }
+    
+     */
 
-        for bit in 0..LABEL_CELLS {
-            let cell = &mut cells[first + 1 + bit];
-            cell.character = if index & (1 << (7 - bit)) != 0 { b'1' } else { b'0' };
+    // Display the complete glyph set on every row. Prefix each row with its
+    // two-digit row number and a separator so vertical position is explicit.
+    for row in 0..TEXT_ROWS {
+        let row_cells = &mut cells[row * TEXT_COLUMNS..(row + 1) * TEXT_COLUMNS];
+        for (column, cell) in row_cells.iter_mut().enumerate() {
+            cell.character = 32 + (column % 96) as u8;
             cell.foreground = 0xFFFF;
-            cell.background = TEXT_BG;
+            cell.background = 0x0000;
         }
 
-        for offset in 0..BAR_CELLS {
-            let cell = &mut cells[first + 10 + offset];
-            cell.character = 127; // custom lower-half block glyph (▄)
-            cell.foreground = color;
-            cell.background = TEXT_BG;
-        }
-    }
-
-    // Full-width test row: all 160 text columns show the 96 standard glyphs
-    // in sequence, repeated as needed. This exercises the right edge too.
-    let test_row = &mut cells[40 * TEXT_COLUMNS..41 * TEXT_COLUMNS];
-    for (column, cell) in test_row.iter_mut().enumerate() {
-        cell.character = 32 + (column % 96) as u8;
-        cell.foreground = 0xFFFF;
-        cell.background = 0x0000;
+        row_cells[0].character = b'0' + (row / 10) as u8;
+        row_cells[1].character = b'0' + (row % 10) as u8;
+        row_cells[2].character = b':';
+        row_cells[3].character = b' ';
     }
 }
 
