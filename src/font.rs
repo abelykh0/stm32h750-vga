@@ -392,59 +392,6 @@ pub fn set_clock_time(hours: u8, minutes: u8, seconds: u8) {
     }
 }
 
-/// Refresh row 4 with MDMA counters and the last captured channel registers.
-fn update_mdma_diagnostic_line() {
-    use core::sync::atomic::Ordering;
-
-    let [fgmar, omar, pf, fgor, fgcolr, oor, nlr, opf] =
-        crate::dma2d::diagnostic_registers();
-    const STRIPE_DEADLINE_CYCLES: u32 = 170_000;
-    let prep_cycles = MDMA_LAST_PREP_CYCLES.load(Ordering::Relaxed);
-    let run_cycles = MDMA_LAST_RUN_CYCLES.load(Ordering::Relaxed);
-    let last_cycles = MDMA_LAST_CYCLES.load(Ordering::Relaxed);
-    let last_on_time = MDMA_LAST_ON_TIME.load(Ordering::Relaxed);
-    let fields: [([u8; 2], u32); 13] = [
-        (*b"FM", fgmar),
-        (*b"OM", omar),
-        (*b"PF", pf),
-        (*b"FO", fgor),
-        (*b"FC", fgcolr),
-        (*b"OR", oor),
-        (*b"NL", nlr),
-        (*b"OP", opf),
-        (*b"PR", prep_cycles),
-        (*b"RN", run_cycles),
-        (*b"CY", last_cycles),
-        (*b"BD", STRIPE_DEADLINE_CYCLES),
-        (*b"OK", last_on_time),
-    ];
-    let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
-    let mut column = 0usize;
-    for (label, value) in fields {
-        for character in label {
-            let cell = &mut cells[4 * TEXT_COLUMNS + column];
-            cell.character = character;
-            cell.foreground = 0xFFFF;
-            cell.background = 0x001F;
-            column += 1;
-        }
-        for shift in (0..8).rev() {
-            let nibble = ((value >> (shift * 4)) & 0xF) as u8;
-            let character = if nibble < 10 { b'0' + nibble } else { b'A' + nibble - 10 };
-            let cell = &mut cells[4 * TEXT_COLUMNS + column];
-            cell.character = character;
-            cell.foreground = 0xFFFF;
-            cell.background = 0x001F;
-            column += 1;
-        }
-        let cell = &mut cells[4 * TEXT_COLUMNS + column];
-        cell.character = b' ';
-        cell.foreground = 0xFFFF;
-        cell.background = 0x001F;
-        column += 1;
-    }
-}
-
 /// Render a complete stripe using the CPU-orchestrated DMA2D path.
 pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
     const FRAMEBUFFER_PITCH: usize = 1920;
@@ -454,9 +401,6 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
         return 0;
     }
 
-    if row == 4 {
-        update_mdma_diagnostic_line();
-    }
 
     let cells = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) };
     let cpu_start = cortex_m::peripheral::DWT::cycle_count();
@@ -479,25 +423,6 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
 
     cortex_m::peripheral::DWT::cycle_count().wrapping_sub(cpu_start)
 }
-
-static MDMA_ARMED: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-static MDMA_ARM_FAILED: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-static MDMA_HANDOFF: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-static MDMA_ERRORS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-static MDMA_TIMEOUTS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-static MDMA_FALLBACKS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-static MDMA_GLYPH_FAILURES: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-static MDMA_NEXT_LAUNCH_FAILURES: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-static MDMA_LAST_PREP_CYCLES: core::sync::atomic::AtomicU32 =
-    core::sync::atomic::AtomicU32::new(0);
-static MDMA_LAST_RUN_CYCLES: core::sync::atomic::AtomicU32 =
-    core::sync::atomic::AtomicU32::new(0);
-static MDMA_RUN_START_CYCLE: core::sync::atomic::AtomicU32 =
-    core::sync::atomic::AtomicU32::new(0);
-static MDMA_LAST_CYCLES: core::sync::atomic::AtomicU32 =
-    core::sync::atomic::AtomicU32::new(0);
-static MDMA_LAST_ON_TIME: core::sync::atomic::AtomicU32 =
-    core::sync::atomic::AtomicU32::new(0);
 
 static ASYNC_STRIPE_ACTIVE: core::sync::atomic::AtomicU32 =
     core::sync::atomic::AtomicU32::new(0);
@@ -573,9 +498,6 @@ pub fn begin_mdma_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
     }
 
     let row = stripe_index as usize;
-    if row == 4 {
-        update_mdma_diagnostic_line();
-    }
     ASYNC_STRIPE_START_CYCLE.store(
         cortex_m::peripheral::DWT::cycle_count(),
         Ordering::Relaxed,
@@ -601,44 +523,29 @@ pub fn begin_mdma_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
         }
     }
 
-    let first = cells[row * TEXT_COLUMNS];
-    crate::dma2d::set_expected_glyph(first_source, 0);
     ASYNC_STRIPE_BUFFER.store(buffer as u32, Ordering::Relaxed);
     ASYNC_STRIPE_ROW.store(stripe_index as u32, Ordering::Relaxed);
     ASYNC_STRIPE_COLUMN.store(0, Ordering::Relaxed);
     ASYNC_DMA2D_DONE.store(0, Ordering::Relaxed);
     ASYNC_MDMA_PHASE.store(0, Ordering::Relaxed);
 
-    crate::dma2d::set_mdma_diagnostic_active(true);
     if !crate::dma2d::mark_async_glyph_chain_started() {
         ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
         return false;
     }
 
-    let prep_cycles = cortex_m::peripheral::DWT::cycle_count()
-        .wrapping_sub(ASYNC_STRIPE_START_CYCLE.load(Ordering::Relaxed));
-    MDMA_LAST_PREP_CYCLES.store(prep_cycles, Ordering::Relaxed);
-    MDMA_RUN_START_CYCLE.store(
-        cortex_m::peripheral::DWT::cycle_count(),
-        Ordering::Relaxed,
-    );
-
     if !crate::mdma::arm_glyph_chain() {
-        crate::dma2d::set_mdma_diagnostic_active(false);
-        crate::dma2d::reset_async_glyph_state();
+            crate::dma2d::reset_async_glyph_state();
         ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
         return false;
     }
 
-    MDMA_ARMED.fetch_add(1, Ordering::Relaxed);
     ASYNC_MDMA_PHASE.store(1, Ordering::Release);
     true
 }
 
 fn stop_failed_mdma_stripe() {
-    MDMA_FALLBACKS.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
     crate::mdma::abort();
-    crate::dma2d::set_mdma_diagnostic_active(false);
     ASYNC_MDMA_PHASE.store(0, core::sync::atomic::Ordering::Release);
     ASYNC_DMA2D_DONE.store(0, core::sync::atomic::Ordering::Release);
     ASYNC_STRIPE_ACTIVE.store(0, core::sync::atomic::Ordering::Release);
@@ -655,36 +562,22 @@ pub fn service_async_stripe() -> bool {
     }
 
     if crate::mdma::take_error() {
-        MDMA_ERRORS.fetch_add(1, Ordering::Relaxed);
-        stop_failed_mdma_stripe();
+            stop_failed_mdma_stripe();
         return true;
     }
 
     if crate::mdma::take_complete() {
-        crate::dma2d::capture_after_mdma_write();
         ASYNC_MDMA_PHASE.store(2, Ordering::Release);
         ASYNC_STRIPE_COLUMN.store(TEXT_COLUMNS as u32, Ordering::Relaxed);
-        MDMA_HANDOFF.fetch_add(1, Ordering::Relaxed);
-    }
+        }
 
     if let Some(success) = crate::dma2d::take_async_glyph_result() {
         // Timestamp the final DMA2D completion, not merely the end of the
         // MDMA command-list transfer. The 24-line interval is about 170,667
         // CPU cycles at 480 MHz; 170,000 is a conservative deadline.
         const STRIPE_DEADLINE_CYCLES: u32 = 170_000;
-        let now = cortex_m::peripheral::DWT::cycle_count();
-        let elapsed = now.wrapping_sub(ASYNC_STRIPE_START_CYCLE.load(Ordering::Relaxed));
-        let run_elapsed = now.wrapping_sub(MDMA_RUN_START_CYCLE.load(Ordering::Relaxed));
-        MDMA_LAST_RUN_CYCLES.store(run_elapsed, Ordering::Relaxed);
-        MDMA_LAST_CYCLES.store(elapsed, Ordering::Relaxed);
-        MDMA_LAST_ON_TIME.store(
-            (elapsed <= STRIPE_DEADLINE_CYCLES) as u32,
-            Ordering::Relaxed,
-        );
-        crate::dma2d::set_mdma_diagnostic_active(false);
         if !success {
-            MDMA_GLYPH_FAILURES.fetch_add(1, Ordering::Relaxed);
-            stop_failed_mdma_stripe();
+                    stop_failed_mdma_stripe();
             return true;
         }
         ASYNC_DMA2D_DONE.store(1, Ordering::Release);
@@ -701,8 +594,7 @@ pub fn service_async_stripe() -> bool {
 
     let now = cortex_m::peripheral::DWT::cycle_count();
     if now.wrapping_sub(ASYNC_STRIPE_START_CYCLE.load(Ordering::Relaxed)) > 1_000_000 {
-        MDMA_TIMEOUTS.fetch_add(1, Ordering::Relaxed);
-        stop_failed_mdma_stripe();
+            stop_failed_mdma_stripe();
     }
     true
 }
