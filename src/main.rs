@@ -60,6 +60,7 @@ fn main() -> ! {
     let mut last_irq_cycles = cpu::interrupt_cycles();
 
     loop {
+        let irq_before_work = cpu::interrupt_cycles();
         let work_start = cortex_m::peripheral::DWT::cycle_count();
         let now = work_start;
         if rtc_ready && now.wrapping_sub(last_rtc_update) >= 480_000_000 {
@@ -70,7 +71,7 @@ fn main() -> ! {
         }
 
         ltdc::service_buffer_updates();
-        cpu::record_foreground(work_start);
+        cpu::record_foreground(work_start, irq_before_work);
 
         let sample_now = cortex_m::peripheral::DWT::cycle_count();
         let sample_elapsed = sample_now.wrapping_sub(last_cpu_sample);
