@@ -315,7 +315,6 @@ pub fn init(
 #[allow(non_snake_case)]
 #[interrupt]
 fn TIM2() {
-    let irq_start = cortex_m::peripheral::DWT::cycle_count();
     let timer = unsafe { &*pac::TIM2::ptr() };
     if timer.sr.read().cc1if().bit_is_set() {
         timer.cr1.modify(|_, w| w.cen().clear_bit());
@@ -334,8 +333,8 @@ fn TIM2() {
         // never from the foreground loop. The CFBAR commit above stays first.
         crate::ltdc::service_buffer_updates();
 
-        // Sample once per confirmed RTC second. The RTC supplies wall time;
-        // DWT supplies active Cortex-M7 cycles at the configured 480 MHz rate.
+        // Sample foreground benchmark throughput once per confirmed RTC second.
+        // Its calibrated baseline represents uninterrupted CPU capacity.
         if RTC_READY.load(Ordering::Relaxed) != 0 {
             if let Some((hours, minutes, seconds, _day, _month, _year)) =
                 crate::rtc::calendar_second_boundary()
@@ -347,14 +346,12 @@ fn TIM2() {
             }
         }
     }
-    crate::cpu::record_interrupt(irq_start);
 }
 
 /// Select a 24-line source buffer while keeping the LTDC window full-height.
 #[allow(non_snake_case)]
 #[interrupt]
 fn LTDC() {
-    let irq_start = cortex_m::peripheral::DWT::cycle_count();
     let ltdc = unsafe { &*pac::LTDC::ptr() };
 
     if ltdc.isr.read().lif().bit_is_set() {
@@ -412,5 +409,4 @@ fn LTDC() {
         let framebuffer = buffer.wrapping_sub(line_offset);
         PENDING_CFBAR.store(framebuffer, Ordering::Release);
     }
-    crate::cpu::record_interrupt(irq_start);
 }
