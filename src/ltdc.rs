@@ -119,12 +119,27 @@ pub fn service_buffer_updates() {
         return;
     }
 
+    // A refill is valid only during the LTDC stripe interval that created it.
+    // An MDMA chain can outlive that interval; never render an old request into
+    // a buffer that LTDC may already have started displaying.
+    let request_sequence = request >> 1;
+    let current_sequence = TOTAL_STRIPES.load(Ordering::Acquire) & 0x7FFF_FFFF;
+    if request_sequence != current_sequence {
+        REFILL_REQUEST_DROPPED.fetch_add(1, Ordering::Relaxed);
+        return;
+    }
+
     let buffer_address = if request & 1 == 0 {
         RED_BUFFER_ADDRESS.load(Ordering::Relaxed)
     } else {
         BLUE_BUFFER_ADDRESS.load(Ordering::Relaxed)
     };
-    let stripe_index = ((request >> 8) & 0x3F) as u16;
+    let current_stripe = (current_sequence % STRIPE_COUNT as u32) as u16;
+    let stripe_index = if current_stripe + 1 == STRIPE_COUNT {
+        0
+    } else {
+        current_stripe + 1
+    };
     let buffer = buffer_address as *mut u16;
     // Keep the live diagnostic stripe CPU-rendered from the original
     // 1-bpp font table. All other stripes use the full MDMA + DMA2D chain.
@@ -360,9 +375,9 @@ fn LTDC() {
         // The buffer not selected for this stripe has just become inactive.
         // Prepare it for the stripe after the one currently being displayed.
         let refill_is_blue = total & 1 == 0;
-        let request = 0x8000_0000
-            | (refill_is_blue as u32)
-            | ((next_stripe as u32) << 8);
+        // Pack the LTDC sequence and target buffer color. The target
+        // stripe is derived in the foreground only if this sequence is current.
+        let request = (total << 1) | (refill_is_blue as u32);
         if PENDING_REFILL
             .compare_exchange(0, request, Ordering::AcqRel, Ordering::Relaxed)
             .is_err()
