@@ -22,7 +22,7 @@ const CTBR: usize = CHANNEL0 + 0x28;
 const CMAR: usize = CHANNEL0 + 0x30;
 const CMDR: usize = CHANNEL0 + 0x34;
 
-const COMMANDS_PER_STRIPE: usize = 1;
+const GLYPHS_PER_STRIPE: usize = 160;
 const COMMAND_WORDS: usize = 18;
 const COMMAND_BYTES: usize = COMMAND_WORDS * 4;
 const NODE_WORDS: usize = 10;
@@ -52,7 +52,7 @@ const MDMA_TBR_DMA2D_TC: u32 = 0x19;
 const MDMA_CCR: u32 = (0b10 << 6) | CCR_ENABLE;
 
 #[repr(align(32))]
-struct CommandBuffer([[u32; COMMAND_WORDS]; COMMANDS_PER_STRIPE]);
+struct CommandBuffer([[u32; COMMAND_WORDS]; GLYPHS_PER_STRIPE]);
 
 #[repr(C, align(8))]
 #[derive(Clone, Copy)]
@@ -61,11 +61,11 @@ struct LinkNode([u32; NODE_WORDS]);
 const EMPTY_NODE: LinkNode = LinkNode([0; NODE_WORDS]);
 
 #[unsafe(link_section = ".axisram")]
-static mut COMMANDS: CommandBuffer = CommandBuffer([[0; COMMAND_WORDS]; COMMANDS_PER_STRIPE]);
+static mut COMMANDS: CommandBuffer = CommandBuffer([[0; COMMAND_WORDS]; GLYPHS_PER_STRIPE]);
 
 #[unsafe(link_section = ".axisram")]
-static mut NODES: [LinkNode; COMMANDS_PER_STRIPE - 1] =
-    [EMPTY_NODE; COMMANDS_PER_STRIPE - 1];
+static mut NODES: [LinkNode; GLYPHS_PER_STRIPE - 1] =
+    [EMPTY_NODE; GLYPHS_PER_STRIPE - 1];
 
 static LAST_CISR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 static LAST_CESR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
@@ -114,7 +114,7 @@ fn read_mdma(offset: usize) -> u32 {
 
 /// Store one glyph's DMA2D register image in the AXI-SRAM command list.
 pub fn prepare_command(index: usize, command: &[u32; COMMAND_WORDS]) -> bool {
-    if index >= COMMANDS_PER_STRIPE {
+    if index >= GLYPHS_PER_STRIPE {
         return false;
     }
     let commands = unsafe { core::ptr::addr_of_mut!(COMMANDS.0).cast::<u32>() };
@@ -128,8 +128,8 @@ pub fn prepare_command(index: usize, command: &[u32; COMMAND_WORDS]) -> bool {
     true
 }
 
-/// Arm one DMA2D register command and issue a single MDMA software request.
-/// Linked-list and peripheral-request chaining are deliberately disabled here.
+/// Arm a 160-glyph MDMA linked list. Glyph zero starts by software request;
+/// each following glyph is launched by the preceding DMA2D transfer-complete request.
 pub fn arm_glyph_chain() -> bool {
     let rcc = unsafe { &*pac::RCC::ptr() };
     rcc.ahb3enr.modify(|_, w| w.mdmaen().set_bit());
@@ -139,21 +139,42 @@ pub fn arm_glyph_chain() -> bool {
         return false;
     }
 
-    let command = unsafe { core::ptr::addr_of_mut!(COMMANDS.0).cast::<u32>() };
+    let commands = unsafe { core::ptr::addr_of_mut!(COMMANDS.0).cast::<u32>() };
+    let nodes = unsafe { core::ptr::addr_of_mut!(NODES).cast::<LinkNode>() };
+
+    // Each node loads the next command and switches MDMA to DMA2D_TC requests.
+    for glyph in 1..GLYPHS_PER_STRIPE {
+        let node = unsafe { nodes.add(glyph - 1) };
+        let next = if glyph + 1 < GLYPHS_PER_STRIPE {
+            unsafe { nodes.add(glyph) as u32 }
+        } else {
+            0
+        };
+        let command = unsafe { commands.add(glyph * COMMAND_WORDS) };
+        let words = [
+            MDMA_TCR_HARDWARE,                 // CTCR
+            COMMAND_BYTES as u32,              // CBNDTR
+            command as u32,                    // CSAR
+            (pac::DMA2D::ptr() as u32) + 0x44, // CDAR: NLR down to CR
+            0,                                 // CBRUR
+            next,                              // CLAR
+            0x19,                              // CTBR: DMA2D transfer-complete request
+            0,                                 // Reserved
+            0,                                 // CMAR
+            0,                                 // CMDR
+        ];
+        unsafe { copy_nonoverlapping(words.as_ptr(), (*node).0.as_mut_ptr(), NODE_WORDS) };
+    }
+
     cortex_m::asm::dsb();
 
     write_mdma(CIFCR, CIFCR_CLEAR_ALL);
     write_mdma(CTCR, MDMA_TCR_SOFTWARE);
     write_mdma(CBNDTR, COMMAND_BYTES as u32);
-    write_mdma(CSAR, command as u32);
+    write_mdma(CSAR, commands as u32);
     write_mdma(CDAR, (pac::DMA2D::ptr() as u32) + 0x44);
     write_mdma(CBRUR, 0);
-    write_mdma(CLAR, 0);
-    // DMA2D registers are on the AHB destination bus; commands are in AXI SRAM.
-    // SWRM makes TSEL irrelevant, but DBUS must still select AHB.
-    // DMA2D is mapped in the D1 AHB3 peripheral window. Route the MDMA
-    // destination through its system/AXI master port; the MDMA AHB/TCM
-    // destination port does not reach this peripheral window.
+    write_mdma(CLAR, nodes as u32);
     write_mdma(CTBR, 0);
     write_mdma(CMAR, 0);
     write_mdma(CMDR, 0);

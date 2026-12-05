@@ -523,7 +523,7 @@ pub fn begin_async_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
     true
 }
 
-/// Start one glyph by asking MDMA to write the DMA2D register image.
+/// Prepare and launch all 160 glyphs through one MDMA linked-list sequence.
 pub fn begin_mdma_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
     use core::sync::atomic::Ordering;
     if buffer.is_null() || stripe_index as usize >= TEXT_ROWS
@@ -535,20 +535,30 @@ pub fn begin_mdma_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
     }
 
     let row = stripe_index as usize;
-    let cell = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) }[row * TEXT_COLUMNS];
-    let source = GLYPHS_A4[(cell.character - 32) as usize].as_ptr();
-    crate::dma2d::set_expected_glyph(source, 0);
-    let command = crate::dma2d::build_async_a4_glyph_command(
-        source,
-        buffer,
-        CELL_WIDTH as u16,
-        CELL_HEIGHT as u16,
-        1920,
-        cell.foreground,
-        cell.background,
-        true,
-    );
+    let cells = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) };
+    for column in 0..TEXT_COLUMNS {
+        let cell = cells[row * TEXT_COLUMNS + column];
+        let source = GLYPHS_A4[(cell.character - 32) as usize].as_ptr();
+        let destination = unsafe { buffer.add(column * CELL_WIDTH) };
+        let command = crate::dma2d::build_async_a4_glyph_command(
+            source,
+            destination,
+            CELL_WIDTH as u16,
+            CELL_HEIGHT as u16,
+            1920,
+            cell.foreground,
+            cell.background,
+            column + 1 == TEXT_COLUMNS,
+        );
+        if !crate::mdma::prepare_command(column, &command) {
+            ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
+            return false;
+        }
+    }
 
+    let first = cells[row * TEXT_COLUMNS];
+    let first_source = GLYPHS_A4[(first.character - 32) as usize].as_ptr();
+    crate::dma2d::set_expected_glyph(first_source, 0);
     ASYNC_STRIPE_BUFFER.store(buffer as u32, Ordering::Relaxed);
     ASYNC_STRIPE_ROW.store(stripe_index as u32, Ordering::Relaxed);
     ASYNC_STRIPE_COLUMN.store(0, Ordering::Relaxed);
@@ -556,14 +566,9 @@ pub fn begin_mdma_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
     ASYNC_MDMA_PHASE.store(0, Ordering::Relaxed);
 
     crate::dma2d::set_mdma_diagnostic_active(true);
-    if !crate::mdma::prepare_command(0, &command)
-        || !crate::dma2d::mark_async_glyph_chain_started()
+    if !crate::dma2d::mark_async_glyph_chain_started()
+        || !crate::mdma::arm_glyph_chain()
     {
-        crate::dma2d::set_mdma_diagnostic_active(false);
-        ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
-        return false;
-    }
-    if !crate::mdma::arm_glyph_chain() {
         crate::dma2d::set_mdma_diagnostic_active(false);
         crate::dma2d::reset_async_glyph_state();
         ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
@@ -591,98 +596,42 @@ fn stop_failed_mdma_stripe() {
     let _ = configure_async_renderer();
 }
 
-/// Consume completion of the single DMA2D-only glyph.
+/// Service the MDMA chain and the final DMA2D completion; no per-glyph
+/// foreground launch is required.
 pub fn service_async_stripe() -> bool {
     use core::sync::atomic::Ordering;
-    const MDMA_TEST_COLUMNS: usize = TEXT_COLUMNS;
-
     if ASYNC_STRIPE_ACTIVE.load(Ordering::Acquire) == 0 {
         return false;
     }
 
-    let phase = ASYNC_MDMA_PHASE.load(Ordering::Acquire);
+    if crate::mdma::take_error() {
+        MDMA_ERRORS.fetch_add(1, Ordering::Relaxed);
+        stop_failed_mdma_stripe();
+        return true;
+    }
 
-    // Phase 0 is the DMA2D-only diagnostic row. Phases 1 and 2 are the
-    // MDMA path: 1 = MDMA command in flight, 2 = MDMA done.
-    if phase == 1 {
-        if crate::mdma::take_error() {
-            MDMA_ERRORS.fetch_add(1, Ordering::Relaxed);
+    if crate::mdma::take_complete() {
+        crate::dma2d::capture_after_mdma_write();
+        ASYNC_MDMA_PHASE.store(2, Ordering::Release);
+        ASYNC_STRIPE_COLUMN.store(TEXT_COLUMNS as u32, Ordering::Relaxed);
+        MDMA_HANDOFF.fetch_add(1, Ordering::Relaxed);
+    }
+
+    if let Some(success) = crate::dma2d::take_async_glyph_result() {
+        crate::dma2d::set_mdma_diagnostic_active(false);
+        if !success {
+            MDMA_GLYPH_FAILURES.fetch_add(1, Ordering::Relaxed);
             stop_failed_mdma_stripe();
             return true;
         }
-
-        if crate::mdma::take_complete() {
-            crate::dma2d::capture_after_mdma_write();
-            ASYNC_MDMA_PHASE.store(2, Ordering::Release);
-            MDMA_HANDOFF.fetch_add(1, Ordering::Relaxed);
-        }
+        ASYNC_DMA2D_DONE.store(1, Ordering::Release);
     }
 
-    if phase != 0 || ASYNC_MDMA_PHASE.load(Ordering::Acquire) != 0 {
-        if let Some(success) = crate::dma2d::take_async_glyph_result() {
-            crate::dma2d::set_mdma_diagnostic_active(false);
-            if !success {
-                MDMA_GLYPH_FAILURES.fetch_add(1, Ordering::Relaxed);
-                stop_failed_mdma_stripe();
-                return true;
-            }
-            ASYNC_DMA2D_DONE.store(1, Ordering::Release);
-        }
-
-        if ASYNC_DMA2D_DONE.load(Ordering::Acquire) != 0
-            && ASYNC_MDMA_PHASE.load(Ordering::Acquire) == 2
-            && !crate::mdma::is_enabled()
-        {
-            let next_column = ASYNC_STRIPE_COLUMN.load(Ordering::Relaxed) as usize + 1;
-            if next_column >= MDMA_TEST_COLUMNS {
-                ASYNC_MDMA_PHASE.store(0, Ordering::Release);
-                ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
-                return true;
-            }
-
-            let row = ASYNC_STRIPE_ROW.load(Ordering::Relaxed) as usize;
-            let buffer = ASYNC_STRIPE_BUFFER.load(Ordering::Relaxed) as *mut u16;
-            let cell = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) }
-                [row * TEXT_COLUMNS + next_column];
-            let source = GLYPHS_A4[(cell.character - 32) as usize].as_ptr();
-            let destination = unsafe { buffer.add(next_column * CELL_WIDTH) };
-            crate::dma2d::set_expected_glyph(source, next_column);
-            let command = crate::dma2d::build_async_a4_glyph_command(
-                source,
-                destination,
-                CELL_WIDTH as u16,
-                CELL_HEIGHT as u16,
-                1920,
-                cell.foreground,
-                cell.background,
-                true,
-            );
-
-            crate::dma2d::set_mdma_diagnostic_active(true);
-            if !crate::dma2d::mark_async_glyph_chain_started()
-                || !crate::mdma::prepare_command(0, &command)
-                || !crate::mdma::arm_glyph_chain()
-            {
-                crate::dma2d::set_mdma_diagnostic_active(false);
-                MDMA_NEXT_LAUNCH_FAILURES.fetch_add(1, Ordering::Relaxed);
-                stop_failed_mdma_stripe();
-                return true;
-            }
-
-            ASYNC_STRIPE_COLUMN.store(next_column as u32, Ordering::Relaxed);
-            ASYNC_DMA2D_DONE.store(0, Ordering::Relaxed);
-            ASYNC_MDMA_PHASE.store(1, Ordering::Release);
-            ASYNC_STRIPE_START_CYCLE.store(
-                cortex_m::peripheral::DWT::cycle_count(),
-                Ordering::Relaxed,
-            );
-            MDMA_ARMED.fetch_add(1, Ordering::Relaxed);
-        }
-    } else if let Some(success) = crate::dma2d::take_async_glyph_result() {
-        // DMA2D-only test row: one glyph, then release the stripe.
-        if !success {
-            MDMA_GLYPH_FAILURES.fetch_add(1, Ordering::Relaxed);
-        }
+    if ASYNC_DMA2D_DONE.load(Ordering::Acquire) != 0
+        && ASYNC_MDMA_PHASE.load(Ordering::Acquire) == 2
+        && !crate::mdma::is_enabled()
+    {
+        ASYNC_MDMA_PHASE.store(0, Ordering::Release);
         ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
         return true;
     }
@@ -690,8 +639,7 @@ pub fn service_async_stripe() -> bool {
     let now = cortex_m::peripheral::DWT::cycle_count();
     if now.wrapping_sub(ASYNC_STRIPE_START_CYCLE.load(Ordering::Relaxed)) > 1_000_000 {
         MDMA_TIMEOUTS.fetch_add(1, Ordering::Relaxed);
-        crate::dma2d::reset_async_glyph_state();
-        ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
+        stop_failed_mdma_stripe();
     }
     true
 }
