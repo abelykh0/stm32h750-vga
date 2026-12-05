@@ -109,9 +109,11 @@ fn prepare_framebuffers() -> (u32, u32) {
 
 /// Refill the buffer that the LTDC has just stopped displaying.
 pub fn service_buffer_updates() {
-    // Render every requested stripe synchronously. This deliberately disables
-    // the asynchronous per-glyph DMA2D and MDMA handoff paths while measuring
-    // the all-synchronous renderer.
+    // Advance the asynchronous DMA2D/MDMA renderer for an active stripe.
+    if crate::font::service_async_stripe() {
+        return;
+    }
+
     let request = PENDING_REFILL.swap(0, Ordering::AcqRel);
     if request == 0 {
         return;
@@ -124,7 +126,13 @@ pub fn service_buffer_updates() {
     };
     let stripe_index = ((request >> 8) & 0x3F) as u16;
     let buffer = buffer_address as *mut u16;
-    crate::font::draw_stripe(buffer, stripe_index);
+    // Start the MDMA handoff for this stripe. Keep synchronous rendering as
+    // an error fallback if the handoff cannot be armed or the first glyph
+    // cannot be started.
+    if !crate::font::begin_async_stripe(buffer, stripe_index) {
+        crate::font::draw_stripe(buffer, stripe_index);
+        let _ = crate::font::configure_async_renderer();
+    }
 }
 fn reload_immediately(display: &hal_ltdc::Ltdc) {
     display.inner().srcr.write(|w| w.imr().set_bit());
