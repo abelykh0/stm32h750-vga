@@ -20,9 +20,10 @@ pub fn record_interrupt(start: u32) {
 }
 
 #[inline]
-pub fn record_foreground(start: u32) {
+pub fn record_foreground(start: u32, irq_before: u32) {
     let elapsed = cortex_m::peripheral::DWT::cycle_count().wrapping_sub(start);
-    FOREGROUND_CYCLES.fetch_add(elapsed, Ordering::Relaxed);
+    let irq_elapsed = interrupt_cycles().wrapping_sub(irq_before);
+    FOREGROUND_CYCLES.fetch_add(elapsed.saturating_sub(irq_elapsed), Ordering::Relaxed);
 }
 
 #[inline]
