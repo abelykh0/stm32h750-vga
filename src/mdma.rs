@@ -33,19 +33,20 @@ const CISR_TRANSFER_ERROR: u32 = 1 << 0;
 const CISR_CHANNEL_TRANSFER_COMPLETE: u32 = 1 << 1;
 const CIFCR_CLEAR_ALL: u32 = 0x1F;
 
-// Each DMA2D_TC request transfers one 72-byte command block as three
-// 24-byte buffer transfers. Source bursts are four 32-bit beats (16 bytes),
-// strictly smaller than TLEN; destination writes remain single-beat.
+// Each DMA2D_TC request transfers one 72-byte command block. Read the
+// command list as 64-bit AXI words and unpack to 32-bit DMA2D register writes.
+// The 56-byte buffer length permits a four-beat (32-byte) source burst.
 const MDMA_TCR_HARDWARE: u32 =
     (0b01 << 28)
-    | (23 << 18) // TLEN: 24-byte buffer transfers (six 32-bit words)
-    | (2 << 12) // SBURST: 4-beat source bursts from AXI SRAM
-    | (0b10 << 10)
-    | (0b10 << 8)
-    | (0b10 << 6)
-    | (0b10 << 4)
+    | (1 << 25) // PKE: unpack 64-bit source words into 32-bit destination words
+    | (55 << 18) // TLEN: 56-byte buffer transfers (seven 64-bit source words)
+    | (2 << 12) // SBURST: 4-beat source bursts (32 bytes)
+    | (0b10 << 10) // DINCOS: 32-bit destination register stride
+    | (0b11 << 8) // SINCOS: 64-bit source stride
+    | (0b10 << 6) // DSIZE: 32-bit DMA2D register writes
+    | (0b11 << 4) // SSIZE: 64-bit AXI-SRAM reads
     | (0b11 << 2) // DINC: decrement through DMA2D registers
-    | 0b10; // SINC: increment through command words; destination stays single-beat
+    | 0b10; // SINC: increment through command words
 
 // The first node is software-triggered; after it completes, the linked-list
 // node switches the channel to DMA2D_TC hardware requests.
