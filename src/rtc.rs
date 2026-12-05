@@ -7,6 +7,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 use stm32h7xx_hal::pac;
 
 static LAST_SECOND: AtomicU32 = AtomicU32::new(u32::MAX);
+static LAST_DATE: AtomicU32 = AtomicU32::new(u32::MAX);
 
 /// Start the LSE-backed RTC and initialize it to 00:00:00 on 2000-01-01
 /// only if its calendar has never been initialized.
@@ -126,10 +127,14 @@ fn read_calendar() -> Option<(u8, u8, u8, u8, u8, u8)> {
 pub fn calendar_second_boundary() -> Option<(u8, u8, u8, u8, u8, u8)> {
     let calendar = read_calendar()?;
     let (hours, minutes, seconds, day, month, year) = calendar;
-    // Pack the raw calendar registers without field overlap.
-    let key = ((date & 0x00FF_FFFF) << 24) | (time & 0x00FF_FFFF);
-    let previous = LAST_SECOND.swap(key, Ordering::AcqRel);
-    if previous != u32::MAX && previous != key {
+    // Track the complete raw time and date fields independently.
+    let previous_time = LAST_SECOND.swap(time & 0x00FF_FFFF, Ordering::AcqRel);
+    let previous_date = LAST_DATE.swap(date & 0x00FF_FFFF, Ordering::AcqRel);
+    if previous_time != u32::MAX
+        && previous_date != u32::MAX
+        && (previous_time != (time & 0x00FF_FFFF)
+            || previous_date != (date & 0x00FF_FFFF))
+    {
         Some(calendar)
     } else {
         None
