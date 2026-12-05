@@ -5,6 +5,7 @@ mod board;
 mod ltdc;
 mod font;
 mod dma2d;
+mod rtc;
 
 use cortex_m_rt::entry;
 use panic_halt as _;
@@ -26,6 +27,7 @@ fn main() -> ! {
 
     // Board power, PLLs, and system/peripheral clocks.
     let ccdr = board::init(dp.RCC, dp.PWR, &dp.SYSCFG);
+    let rtc_ready = rtc::initialize();
 
     // Initialize DMA2D before the LTDC renderer starts using it.
     let dma2d = dp.DMA2D;
@@ -33,6 +35,11 @@ fn main() -> ! {
 
     // Populate the 160x45 text grid once, before LTDC starts rendering.
     font::init();
+    if rtc_ready {
+        if let Some((hours, minutes, seconds)) = rtc::read_time() {
+            font::set_clock_time(hours, minutes, seconds);
+        }
+    }
 
     // Configure LTDC and its pins; retain the LED pin in the initialized
     // driver, but keep the foreground loop available for buffer refills.
@@ -46,9 +53,18 @@ fn main() -> ! {
         ccdr,
     );
 
+    let mut last_rtc_update = cortex_m::peripheral::DWT::cycle_count();
     loop {
-        // Stripe rendering records its CPU cycle count for later diagnostics.
-        // Keep the text buffer unchanged while the DMA2D offset path is tested.
+        // Refresh the displayed clock at 1 Hz; RTC reads stay out of the
+        // stripe-switch interrupt and the DMA2D rendering path.
+        let now = cortex_m::peripheral::DWT::cycle_count();
+        if rtc_ready && now.wrapping_sub(last_rtc_update) >= 480_000_000 {
+            last_rtc_update = now;
+            if let Some((hours, minutes, seconds)) = rtc::read_time() {
+                font::set_clock_time(hours, minutes, seconds);
+            }
+        }
+
         ltdc::service_buffer_updates();
         core::hint::spin_loop();
     }
