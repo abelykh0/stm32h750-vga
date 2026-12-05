@@ -64,6 +64,9 @@ static MAX_DRAW_CYCLES: AtomicU32 = AtomicU32::new(0);
 static LAST_DIAG_UPDATE_CYCLES: AtomicU32 = AtomicU32::new(0);
 static TIMER_MIN_TICKS: AtomicU32 = AtomicU32::new(u32::MAX);
 static TIMER_MAX_TICKS: AtomicU32 = AtomicU32::new(0);
+static TIMER_LAST_TICKS: AtomicU32 = AtomicU32::new(0);
+static TIMER_SAMPLE_COUNT: AtomicU32 = AtomicU32::new(0);
+static TIMER_LAST_X: AtomicU32 = AtomicU32::new(0);
 
 
 fn configure_timer2() {
@@ -146,8 +149,12 @@ pub fn service_buffer_updates() {
             max_cycles,
             STRIPE_BUDGET_CYCLES,
             REFILL_OVERRUNS.load(Ordering::Relaxed),
+            TIMER_LAST_TICKS.load(Ordering::Relaxed),
             TIMER_MIN_TICKS.load(Ordering::Relaxed),
             TIMER_MAX_TICKS.load(Ordering::Relaxed),
+            TIMER_SAMPLE_COUNT.load(Ordering::Relaxed),
+            TIMER_LAST_X.load(Ordering::Relaxed),
+            HBLANK_MISSES.load(Ordering::Relaxed),
             TIM2_CLOCK_HZ,
         );
     }
@@ -399,8 +406,11 @@ fn LTDC() {
             let y = position as u16;
             if y == target_line {
                 let elapsed_ticks = unsafe { &*pac::TIM2::ptr() }.cnt.read().cnt().bits();
+                TIMER_LAST_TICKS.store(elapsed_ticks, Ordering::Relaxed);
                 TIMER_MIN_TICKS.fetch_min(elapsed_ticks, Ordering::Relaxed);
                 TIMER_MAX_TICKS.fetch_max(elapsed_ticks, Ordering::Relaxed);
+                TIMER_LAST_X.store(x as u32, Ordering::Relaxed);
+                TIMER_SAMPLE_COUNT.fetch_add(1, Ordering::Relaxed);
                 synchronized = x < H_ACTIVE_START;
                 break;
             }
