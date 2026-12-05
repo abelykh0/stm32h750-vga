@@ -121,7 +121,11 @@ pub fn read_time() -> Option<(u8, u8, u8)> {
 /// at a calendar-second boundary. The configured synchronous prescaler is 255.
 pub fn second_boundary() -> bool {
     let rtc = unsafe { &*pac::RTC::ptr() };
+    // Read the shadow registers in the required order. Reading DR releases
+    // the shadow lock so the next TIM2 sample observes a fresh SSR value.
     let current = rtc.ssr.read().bits() & 0xFF;
+    let _time = rtc.tr.read().bits();
+    let _date = rtc.dr.read().bits();
     let previous = LAST_SUBSECOND.swap(current, Ordering::AcqRel);
     if previous == u32::MAX {
         return false;
