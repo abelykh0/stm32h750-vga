@@ -462,10 +462,10 @@ pub fn build_async_a4_glyph_command(
         0,                                      // FGCMAR
         rgb888(background),                     // BGCOLR
         INPUT_FORMAT_RGB888,                    // BGPFCCR
-        0,                                      // BGOR
-        0,                                      // BGMAR
         rgb888(foreground),                     // FGCOLR
         INPUT_FORMAT_A4,                        // FGPFCCR
+        0,                                      // BGOR
+        0,                                      // BGMAR
         0,                                      // FGOR
         source as u32,                          // FGMAR
         IFCR_CLEAR_GLYPH_FLAGS,                 // IFCR
@@ -907,9 +907,9 @@ pub fn set_mdma_diagnostic_active(active: bool) {
 pub fn capture_after_mdma_write() {
     LAST_FGMAR.store(read_register(0x0C), Ordering::Relaxed);
     LAST_OMAR.store(read_register(0x3C), Ordering::Relaxed);
-    MDMA_FGPFCCR.store(read_register(0x14), Ordering::Relaxed);
+    MDMA_FGPFCCR.store(read_register(0x1C), Ordering::Relaxed);
     MDMA_FGOR.store(read_register(0x10), Ordering::Relaxed);
-    MDMA_FGCOLR.store(read_register(0x18), Ordering::Relaxed);
+    MDMA_FGCOLR.store(read_register(0x20), Ordering::Relaxed);
     MDMA_OOR.store(read_register(0x40), Ordering::Relaxed);
     MDMA_NLR.store(read_register(0x44), Ordering::Relaxed);
     MDMA_OPFCCR.store(read_register(0x34), Ordering::Relaxed);
@@ -955,9 +955,9 @@ fn DMA2D() {
         LAST_FGMAR.store(read_register(0x0C), Ordering::Relaxed);
         LAST_OMAR.store(read_register(0x3C), Ordering::Relaxed);
     }
-    LAST_FGPFCCR.store(read_register(0x14), Ordering::Relaxed);
+    LAST_FGPFCCR.store(read_register(0x1C), Ordering::Relaxed);
     LAST_FGOR.store(read_register(0x10), Ordering::Relaxed);
-    LAST_FGCOLR.store(read_register(0x18), Ordering::Relaxed);
+    LAST_FGCOLR.store(read_register(0x20), Ordering::Relaxed);
     LAST_OOR.store(read_register(0x40), Ordering::Relaxed);
     LAST_NLR.store(read_register(0x44), Ordering::Relaxed);
     LAST_OPFCCR.store(read_register(0x34), Ordering::Relaxed);
