@@ -403,8 +403,6 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
 
 
     let cells = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) };
-    let cpu_start = cortex_m::peripheral::DWT::cycle_count();
-
     for column in 0..154 {
         let cell = cells[row * TEXT_COLUMNS + column];
         let source = GLYPHS_A4[(cell.character - 32) as usize].as_ptr();
@@ -421,16 +419,10 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
         );
     }
 
-    cortex_m::peripheral::DWT::cycle_count().wrapping_sub(cpu_start)
+    0
 }
 
 static ASYNC_STRIPE_ACTIVE: core::sync::atomic::AtomicU32 =
-    core::sync::atomic::AtomicU32::new(0);
-static ASYNC_STRIPE_BUFFER: core::sync::atomic::AtomicU32 =
-    core::sync::atomic::AtomicU32::new(0);
-static ASYNC_STRIPE_ROW: core::sync::atomic::AtomicU32 =
-    core::sync::atomic::AtomicU32::new(0);
-static ASYNC_STRIPE_COLUMN: core::sync::atomic::AtomicU32 =
     core::sync::atomic::AtomicU32::new(0);
 static ASYNC_STRIPE_START_CYCLE: core::sync::atomic::AtomicU32 =
     core::sync::atomic::AtomicU32::new(0);
@@ -467,9 +459,6 @@ pub fn begin_async_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
     let row = stripe_index as usize;
     let cell = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) }[row * TEXT_COLUMNS];
     let source = GLYPHS_A4[(cell.character - 32) as usize].as_ptr();
-    ASYNC_STRIPE_BUFFER.store(buffer as u32, Ordering::Relaxed);
-    ASYNC_STRIPE_ROW.store(stripe_index as u32, Ordering::Relaxed);
-    ASYNC_STRIPE_COLUMN.store(0, Ordering::Relaxed);
     ASYNC_DMA2D_DONE.store(0, Ordering::Relaxed);
     ASYNC_MDMA_PHASE.store(0, Ordering::Relaxed);
     ASYNC_STRIPE_START_CYCLE.store(
@@ -523,9 +512,6 @@ pub fn begin_mdma_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
         }
     }
 
-    ASYNC_STRIPE_BUFFER.store(buffer as u32, Ordering::Relaxed);
-    ASYNC_STRIPE_ROW.store(stripe_index as u32, Ordering::Relaxed);
-    ASYNC_STRIPE_COLUMN.store(0, Ordering::Relaxed);
     ASYNC_DMA2D_DONE.store(0, Ordering::Relaxed);
     ASYNC_MDMA_PHASE.store(0, Ordering::Relaxed);
 
@@ -568,8 +554,7 @@ pub fn service_async_stripe() -> bool {
 
     if crate::mdma::take_complete() {
         ASYNC_MDMA_PHASE.store(2, Ordering::Release);
-        ASYNC_STRIPE_COLUMN.store(TEXT_COLUMNS as u32, Ordering::Relaxed);
-        }
+            }
 
     if let Some(success) = crate::dma2d::take_async_glyph_result() {
         // Timestamp the final DMA2D completion, not merely the end of the
