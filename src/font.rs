@@ -386,7 +386,7 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
     let cells = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) };
     let cpu_start = cortex_m::peripheral::DWT::cycle_count();
 
-    for column in 0..10 {
+    for column in 0..1 {
         let cell = cells[row * TEXT_COLUMNS + column];
         let source = GLYPHS_A4[(cell.character - 32) as usize].as_ptr();
         let destination = unsafe { buffer.add(column * CELL_WIDTH) };
