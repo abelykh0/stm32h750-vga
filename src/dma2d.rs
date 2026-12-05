@@ -878,7 +878,7 @@ fn start_async_a4_glyph_with_tc_interrupt(
     true
 }
 
-/// Mark the final DMA2D glyph as pending before MDMA launches glyph zero.
+/// Mark the final DMA2D glyph as pending before MDMA launches the clear command.
 pub fn mark_async_glyph_chain_started() -> bool {
     ASYNC_GLYPH_STATE
         .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
