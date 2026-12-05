@@ -392,6 +392,98 @@ pub fn set_cpu_usage(percent: u8) {
     }
 }
 
+static ASYNC_STRIPE_ACTIVE: core::sync::atomic::AtomicU32 =
+    core::sync::atomic::AtomicU32::new(0);
+static ASYNC_STRIPE_BUFFER: core::sync::atomic::AtomicU32 =
+    core::sync::atomic::AtomicU32::new(0);
+static ASYNC_STRIPE_ROW: core::sync::atomic::AtomicU32 =
+    core::sync::atomic::AtomicU32::new(0);
+static ASYNC_STRIPE_COLUMN: core::sync::atomic::AtomicU32 =
+    core::sync::atomic::AtomicU32::new(0);
+
+/// Install the fixed-format/color DMA2D setup after synchronous startup draws.
+pub fn configure_async_renderer() -> bool {
+    let cells = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) };
+    let first = cells[0];
+    crate::dma2d::configure_async_a4_glyph_pitched(
+        CELL_WIDTH as u16,
+        CELL_HEIGHT as u16,
+        1920,
+        first.foreground,
+        first.background,
+    )
+}
+
+/// Begin refilling one inactive stripe. Subsequent glyphs are launched by
+/// service_async_stripe() as DMA2D completion interrupts arrive.
+pub fn begin_async_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
+    if buffer.is_null() || stripe_index as usize >= TEXT_ROWS
+        || ASYNC_STRIPE_ACTIVE
+            .compare_exchange(0, 1, core::sync::atomic::Ordering::AcqRel,
+                core::sync::atomic::Ordering::Acquire)
+            .is_err()
+    {
+        return false;
+    }
+
+    ASYNC_STRIPE_BUFFER.store(buffer as u32, core::sync::atomic::Ordering::Relaxed);
+    ASYNC_STRIPE_ROW.store(stripe_index as u32, core::sync::atomic::Ordering::Relaxed);
+    ASYNC_STRIPE_COLUMN.store(0, core::sync::atomic::Ordering::Relaxed);
+    if launch_async_glyph() {
+        true
+    } else {
+        ASYNC_STRIPE_ACTIVE.store(0, core::sync::atomic::Ordering::Release);
+        false
+    }
+}
+
+fn launch_async_glyph() -> bool {
+    let row = ASYNC_STRIPE_ROW.load(core::sync::atomic::Ordering::Relaxed) as usize;
+    let column = ASYNC_STRIPE_COLUMN.load(core::sync::atomic::Ordering::Relaxed) as usize;
+    let buffer = ASYNC_STRIPE_BUFFER.load(core::sync::atomic::Ordering::Relaxed) as *mut u16;
+    let cells = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) };
+    let cell = cells[row * TEXT_COLUMNS + column];
+    if cell.foreground != cells[0].foreground || cell.background != cells[0].background {
+        return false;
+    }
+    let source = GLYPHS_A4[(cell.character - 32) as usize].as_ptr();
+    let destination = unsafe { buffer.add(column * CELL_WIDTH) };
+    crate::dma2d::start_async_a4_glyph(source, destination)
+}
+
+/// Advance the stripe renderer without waiting for DMA2D. Returns true while
+/// this call is servicing an active stripe, including the call that completes it.
+pub fn service_async_stripe() -> bool {
+    use core::sync::atomic::Ordering;
+    if ASYNC_STRIPE_ACTIVE.load(Ordering::Acquire) == 0 {
+        return false;
+    }
+
+    if let Some(success) = crate::dma2d::take_async_glyph_result() {
+        let row = ASYNC_STRIPE_ROW.load(Ordering::Relaxed) as u16;
+        let buffer = ASYNC_STRIPE_BUFFER.load(Ordering::Relaxed) as *mut u16;
+        if !success {
+            ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
+            draw_stripe(buffer, row);
+            let _ = configure_async_renderer();
+            return true;
+        }
+
+        let next_column = ASYNC_STRIPE_COLUMN.load(Ordering::Relaxed) + 1;
+        if next_column >= TEXT_COLUMNS as u32 {
+            ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
+            return true;
+        }
+        ASYNC_STRIPE_COLUMN.store(next_column, Ordering::Relaxed);
+        if !launch_async_glyph() {
+            ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
+            draw_stripe(buffer, row);
+            let _ = configure_async_renderer();
+        }
+    }
+    true
+}
+
 /// Draw one text stripe through flash-resident A4 glyphs and DMA2D.
 pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) {
     const FRAMEBUFFER_PITCH: usize = 1920;
