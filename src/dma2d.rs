@@ -386,6 +386,59 @@ pub fn copy_rgb565_pitched(
     // The example enables transfer-complete interrupt generation (bit 9),
     // then polls CR.START synchronously rather than using an ISR.
     const CR_TRANSFER_COMPLETE_INTERRUPT: u32 = 1 << 9;
+
+/// Build the 18-word DMA2D register image used by the MDMA handoff.
+///
+/// Words are ordered from NLR (0x44) down to CR (0x00), so a decrementing
+/// MDMA destination writes CR.START last.
+pub fn build_async_a4_glyph_command(
+    source: *const u8,
+    destination: *mut u16,
+    width: u16,
+    height: u16,
+    destination_pitch: u16,
+    foreground: u16,
+    background: u16,
+    complete_interrupt: bool,
+) -> [u32; 18] {
+    let rgb888 = |color: u16| -> u32 {
+        let red5 = ((color >> 11) & 0x1F) as u32;
+        let green6 = ((color >> 5) & 0x3F) as u32;
+        let blue5 = (color & 0x1F) as u32;
+        let red = (red5 << 3) | (red5 >> 2);
+        let green = (green6 << 2) | (green6 >> 4);
+        let blue = (blue5 << 3) | (blue5 >> 2);
+        (red << 16) | (green << 8) | blue
+    };
+
+    let mut control = CR_MODE_MEMORY_TO_MEMORY_BLEND_FIXED_BG
+        | CR_TRANSFER_ERROR_INTERRUPT
+        | CR_START;
+    if complete_interrupt {
+        control |= CR_TRANSFER_COMPLETE_INTERRUPT;
+    }
+
+    [
+        ((width as u32) << 16) | height as u32, // NLR
+        (destination_pitch - width) as u32,     // OOR
+        destination as u32,                    // OMAR
+        0,                                      // OCOLR
+        OUTPUT_FORMAT_RGB565,                   // OPFCCR
+        0,                                      // BGCMAR
+        0,                                      // FGCMAR
+        rgb888(background),                     // BGCOLR
+        INPUT_FORMAT_RGB888,                    // BGPFCCR
+        rgb888(foreground),                     // FGCOLR
+        INPUT_FORMAT_A4,                        // FGPFCCR
+        0,                                      // BGOR
+        0,                                      // BGMAR
+        0,                                      // FGOR
+        source as u32,                          // FGMAR
+        IFCR_CLEAR_GLYPH_FLAGS,                 // IFCR
+        0,                                      // ISR (read-only; write ignored)
+        control,                                // CR: deliberately last
+    ]
+}
     write_register(CR, CR_TRANSFER_COMPLETE_INTERRUPT);
     write_register(FGMAR, source as u32);
     write_register(OMAR, destination as u32);
@@ -718,8 +771,23 @@ pub fn configure_async_a4_glyph_pitched(
 }
 
 /// Start a glyph using the previously configured fixed pipeline.
-/// Only the foreground source and output destination addresses change.
 pub fn start_async_a4_glyph(source: *const u8, destination: *mut u16) -> bool {
+    start_async_a4_glyph_with_tc_interrupt(source, destination, true)
+}
+
+/// Start the first glyph in an MDMA handoff; only transfer errors interrupt.
+pub fn start_async_a4_glyph_without_tc_interrupt(
+    source: *const u8,
+    destination: *mut u16,
+) -> bool {
+    start_async_a4_glyph_with_tc_interrupt(source, destination, false)
+}
+
+fn start_async_a4_glyph_with_tc_interrupt(
+    source: *const u8,
+    destination: *mut u16,
+    complete_interrupt: bool,
+) -> bool {
     if source.is_null() || destination.is_null()
         || ASYNC_GLYPH_STATE
             .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
@@ -735,14 +803,19 @@ pub fn start_async_a4_glyph(source: *const u8, destination: *mut u16) -> bool {
     write_register(FGMAR, source as u32);
     write_register(OMAR, destination as u32);
     cortex_m::asm::dsb();
-    write_register(
-        CR,
-        CR_MODE_MEMORY_TO_MEMORY_BLEND_FIXED_BG
-            | CR_TRANSFER_ERROR_INTERRUPT
-            | CR_TRANSFER_COMPLETE_INTERRUPT
-            | CR_START,
-    );
+    let mut control = CR_MODE_MEMORY_TO_MEMORY_BLEND_FIXED_BG
+        | CR_TRANSFER_ERROR_INTERRUPT
+        | CR_START;
+    if complete_interrupt {
+        control |= CR_TRANSFER_COMPLETE_INTERRUPT;
+    }
+    write_register(CR, control);
     true
+}
+
+/// Reset software state after an aborted asynchronous transfer and fallback.
+pub fn reset_async_glyph_state() {
+    ASYNC_GLYPH_STATE.store(0, Ordering::Release);
 }
 
 /// Consume the result of the asynchronous glyph transfer.
