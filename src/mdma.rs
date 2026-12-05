@@ -28,7 +28,7 @@ const COMMAND_BYTES: usize = COMMAND_WORDS * 4;
 const NODE_WORDS: usize = 10;
 
 const CCR_ENABLE: u32 = 1;
-const CCR_SWRQ: u32 = 1 << 17;
+const CCR_SWRQ: u32 = 1 << 16;
 const CISR_TRANSFER_ERROR: u32 = 1 << 0;
 const CISR_CHANNEL_TRANSFER_COMPLETE: u32 = 1 << 1;
 const CIFCR_CLEAR_ALL: u32 = 0x1F;
