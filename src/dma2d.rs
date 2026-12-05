@@ -890,6 +890,12 @@ static LAST_PIXEL_6: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU
 static LAST_PIXEL_7: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 static EXPECTED_FGMAR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 static EXPECTED_COLUMN: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static MDMA_DIAGNOSTIC_ACTIVE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// Limit the FGMAR/OMAR snapshot to a DMA2D transfer launched through MDMA.
+pub fn set_mdma_diagnostic_active(active: bool) {
+    MDMA_DIAGNOSTIC_ACTIVE.store(active, Ordering::Release);
+}
 
 /// Record the source address and column requested for the next MDMA glyph.
 pub fn set_expected_glyph(source: *const u8, column: usize) {
@@ -931,11 +937,13 @@ fn DMA2D() {
     LAST_PIXEL_5.store(unsafe { read_volatile(output.add(12 * 1920 + 11)) } as u32, Ordering::Relaxed);
     LAST_PIXEL_6.store(unsafe { read_volatile(output.add(23 * 1920 + 0)) } as u32, Ordering::Relaxed);
     LAST_PIXEL_7.store(unsafe { read_volatile(output.add(23 * 1920 + 11)) } as u32, Ordering::Relaxed);
-    LAST_FGMAR.store(read_register(0x0C), Ordering::Relaxed);
+    if MDMA_DIAGNOSTIC_ACTIVE.load(Ordering::Acquire) {
+        LAST_FGMAR.store(read_register(0x0C), Ordering::Relaxed);
+        LAST_OMAR.store(read_register(0x3C), Ordering::Relaxed);
+    }
     LAST_FGPFCCR.store(read_register(0x14), Ordering::Relaxed);
     LAST_FGOR.store(read_register(0x10), Ordering::Relaxed);
     LAST_FGCOLR.store(read_register(0x18), Ordering::Relaxed);
-    LAST_OMAR.store(read_register(0x3C), Ordering::Relaxed);
     LAST_OOR.store(read_register(0x40), Ordering::Relaxed);
     LAST_NLR.store(read_register(0x44), Ordering::Relaxed);
     LAST_OPFCCR.store(read_register(0x34), Ordering::Relaxed);
