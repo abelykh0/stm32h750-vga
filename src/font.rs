@@ -426,6 +426,35 @@ pub fn set_mdma_diagnostics() {
     ];
     let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
     let mut column = 40usize;
+    let (mdma_cisr, mdma_cesr) = crate::mdma::last_error_registers();
+    let (_, glyph_fail, _) = crate::dma2d::glyph_diagnostics();
+    let extra = [
+        b'M',
+        b'0' + ((mdma_cisr >> 4) & 0xF) as u8,
+        b'0' + (mdma_cisr & 0xF) as u8,
+        b' ',
+        b'X',
+        b'0' + ((mdma_cesr >> 28) & 0xF) as u8,
+        b'0' + ((mdma_cesr >> 24) & 0xF) as u8,
+        b'0' + ((mdma_cesr >> 20) & 0xF) as u8,
+        b'0' + ((mdma_cesr >> 16) & 0xF) as u8,
+        b'0' + ((mdma_cesr >> 12) & 0xF) as u8,
+        b'0' + ((mdma_cesr >> 8) & 0xF) as u8,
+        b'0' + ((mdma_cesr >> 4) & 0xF) as u8,
+        b'0' + (mdma_cesr & 0xF) as u8,
+        b' ',
+        b'D',
+        b'0' + ((glyph_fail / 100) % 10) as u8,
+        b'0' + ((glyph_fail / 10) % 10) as u8,
+        b'0' + (glyph_fail % 10) as u8,
+    ];
+    for character in extra {
+        let cell = &mut cells[4 * TEXT_COLUMNS + column];
+        cell.character = character;
+        cell.foreground = 0xFFFF;
+        cell.background = 0x001F;
+        column += 1;
+    }
     for (label, value) in values {
         let digits = [
             label,
