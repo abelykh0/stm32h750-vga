@@ -119,23 +119,70 @@ pub fn init() {
      * }
      */
 
-    // Three full-width RGB565 gradients made entirely from space glyphs.
-    // Rows 0..14: red, 15..29: green, 30..44: blue.
-    // Each row sweeps from channel minimum to maximum across all 160 columns.
+    // Seven full-width RGB565 gradients: the three primaries, three
+    // secondaries, and white. Each band sweeps from black to its full color.
+    const LABELS: [&[u8]; 7] = [
+        b"RED",
+        b"GREEN",
+        b"BLUE",
+        b"YELLOW",
+        b"CYAN",
+        b"MAGENTA",
+        b"WHITE",
+    ];
+    const LABEL_FOREGROUNDS: [u16; 7] = [
+        0xFFFF, // red
+        0xFFFF, // green
+        0xFFFF, // blue
+        0x0000, // yellow
+        0x0000, // cyan
+        0xFFFF, // magenta
+        0x0000, // white
+    ];
+
     for row in 0..TEXT_ROWS {
-        let channel = row / 15;
+        let band = row * LABELS.len() / TEXT_ROWS;
         let row_cells = &mut cells[row * TEXT_COLUMNS..(row + 1) * TEXT_COLUMNS];
 
         for (column, cell) in row_cells.iter_mut().enumerate() {
             let level = column as u32;
             let maximum = (TEXT_COLUMNS - 1) as u32;
-            let red = if channel == 0 { level * 31 / maximum } else { 0 };
-            let green = if channel == 1 { level * 63 / maximum } else { 0 };
-            let blue = if channel == 2 { level * 31 / maximum } else { 0 };
+            let red = if matches!(band, 0 | 3 | 5 | 6) {
+                level * 31 / maximum
+            } else {
+                0
+            };
+            let green = if matches!(band, 1 | 3 | 4 | 6) {
+                level * 63 / maximum
+            } else {
+                0
+            };
+            let blue = if matches!(band, 2 | 4 | 5 | 6) {
+                level * 31 / maximum
+            } else {
+                0
+            };
 
             cell.character = b' ';
             cell.foreground = 0xFFFF;
             cell.background = ((red << 11) | (green << 5) | blue) as u16;
+        }
+    }
+
+    // Put each color name on the middle row of its band. The underlying
+    // gradient is retained in each text cell's background color.
+    for (band, label) in LABELS.iter().enumerate() {
+        let first_row = band * TEXT_ROWS / LABELS.len();
+        let end_row = (band + 1) * TEXT_ROWS / LABELS.len();
+        let label_row = (first_row + end_row - 1) / 2;
+        let start_column = (TEXT_COLUMNS - label.len()) / 2;
+        let row_cells =
+            &mut cells[label_row * TEXT_COLUMNS..(label_row + 1) * TEXT_COLUMNS];
+
+        for (offset, character) in label.iter().copied().enumerate() {
+            let cell = &mut row_cells[start_column + offset];
+            cell.character = character;
+            cell.foreground = LABEL_FOREGROUNDS[band];
         }
     }
 }
