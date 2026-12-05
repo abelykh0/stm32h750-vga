@@ -508,6 +508,14 @@ pub fn configure_async_renderer() -> bool {
 /// DMA2D_TC-triggered MDMA block to program and launch glyph 1. The remaining
 /// glyphs continue through the known-good interrupt-driven CPU pipeline.
 pub fn begin_async_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
+    // Keep the diagnostic row on the synchronous renderer for now. Its
+    // frequently changing, mixed-color fields make it a poor target for
+    // debugging the asynchronous DMA2D/MDMA path. Returning false lets the
+    // existing caller draw the complete row synchronously.
+    if stripe_index == 4 {
+        return false;
+    }
+
     if buffer.is_null() || stripe_index as usize >= TEXT_ROWS
         || ASYNC_STRIPE_ACTIVE
             .compare_exchange(0, 1, core::sync::atomic::Ordering::AcqRel,
