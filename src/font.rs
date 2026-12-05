@@ -392,6 +392,13 @@ pub fn set_cpu_usage(percent: u8) {
     }
 }
 
+static MDMA_ARMED: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static MDMA_ARM_FAILED: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static MDMA_HANDOFF: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static MDMA_ERRORS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static MDMA_TIMEOUTS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static MDMA_FALLBACKS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
 static ASYNC_STRIPE_ACTIVE: core::sync::atomic::AtomicU32 =
     core::sync::atomic::AtomicU32::new(0);
 static ASYNC_STRIPE_BUFFER: core::sync::atomic::AtomicU32 =
@@ -404,6 +411,38 @@ static ASYNC_STRIPE_START_CYCLE: core::sync::atomic::AtomicU32 =
     core::sync::atomic::AtomicU32::new(0);
 static ASYNC_MDMA_PHASE: core::sync::atomic::AtomicU32 =
     core::sync::atomic::AtomicU32::new(0);
+
+
+/// Update MDMA handoff counters in row four, away from the CPU field.
+pub fn set_mdma_diagnostics() {
+    use core::sync::atomic::Ordering;
+    let values = [
+        (b'A', MDMA_ARMED.load(Ordering::Relaxed)),
+        (b'Q', MDMA_ARM_FAILED.load(Ordering::Relaxed)),
+        (b'H', MDMA_HANDOFF.load(Ordering::Relaxed)),
+        (b'E', MDMA_ERRORS.load(Ordering::Relaxed)),
+        (b'T', MDMA_TIMEOUTS.load(Ordering::Relaxed)),
+        (b'F', MDMA_FALLBACKS.load(Ordering::Relaxed)),
+    ];
+    let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
+    let mut column = 40usize;
+    for (label, value) in values {
+        let digits = [
+            label,
+            b'0' + ((value / 100) % 10) as u8,
+            b'0' + ((value / 10) % 10) as u8,
+            b'0' + (value % 10) as u8,
+            b' ',
+        ];
+        for character in digits {
+            let cell = &mut cells[4 * TEXT_COLUMNS + column];
+            cell.character = character;
+            cell.foreground = 0xFFFF;
+            cell.background = 0x001F;
+            column += 1;
+        }
+    }
+}
 
 /// Install the fixed-format/color DMA2D setup after synchronous startup draws.
 pub fn configure_async_renderer() -> bool {
@@ -458,10 +497,12 @@ pub fn begin_async_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
         true,
     );
     if !crate::mdma::arm_dma2d_glyph(&command) {
+        MDMA_ARM_FAILED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
         ASYNC_STRIPE_ACTIVE.store(0, core::sync::atomic::Ordering::Release);
         return false;
     }
 
+    MDMA_ARMED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
     ASYNC_STRIPE_START_CYCLE.store(
         cortex_m::peripheral::DWT::cycle_count(),
         core::sync::atomic::Ordering::Relaxed,
@@ -507,6 +548,7 @@ fn launch_async_glyph_with_tc_interrupt(complete_interrupt: bool) -> bool {
 }
 
 fn fallback_async_stripe(buffer: *mut u16, row: u16) {
+    MDMA_FALLBACKS.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
     crate::mdma::abort();
     ASYNC_MDMA_PHASE.store(0, core::sync::atomic::Ordering::Release);
     ASYNC_STRIPE_ACTIVE.store(0, core::sync::atomic::Ordering::Release);
@@ -527,6 +569,7 @@ pub fn service_async_stripe() -> bool {
     let buffer = ASYNC_STRIPE_BUFFER.load(Ordering::Relaxed) as *mut u16;
 
     if crate::mdma::take_error() {
+        MDMA_ERRORS.fetch_add(1, Ordering::Relaxed);
         fallback_async_stripe(buffer, row);
         return true;
     }
@@ -536,6 +579,7 @@ pub fn service_async_stripe() -> bool {
     if phase == 1 && !crate::mdma::is_enabled() {
         // MDMA has written the second glyph's register image and launched it.
         ASYNC_MDMA_PHASE.store(2, Ordering::Release);
+        MDMA_HANDOFF.fetch_add(1, Ordering::Relaxed);
         ASYNC_STRIPE_START_CYCLE.store(now, Ordering::Relaxed);
     }
 
@@ -565,6 +609,7 @@ pub fn service_async_stripe() -> bool {
     if ASYNC_MDMA_PHASE.load(Ordering::Acquire) != 0
         && now.wrapping_sub(ASYNC_STRIPE_START_CYCLE.load(Ordering::Relaxed)) > 100_000
     {
+        MDMA_TIMEOUTS.fetch_add(1, Ordering::Relaxed);
         fallback_async_stripe(buffer, row);
     }
     true
