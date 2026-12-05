@@ -341,6 +341,14 @@ pub fn set_timing_diagnostic(
     timer_min_x: u32,
     timer_max_x: u32,
     timer_last_y: u32,
+    switch_before_last_x: u32,
+    switch_before_min_x: u32,
+    switch_before_max_x: u32,
+    switch_before_last_y: u32,
+    switch_after_last_x: u32,
+    switch_after_min_x: u32,
+    switch_after_max_x: u32,
+    switch_after_last_y: u32,
     hblank_misses: u32,
     timer_clock_hz: u32,
 ) {
@@ -420,8 +428,35 @@ pub fn set_timing_diagnostic(
     timer_line[58..60].copy_from_slice(b"y=");
     decimal(&mut timer_line[60..64], timer_last_y % 10_000);
 
+    // Row 3: raster position immediately before CFBAR write and after IMR reload.
+    // Keep a trailing blank after the diagnostic text to separate it from adjacent text.
+    let mut switch_line = [b' '; 64];
+    switch_line[0..4].copy_from_slice(b"SW b");
+    switch_line[4..7].copy_from_slice(b"X=");
+    decimal(&mut switch_line[7..10], switch_before_last_x % 1000);
+    switch_line[10] = b'/';
+    decimal(&mut switch_line[11..14], if switch_before_min_x == u32::MAX { 0 } else { switch_before_min_x % 1000 });
+    switch_line[14] = b'/';
+    decimal(&mut switch_line[15..18], switch_before_max_x % 1000);
+    switch_line[19..21].copy_from_slice(b"Y=");
+    decimal(&mut switch_line[21..24], switch_before_last_y % 1000);
+    switch_line[25..27].copy_from_slice(b"aX");
+    switch_line[27] = b'=';
+    decimal(&mut switch_line[28..31], switch_after_last_x % 1000);
+    switch_line[31] = b'/';
+    decimal(&mut switch_line[32..35], if switch_after_min_x == u32::MAX { 0 } else { switch_after_min_x % 1000 });
+    switch_line[35] = b'/';
+    decimal(&mut switch_line[36..39], switch_after_max_x % 1000);
+    switch_line[40..42].copy_from_slice(b"Y=");
+    decimal(&mut switch_line[42..45], switch_after_last_y % 1000);
+    // switch_line[45] and the remaining cells stay blank, including the required separator.
+
     let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
-    for (row, line) in [(1usize, render_line), (2usize, timer_line)] {
+    for (row, line) in [
+        (1usize, render_line),
+        (2usize, timer_line),
+        (3usize, switch_line),
+    ] {
         let row_start = row * TEXT_COLUMNS;
         for (column, character) in line.into_iter().enumerate() {
             let cell = &mut cells[row_start + column];
