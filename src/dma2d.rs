@@ -665,38 +665,23 @@ static ASYNC_GLYPH_STATE: core::sync::atomic::AtomicU32 =
 const CR_TRANSFER_ERROR_INTERRUPT: u32 = 1 << 8;
 const CR_TRANSFER_COMPLETE_INTERRUPT: u32 = 1 << 9;
 
-/// Start one pitched A4 glyph blend and return immediately.
-///
-/// The destination must remain unused until `take_async_glyph_result()`
-/// returns `Some(true)`. Only one asynchronous DMA2D operation may be active.
-pub fn start_blend_a4_glyph_pitched(
-    source: *const u8,
-    destination: *mut u16,
+/// Configure the fixed A4-to-RGB565 glyph pipeline once.
+/// Per glyph, only FGMAR and OMAR are changed; CR.START launches it.
+pub fn configure_async_a4_glyph_pitched(
     width: u16,
     height: u16,
     destination_pitch: u16,
     foreground: u16,
     background: u16,
 ) -> bool {
-    if source.is_null()
-        || destination.is_null()
-        || width != 12
-        || height != 24
-        || destination_pitch < width
+    if width != 12 || height != 24 || destination_pitch < width
         || destination_pitch - width > 0x3FFF
     {
         return false;
     }
-
-    if ASYNC_GLYPH_STATE
-        .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
-        .is_err()
+    if ASYNC_GLYPH_STATE.load(Ordering::Acquire) != 0
+        || read_register(CR) & CR_START != 0
     {
-        return false;
-    }
-
-    if read_register(CR) & CR_START != 0 {
-        ASYNC_GLYPH_STATE.store(0, Ordering::Release);
         return false;
     }
 
@@ -712,7 +697,6 @@ pub fn start_blend_a4_glyph_pitched(
 
     write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
     write_register(CR, 0);
-    write_register(FGMAR, source as u32);
     write_register(FGOR, 0);
     write_register(FGPFCCR, INPUT_FORMAT_A4);
     write_register(FGCOLR, rgb888(foreground));
@@ -721,10 +705,35 @@ pub fn start_blend_a4_glyph_pitched(
     write_register(BGPFCCR, INPUT_FORMAT_RGB888);
     write_register(BGCOLR, rgb888(background));
     write_register(OPFCCR, OUTPUT_FORMAT_RGB565);
-    write_register(OMAR, destination as u32);
     write_register(OOR, (destination_pitch - width) as u32);
     write_register(NLR, ((width as u32) << 16) | height as u32);
+    cortex_m::asm::dsb();
+    write_register(
+        CR,
+        CR_MODE_MEMORY_TO_MEMORY_BLEND_FIXED_BG
+            | CR_TRANSFER_ERROR_INTERRUPT
+            | CR_TRANSFER_COMPLETE_INTERRUPT,
+    );
+    true
+}
 
+/// Start a glyph using the previously configured fixed pipeline.
+/// Only the foreground source and output destination addresses change.
+pub fn start_async_a4_glyph(source: *const u8, destination: *mut u16) -> bool {
+    if source.is_null() || destination.is_null()
+        || ASYNC_GLYPH_STATE
+            .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+    {
+        return false;
+    }
+    if read_register(CR) & CR_START != 0 {
+        ASYNC_GLYPH_STATE.store(0, Ordering::Release);
+        return false;
+    }
+
+    write_register(FGMAR, source as u32);
+    write_register(OMAR, destination as u32);
     cortex_m::asm::dsb();
     write_register(
         CR,
