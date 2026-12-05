@@ -80,9 +80,9 @@ fn configure_timer2() {
 
     let timer = unsafe { &*pac::TIM2::ptr() };
     timer.cr1.write(|w| w.cen().clear_bit());
-    timer.psc.write(|w| unsafe { w.psc().bits(0) });
-    timer.arr.write(|w| unsafe { w.arr().bits(u32::MAX) });
-    timer.ccr1().write(|w| unsafe { w.ccr().bits(TIM2_COMPARE_TICKS) });
+    timer.psc.write(|w| w.psc().bits(0));
+    timer.arr.write(|w| w.arr().bits(u32::MAX));
+    timer.ccr1().write(|w| w.ccr().bits(TIM2_COMPARE_TICKS));
     timer.egr.write(|w| w.ug().set_bit());
     timer.cnt.write(|w| w.cnt().bits(0));
     timer.sr.modify(|_, w| w.cc1if().clear_bit());
@@ -95,7 +95,7 @@ fn start_timer2() {
     let timer = unsafe { &*pac::TIM2::ptr() };
     timer.cr1.modify(|_, w| w.cen().clear_bit());
     timer.sr.modify(|_, w| w.cc1if().clear_bit());
-    timer.cnt.write(|w| unsafe { w.cnt().bits(0) });
+    timer.cnt.write(|w| w.cnt().bits(0));
     timer.cr1.modify(|_, w| w.cen().set_bit());
 }
 
@@ -338,9 +338,9 @@ pub fn init(
     // TIM2 must preempt LTDC so its raster sample is taken at the compare
     // instant, not delayed until the LTDC handler finishes.
     unsafe {
-        let mut nvic = cortex_m::peripheral::NVIC::steal();
-        nvic.set_priority(pac::Interrupt::TIM2, 0);
-        nvic.set_priority(pac::Interrupt::LTDC, 1);
+        let mut core_peripherals = cortex_m::Peripherals::steal();
+        core_peripherals.NVIC.set_priority(pac::Interrupt::TIM2, 0);
+        core_peripherals.NVIC.set_priority(pac::Interrupt::LTDC, 1);
         cortex_m::peripheral::NVIC::unmask(pac::Interrupt::TIM2);
         cortex_m::peripheral::NVIC::unmask(pac::Interrupt::LTDC);
     }
