@@ -374,22 +374,12 @@ pub fn set_clock_time(hours: u8, minutes: u8, seconds: u8) {
     }
 }
 
-/// Update the CPU occupancy field in row four.
+static CPU_PERCENT: core::sync::atomic::AtomicU32 =
+    core::sync::atomic::AtomicU32::new(0);
+
+/// Save the latest CPU occupancy for the dedicated diagnostic row.
 pub fn set_cpu_usage(percent: u8) {
-    let value = percent.min(100);
-    let characters = [
-        b'C', b'P', b'U', b' ',
-        b'0' + value / 10,
-        b'0' + value % 10,
-        b'%',
-    ];
-    let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
-    for (offset, character) in characters.into_iter().enumerate() {
-        let cell = &mut cells[4 * TEXT_COLUMNS + 20 + offset];
-        cell.character = character;
-        cell.foreground = 0xFFFF;
-        cell.background = 0x0000;
-    }
+    CPU_PERCENT.store(percent.min(100) as u32, core::sync::atomic::Ordering::Relaxed);
 }
 
 static MDMA_ARMED: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
@@ -431,7 +421,7 @@ fn append_mdma_diag_word(extra: &mut [u8; 54], pos: &mut usize, label: u8, value
     *pos += 1;
 }
 
-/// Update MDMA handoff counters in row four, away from the CPU field.
+/// Rebuild the complete diagnostic row from column zero.
 pub fn set_mdma_diagnostics() {
     use core::sync::atomic::Ordering;
     let (glyph_successes, glyph_failures, glyph_error_status) =
@@ -452,7 +442,26 @@ pub fn set_mdma_diagnostics() {
         (b'Z', glyph_error_status),
     ];
     let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
-    let mut column = 40usize;
+    let mut column = 0usize;
+    let cpu = CPU_PERCENT.load(Ordering::Relaxed).min(100) as u8;
+    let cpu_text = [
+        b'C', b'P', b'U', b' ',
+        b'0' + cpu / 10,
+        b'0' + cpu % 10,
+        b'%',
+    ];
+    for character in cpu_text {
+        let cell = &mut cells[4 * TEXT_COLUMNS + column];
+        cell.character = character;
+        cell.foreground = 0xFFFF;
+        cell.background = 0x0000;
+        column += 1;
+    }
+    let separator = &mut cells[4 * TEXT_COLUMNS + column];
+    separator.character = b' ';
+    separator.foreground = 0xFFFF;
+    separator.background = 0x0000;
+    column += 1;
     let (mdma_cisr, mdma_cesr) = crate::mdma::last_error_registers();
     let (ctcr, cbndtr, csar, cdar) = crate::mdma::last_transfer_registers();
     let hex = |value: u32| -> u8 {
@@ -481,12 +490,13 @@ pub fn set_mdma_diagnostics() {
         cell.background = 0x0000;
         column += 1;
     }
-    // Counters intentionally continue into the following text row.
+    // Six hex digits per counter keep all diagnostics on this one row.
+    // Values are displayed modulo 2^24; the live counters remain 32-bit.
     for (label, value) in values {
-        let mut digits = [b' '; 9];
+        let mut digits = [b' '; 7];
         digits[0] = label;
-        for index in 0..8 {
-            digits[index + 1] = hex((value >> ((7 - index) * 4)) & 0xF);
+        for index in 0..6 {
+            digits[index + 1] = hex((value >> ((5 - index) * 4)) & 0xF);
         }
         for character in digits {
             let cell = &mut cells[4 * TEXT_COLUMNS + column];
@@ -495,6 +505,13 @@ pub fn set_mdma_diagnostics() {
             cell.background = 0x0000;
             column += 1;
         }
+    }
+    while column < TEXT_COLUMNS {
+        let cell = &mut cells[4 * TEXT_COLUMNS + column];
+        cell.character = b' ';
+        cell.foreground = 0xFFFF;
+        cell.background = 0x0000;
+        column += 1;
     }
 }
 
