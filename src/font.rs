@@ -407,8 +407,6 @@ pub fn set_timing_diagnostic(
     decimal(&mut timer_line[34..40], timer_samples % 1_000_000);
     timer_line[41..43].copy_from_slice(b"x=");
     decimal(&mut timer_line[43..47], timer_last_x % 10_000);
-    timer_line[48..53].copy_from_slice(b"miss=");
-    decimal(&mut timer_line[53..57], hblank_misses % 10_000);
 
     let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
     for (row, line) in [(1usize, render_line), (2usize, timer_line)] {
