@@ -39,22 +39,6 @@ const IFCR_CLEAR_TRANSFER_FLAGS: u32 = ISR_TRANSFER_COMPLETE | ISR_TRANSFER_ERRO
 const IFCR_CLEAR_GLYPH_FLAGS: u32 = IFCR_CLEAR_TRANSFER_FLAGS | ISR_CONFIGURATION_ERROR;
 const OUTPUT_FORMAT_RGB565: u32 = 0b0010;
 
-static GLYPH_SUCCESS_COUNT: AtomicU32 = AtomicU32::new(0);
-static GLYPH_FAILURE_COUNT: AtomicU32 = AtomicU32::new(0);
-static LAST_GLYPH_IRQ_STATUS: core::sync::atomic::AtomicU32 =
-    core::sync::atomic::AtomicU32::new(0);
-
-static LAST_GLYPH_ERROR_STATUS: AtomicU32 = AtomicU32::new(0);
-
-/// Return cumulative DMA2D glyph results and the most recent captured error ISR.
-pub fn glyph_diagnostics() -> (u32, u32, u32) {
-    (
-        GLYPH_SUCCESS_COUNT.load(Ordering::Relaxed),
-        GLYPH_FAILURE_COUNT.load(Ordering::Relaxed),
-        LAST_GLYPH_ERROR_STATUS.load(Ordering::Relaxed),
-    )
-}
-
 #[repr(align(32))]
 struct GlyphBackground([u16; 12 * 24]);
 
@@ -570,8 +554,6 @@ pub fn blend_a4_glyph_contiguous_then_copy(
     const WIDTH: usize = 12;
     const HEIGHT: usize = 24;
     if source.is_null() || destination.is_null() || destination_pitch < WIDTH {
-        GLYPH_FAILURE_COUNT.fetch_add(1, Ordering::Relaxed);
-        LAST_GLYPH_ERROR_STATUS.store(0x0000_8000, Ordering::Relaxed);
         return false;
     }
 
@@ -613,13 +595,10 @@ pub fn blend_a4_glyph_contiguous_then_copy(
     loop {
         let status = read_register(ISR);
         if status & (ISR_TRANSFER_ERROR | ISR_CONFIGURATION_ERROR) != 0 {
-            LAST_GLYPH_ERROR_STATUS.store(status, Ordering::Relaxed);
-            GLYPH_FAILURE_COUNT.fetch_add(1, Ordering::Relaxed);
             write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
             return false;
         }
         if status & ISR_TRANSFER_COMPLETE != 0 {
-            GLYPH_SUCCESS_COUNT.fetch_add(1, Ordering::Relaxed);
             write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
             cortex_m::asm::dsb();
             break;
@@ -659,8 +638,6 @@ pub fn blend_a4_glyph_pitched(
         || destination_pitch < width
         || destination_pitch - width > 0x3FFF
     {
-        GLYPH_FAILURE_COUNT.fetch_add(1, Ordering::Relaxed);
-        LAST_GLYPH_ERROR_STATUS.store(0x0000_8000, Ordering::Relaxed);
         return false;
     }
 
@@ -706,13 +683,10 @@ pub fn blend_a4_glyph_pitched(
     loop {
         let status = read_register(ISR);
         if status & (ISR_TRANSFER_ERROR | ISR_CONFIGURATION_ERROR) != 0 {
-            LAST_GLYPH_ERROR_STATUS.store(status, Ordering::Relaxed);
-            GLYPH_FAILURE_COUNT.fetch_add(1, Ordering::Relaxed);
             write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
             return false;
         }
         if status & ISR_TRANSFER_COMPLETE != 0 {
-            GLYPH_SUCCESS_COUNT.fetch_add(1, Ordering::Relaxed);
             write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
             cortex_m::asm::dsb();
             return true;
@@ -883,40 +857,14 @@ pub fn take_async_glyph_result() -> Option<bool> {
 fn DMA2D() {
     let irq_start = cortex_m::peripheral::DWT::cycle_count();
     let status = read_register(ISR);
-    LAST_GLYPH_IRQ_STATUS.store(status, Ordering::Relaxed);
-    let output = read_register(OMAR) as *const u16;
-    LAST_PIXEL_0.store(unsafe { read_volatile(output.add(0 * 1920 + 0)) } as u32, Ordering::Relaxed);
-    LAST_PIXEL_1.store(unsafe { read_volatile(output.add(0 * 1920 + 5)) } as u32, Ordering::Relaxed);
-    LAST_PIXEL_2.store(unsafe { read_volatile(output.add(0 * 1920 + 11)) } as u32, Ordering::Relaxed);
-    LAST_PIXEL_3.store(unsafe { read_volatile(output.add(12 * 1920 + 0)) } as u32, Ordering::Relaxed);
-    LAST_PIXEL_4.store(unsafe { read_volatile(output.add(12 * 1920 + 5)) } as u32, Ordering::Relaxed);
-    LAST_PIXEL_5.store(unsafe { read_volatile(output.add(12 * 1920 + 11)) } as u32, Ordering::Relaxed);
-    LAST_PIXEL_6.store(unsafe { read_volatile(output.add(23 * 1920 + 0)) } as u32, Ordering::Relaxed);
-    LAST_PIXEL_7.store(unsafe { read_volatile(output.add(23 * 1920 + 11)) } as u32, Ordering::Relaxed);
-    if MDMA_DIAGNOSTIC_ACTIVE.load(Ordering::Acquire) {
-        LAST_FGMAR.store(read_register(0x0C), Ordering::Relaxed);
-        LAST_OMAR.store(read_register(0x3C), Ordering::Relaxed);
-    }
-    LAST_FGPFCCR.store(read_register(0x1C), Ordering::Relaxed);
-    LAST_FGOR.store(read_register(0x10), Ordering::Relaxed);
-    LAST_FGCOLR.store(read_register(0x20), Ordering::Relaxed);
-    LAST_OOR.store(read_register(0x40), Ordering::Relaxed);
-    LAST_NLR.store(read_register(0x44), Ordering::Relaxed);
-    LAST_OPFCCR.store(read_register(0x34), Ordering::Relaxed);
-    LAST_CR.store(read_register(CR), Ordering::Relaxed);
     if status & (ISR_TRANSFER_ERROR | ISR_CONFIGURATION_ERROR) != 0 {
-        LAST_GLYPH_ERROR_STATUS.store(status, Ordering::Relaxed);
-        GLYPH_FAILURE_COUNT.fetch_add(1, Ordering::Relaxed);
         write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
         ASYNC_GLYPH_STATE.store(3, Ordering::Release);
     } else if status & ISR_TRANSFER_COMPLETE != 0 {
-        GLYPH_SUCCESS_COUNT.fetch_add(1, Ordering::Relaxed);
         write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
         cortex_m::asm::dsb();
         ASYNC_GLYPH_STATE.store(2, Ordering::Release);
     } else {
-        // Clear any unexpected enabled DMA2D interrupt source to avoid
-        // repeatedly entering the handler without a recognized event.
         write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
     }
     crate::cpu::record_interrupt(irq_start);
