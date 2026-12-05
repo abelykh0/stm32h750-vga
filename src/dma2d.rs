@@ -872,6 +872,12 @@ pub fn take_async_glyph_result() -> Option<bool> {
 
 /// Snapshot DMA2D state for the on-screen renderer diagnostic.
 static LAST_FGMAR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static MDMA_FGPFCCR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static MDMA_FGOR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static MDMA_FGCOLR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static MDMA_OOR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static MDMA_NLR: core::sync::atomic::AtomicU32 = core::sync::sync::atomic::AtomicU32::new(0);
+static MDMA_OPFCCR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 static LAST_FGPFCCR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 static LAST_FGOR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 static LAST_FGCOLR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
@@ -901,6 +907,12 @@ pub fn set_mdma_diagnostic_active(active: bool) {
 pub fn capture_after_mdma_write() {
     LAST_FGMAR.store(read_register(0x0C), Ordering::Relaxed);
     LAST_OMAR.store(read_register(0x3C), Ordering::Relaxed);
+    MDMA_FGPFCCR.store(read_register(0x14), Ordering::Relaxed);
+    MDMA_FGOR.store(read_register(0x10), Ordering::Relaxed);
+    MDMA_FGCOLR.store(read_register(0x18), Ordering::Relaxed);
+    MDMA_OOR.store(read_register(0x40), Ordering::Relaxed);
+    MDMA_NLR.store(read_register(0x44), Ordering::Relaxed);
+    MDMA_OPFCCR.store(read_register(0x34), Ordering::Relaxed);
 }
 
 /// Record the source address and column requested for the next MDMA glyph.
@@ -909,20 +921,16 @@ pub fn set_expected_glyph(source: *const u8, column: usize) {
     EXPECTED_COLUMN.store(column as u32, Ordering::Relaxed);
 }
 
-pub fn diagnostic_registers() -> [u32; 12] {
+pub fn diagnostic_registers() -> [u32; 8] {
     [
         LAST_FGMAR.load(Ordering::Relaxed),
         LAST_OMAR.load(Ordering::Relaxed),
-        LAST_PIXEL_0.load(Ordering::Relaxed),
-        LAST_PIXEL_1.load(Ordering::Relaxed),
-        LAST_PIXEL_2.load(Ordering::Relaxed),
-        LAST_PIXEL_3.load(Ordering::Relaxed),
-        LAST_PIXEL_4.load(Ordering::Relaxed),
-        LAST_PIXEL_5.load(Ordering::Relaxed),
-        LAST_PIXEL_6.load(Ordering::Relaxed),
-        LAST_PIXEL_7.load(Ordering::Relaxed),
-        EXPECTED_FGMAR.load(Ordering::Relaxed),
-        EXPECTED_COLUMN.load(Ordering::Relaxed),
+        MDMA_FGPFCCR.load(Ordering::Relaxed),
+        MDMA_FGOR.load(Ordering::Relaxed),
+        MDMA_FGCOLR.load(Ordering::Relaxed),
+        MDMA_OOR.load(Ordering::Relaxed),
+        MDMA_NLR.load(Ordering::Relaxed),
+        MDMA_OPFCCR.load(Ordering::Relaxed),
     ]
 }
 
