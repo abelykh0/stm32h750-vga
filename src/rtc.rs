@@ -125,6 +125,39 @@ fn read_calendar() -> Option<(u8, u8, u8, u8, u8, u8)> {
     Some((hours, minutes, seconds, day, month, year))
 }
 
+
+/// Measure RTC synchronous-prescaler decrements over 0.5 seconds of core time.
+/// With LSE=32768 Hz, PREDIV_A=127 and PREDIV_S=255, expect about 128.
+pub fn measure_subsecond_rate() -> (u8, bool, u16, u16, u16) {
+    let rcc = unsafe { &*pac::RCC::ptr() };
+    let rtc = unsafe { &*pac::RTC::ptr() };
+
+    let source = rcc.bdcr.read().rtcsel().bits();
+    let lse_ready = rcc.bdcr.read().lserdy().bit_is_set();
+    let prescaler = rtc.prer.read().bits();
+    let prediv_a = ((prescaler >> 16) & 0x7F) as u16;
+    let prediv_s = (prescaler & 0x7FFF) as u16;
+
+    // Read SSR, TR, DR in order each time so the shadow-register lock is released.
+    let ssr_start = rtc.ssr.read().bits();
+    let _ = rtc.tr.read().bits();
+    let _ = rtc.dr.read().bits();
+
+    let start = cortex_m::peripheral::DWT::cycle_count();
+    while cortex_m::peripheral::DWT::cycle_count().wrapping_sub(start) < 240_000_000 {
+        core::hint::spin_loop();
+    }
+
+    let ssr_end = rtc.ssr.read().bits();
+    let _ = rtc.tr.read().bits();
+    let _ = rtc.dr.read().bits();
+
+    // The synchronous prescaler is a down-counter from PREDIV_S to zero.
+    // For PREDIV_S=255 this gives the decrement count modulo 256.
+    let delta = ((ssr_start as u16).wrapping_sub(ssr_end as u16)) & 0x00FF;
+    (source, lse_ready, prediv_a, prediv_s, delta)
+}
+
 /// Read the current time in 24-hour format from a coherent time/date snapshot.
 pub fn read_time() -> Option<(u8, u8, u8)> {
     let (hours, minutes, seconds, _day, _month, _year) = read_calendar()?;
