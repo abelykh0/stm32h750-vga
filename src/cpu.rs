@@ -42,8 +42,11 @@ pub fn sample_free_percent(now: u32) -> Option<u8> {
     LAST_SAMPLE_IRQ_CYCLES.store(irq_now, Ordering::Relaxed);
     LAST_SAMPLE_TIMEBASE.store(now, Ordering::Relaxed);
 
-    let busy = irq_elapsed.min(elapsed);
-    Some((((elapsed - busy) as u64 * 100) / elapsed as u64) as u8)
+    // TIM5 runs at 240 MHz (APB1 timer clock); the Cortex-M7/DWT
+    // runs at SYSCLK = 480 MHz, so convert wall-time ticks to core cycles.
+    let elapsed_core_cycles = elapsed as u64 * 2;
+    let busy = (irq_elapsed as u64).min(elapsed_core_cycles);
+    Some((((elapsed_core_cycles - busy) * 100) / elapsed_core_cycles) as u8)
 }
 
 
@@ -54,7 +57,8 @@ static CYCLES_PER_RTC_SECOND: AtomicU32 = AtomicU32::new(0);
 pub fn record_rtc_second_boundary(now: u32) {
     let previous = LAST_RTC_BOUNDARY_CYCLE.swap(now, Ordering::AcqRel);
     if previous != 0 {
-        CYCLES_PER_RTC_SECOND.store(now.wrapping_sub(previous), Ordering::Release);
+        // Convert 240 MHz TIM5 ticks to 480 MHz Cortex-M7 core cycles.
+        CYCLES_PER_RTC_SECOND.store(now.wrapping_sub(previous).wrapping_mul(2), Ordering::Release);
     }
 }
 
