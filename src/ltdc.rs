@@ -72,6 +72,8 @@ static TIMER_LAST_X: AtomicU32 = AtomicU32::new(0);
 static TIMER_MIN_X: AtomicU32 = AtomicU32::new(u32::MAX);
 static TIMER_MAX_X: AtomicU32 = AtomicU32::new(0);
 static TIMER_LAST_Y: AtomicU32 = AtomicU32::new(0);
+// Framebuffer address staged by LTDC and committed by the timed compare ISR.
+static PENDING_CFBAR: AtomicU32 = AtomicU32::new(0);
 
 
 fn configure_timer2() {
@@ -360,8 +362,19 @@ fn TIM2() {
         timer.cr1.modify(|_, w| w.cen().clear_bit());
         timer.sr.modify(|_, w| w.cc1if().clear_bit());
 
-        // Read CPSR in the high-priority timer handler, independent of the
-        // LTDC handler's polling loop.
+        // The compare is phase-aligned to the target line's horizontal
+        // blanking interval. Commit the framebuffer address here rather
+        // than polling CPSR in the lower-priority LTDC handler.
+        let framebuffer = PENDING_CFBAR.swap(0, Ordering::AcqRel);
+        if framebuffer != 0 {
+            let ltdc = unsafe { &*pac::LTDC::ptr() };
+            ltdc.layer1.cfbar.write(|w| w.cfbadd().bits(framebuffer));
+            ltdc.srcr.write(|w| w.imr().set_bit());
+            while ltdc.srcr.read().imr().bit_is_set() {
+                core::hint::spin_loop();
+            }
+        }
+
         let position = unsafe { &*pac::LTDC::ptr() }.cpsr.read().bits();
         let x = (position >> 16) as u16;
         let y = position as u16;
@@ -443,44 +456,15 @@ fn LTDC() {
             .write(|w| w.lipos().bits(next_target_line - 1));
         ltdc.ier.modify(|_, w| w.lie().set_bit());
 
-        // Change CFBAR before active pixels of the target line. The
-        // one-row bias maps that boundary scanline to the guard row;
-        // the following scanline begins at rendered row zero.
-        let event_line = target_line - 1;
-        let mut synchronized = false;
-        for _ in 0..10_000 {
-            let position = ltdc.cpsr.read().bits();
-            let x = (position >> 16) as u16;
-            let y = position as u16;
-            if y == target_line {
-                synchronized = x < H_ACTIVE_START;
-                break;
-            }
-            if y != event_line {
-                break;
-            }
-            core::hint::spin_loop();
-        }
-
+        // Stage the one-row-biased address. The TIM2 compare interrupt
+        // commits it at the measured blanking phase (around X=91), before
+        // active pixels begin at X=193.
         let guard_offset = FRAMEBUFFER_ROW_BYTES as u32;
         let line_offset =
             stripe as u32 * STRIPE_HEIGHT as u32 * FRAMEBUFFER_ROW_BYTES as u32;
         let framebuffer = buffer
             .wrapping_sub(guard_offset)
             .wrapping_sub(line_offset);
-        ltdc.layer1.cfbar.write(|w| w.cfbadd().bits(framebuffer));
-
-        // Commit the address during the blanking interval and wait until
-        // the shadow-register reload has completed before leaving the ISR.
-        ltdc.srcr.write(|w| w.imr().set_bit());
-        while ltdc.srcr.read().imr().bit_is_set() {
-            core::hint::spin_loop();
-        }
-
-        // If synchronization was missed, the next diagnostic pass can
-        // still proceed; keep the variable explicit for debugger inspection.
-        if !synchronized {
-            HBLANK_MISSES.fetch_add(1, Ordering::Relaxed);
-        }
+        PENDING_CFBAR.store(framebuffer, Ordering::Release);
     }
 }
