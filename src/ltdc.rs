@@ -30,9 +30,9 @@ const STRIPE_COUNT: u16 = crate::font::TEXT_ROWS as u16;
 const CPU_HZ: u64 = 480_000_000;
 // APB1 is 120 MHz with its timer clock doubled to 240 MHz.
 const TIM2_CLOCK_HZ: u32 = 240_000_000;
-// 27 us from the LTDC event: 27 us * 240 MHz = 6,480 timer clocks.
-// Nudge the switch later to compensate for the small remaining right-side artifact.
-const TIM2_COMPARE_TICKS: u32 = 6_480;
+// 26.625 us from the LTDC event: 26.625 us * 240 MHz = 6,390 timer clocks.
+// Midpoint between the small right-side artifact at 26.25 us and left-side artifact at 27 us.
+const TIM2_COMPARE_TICKS: u32 = 6_390;
 const PIXEL_CLOCK_HZ: u64 = 148_500_000;
 const H_TOTAL: u64 =
     (H_SYNC + H_BACK_PORCH + H_ACTIVE + H_FRONT_PORCH) as u64;
