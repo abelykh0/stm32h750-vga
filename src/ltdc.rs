@@ -233,7 +233,7 @@ pub fn init(
     // RGB data pins use AF14, push-pull, no pull-up/down, very-high speed.
 
     // Red
-    // PA1  — LTDC_R2: intentionally not configured; reserved on this board.
+    let _ltdc_r2 = gpioa.pa1.into_alternate::<14>().speed(Speed::VeryHigh); // PA1
     let _ltdc_r3 = gpiob.pb0.into_alternate::<14>().speed(Speed::VeryHigh); // PB0
     let _ltdc_r4 = gpioa.pa5.into_alternate::<14>().speed(Speed::VeryHigh); // PA5
     let _ltdc_r5 = gpioc.pc0.into_alternate::<14>().speed(Speed::VeryHigh); // PC0
