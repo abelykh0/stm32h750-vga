@@ -340,7 +340,9 @@ fn TIM2() {
             if let Some((hours, minutes, seconds, _day, _month, _year)) =
                 crate::rtc::calendar_second_boundary()
             {
-                let _ = crate::cpu::sample_free_percent();
+                if let Some(free_percent) = crate::cpu::sample_free_percent() {
+                    crate::font::set_cpu_free_percent(free_percent);
+                }
                 crate::font::set_clock_time(hours, minutes, seconds);
             }
         }
