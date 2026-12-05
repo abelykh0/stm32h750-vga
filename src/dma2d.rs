@@ -888,8 +888,16 @@ static LAST_PIXEL_4: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU
 static LAST_PIXEL_5: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 static LAST_PIXEL_6: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 static LAST_PIXEL_7: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static EXPECTED_FGMAR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static EXPECTED_COLUMN: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 
-pub fn diagnostic_registers() -> [u32; 10] {
+/// Record the source address and column requested for the next MDMA glyph.
+pub fn set_expected_glyph(source: *const u8, column: usize) {
+    EXPECTED_FGMAR.store(source as u32, Ordering::Relaxed);
+    EXPECTED_COLUMN.store(column as u32, Ordering::Relaxed);
+}
+
+pub fn diagnostic_registers() -> [u32; 12] {
     [
         LAST_FGMAR.load(Ordering::Relaxed),
         LAST_OMAR.load(Ordering::Relaxed),
@@ -901,6 +909,8 @@ pub fn diagnostic_registers() -> [u32; 10] {
         LAST_PIXEL_5.load(Ordering::Relaxed),
         LAST_PIXEL_6.load(Ordering::Relaxed),
         LAST_PIXEL_7.load(Ordering::Relaxed),
+        EXPECTED_FGMAR.load(Ordering::Relaxed),
+        EXPECTED_COLUMN.load(Ordering::Relaxed),
     ]
 }
 
