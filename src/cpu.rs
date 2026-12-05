@@ -47,3 +47,20 @@ pub fn sample_free_percent(now: u32) -> Option<u8> {
     let busy = irq_elapsed.min(elapsed);
     Some((((elapsed - busy) as u64 * 100) / elapsed as u64) as u8)
 }
+
+
+static LAST_RTC_BOUNDARY_CYCLE: AtomicU32 = AtomicU32::new(0);
+static CYCLES_PER_RTC_SECOND: AtomicU32 = AtomicU32::new(0);
+
+/// Record DWT cycles between successive RTC one-second boundaries.
+pub fn record_rtc_second_boundary(now: u32) {
+    let previous = LAST_RTC_BOUNDARY_CYCLE.swap(now, Ordering::AcqRel);
+    if previous != 0 {
+        CYCLES_PER_RTC_SECOND.store(now.wrapping_sub(previous), Ordering::Release);
+    }
+}
+
+#[inline]
+pub fn cycles_per_rtc_second() -> u32 {
+    CYCLES_PER_RTC_SECOND.load(Ordering::Acquire)
+}
