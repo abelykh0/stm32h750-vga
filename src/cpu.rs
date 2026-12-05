@@ -8,7 +8,9 @@ use core::sync::atomic::{AtomicU32, Ordering};
 
 /// Cortex-M7 clock: SYSCLK / D1CPRE = 480 MHz for this board configuration.
 pub const CORE_CLOCK_HZ: u32 = 480_000_000;
-const CALIBRATION_ITERATIONS: u32 = 1_000_000;
+const ITERATIONS_PER_BATCH: u32 = 256;
+const CALIBRATION_BATCHES: u32 = 4_096;
+const CALIBRATION_ITERATIONS: u32 = ITERATIONS_PER_BATCH * CALIBRATION_BATCHES;
 
 static BENCHMARK_ITERATIONS: AtomicU32 = AtomicU32::new(0);
 static BASELINE_ITERATIONS_PER_SECOND: AtomicU32 = AtomicU32::new(0);
@@ -16,7 +18,7 @@ static LAST_SAMPLE_ITERATIONS: AtomicU32 = AtomicU32::new(0);
 static SAMPLE_READY: AtomicU32 = AtomicU32::new(0);
 
 /// Measure the benchmark loop's uninterrupted throughput before video IRQs start.
-/// The same instruction sequence is used by the permanent foreground loop.
+/// The same batch instruction sequence is used by the permanent foreground loop.
 pub fn calibrate() {
     let counter = &BENCHMARK_ITERATIONS as *const AtomicU32 as *const u32;
     let elapsed = cortex_m::interrupt::free(|_| {
@@ -25,18 +27,24 @@ pub fn calibrate() {
         unsafe {
             asm!(
                 "2:",
+                "movw r1, #256",
+                "3:",
+                "nop",
+                "subs r1, r1, #1",
+                "bne 3b",
                 "1:",
-                "ldrex r1, [{counter}]",
-                "adds r1, r1, #1",
-                "strex r2, r1, [{counter}]",
-                "cmp r2, #0",
+                "ldrex r2, [{counter}]",
+                "adds r2, r2, #256",
+                "strex r3, r2, [{counter}]",
+                "cmp r3, #0",
                 "bne 1b",
                 "subs r0, r0, #1",
                 "bne 2b",
                 counter = in(reg) counter,
-                inout("r0") CALIBRATION_ITERATIONS => _,
+                inout("r0") CALIBRATION_BATCHES => _,
                 out("r1") _,
                 out("r2") _,
+                out("r3") _,
                 options(nostack),
             );
         }
@@ -53,19 +61,24 @@ pub fn calibrate() {
     BENCHMARK_ITERATIONS.store(0, Ordering::Relaxed);
 }
 
-/// Run the calibrated benchmark indefinitely. Assembly prevents Rust from
-/// optimizing away the loop; LDREX/STREX makes the counter safe to sample in an IRQ.
+/// Run the calibrated NOP benchmark indefinitely. Assembly prevents Rust from
+/// optimizing the loop away; the counter is published atomically once per batch.
 #[inline(never)]
 pub fn run_benchmark() -> ! {
     let counter = &BENCHMARK_ITERATIONS as *const AtomicU32 as *const u32;
     unsafe {
         asm!(
             "2:",
+            "movw r1, #256",
+            "3:",
+            "nop",
+            "subs r1, r1, #1",
+            "bne 3b",
             "1:",
-            "ldrex r1, [{counter}]",
-            "adds r1, r1, #1",
-            "strex r2, r1, [{counter}]",
-            "cmp r2, #0",
+            "ldrex r2, [{counter}]",
+            "adds r2, r2, #256",
+            "strex r3, r2, [{counter}]",
+            "cmp r3, #0",
             "bne 1b",
             "subs r0, r0, #1",
             "bne 2b",
@@ -74,6 +87,7 @@ pub fn run_benchmark() -> ! {
             in("r0") 0u32,
             out("r1") _,
             out("r2") _,
+            out("r3") _,
             options(noreturn, nostack),
         );
     }
