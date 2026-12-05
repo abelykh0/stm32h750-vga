@@ -541,6 +541,9 @@ pub fn begin_async_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
     }
 
     let row = stripe_index as usize;
+    // Establish a complete, stable CPU-rendered baseline. MDMA then overwrites
+    // only the first ten glyph cells, isolating the linked-list DMA path.
+    draw_stripe_cpu(buffer, stripe_index);
     let cells = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) };
     ASYNC_STRIPE_BUFFER.store(buffer as u32, Ordering::Relaxed);
     ASYNC_STRIPE_ROW.store(stripe_index as u32, Ordering::Relaxed);
@@ -548,7 +551,7 @@ pub fn begin_async_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
     ASYNC_DMA2D_DONE.store(0, Ordering::Relaxed);
     ASYNC_MDMA_PHASE.store(0, Ordering::Relaxed);
 
-    for column in 0..TEXT_COLUMNS {
+    for column in 0..10 {
         let cell = cells[row * TEXT_COLUMNS + column];
         let source = GLYPHS_A4[(cell.character - 32) as usize].as_ptr();
         let destination = unsafe { buffer.add(column * CELL_WIDTH) };
@@ -560,7 +563,7 @@ pub fn begin_async_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
             1920,
             cell.foreground,
             cell.background,
-            column + 1 == TEXT_COLUMNS,
+            column + 1 == 10,
         );
         if !crate::mdma::prepare_glyph(column, &command) {
             ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
@@ -616,13 +619,13 @@ pub fn service_async_stripe() -> bool {
         return true;
     }
 
-    let progress = crate::mdma::current_glyph_index().min(TEXT_COLUMNS as u32);
+    let progress = crate::mdma::current_glyph_index().min(10);
     ASYNC_STRIPE_COLUMN.store(progress, Ordering::Relaxed);
 
     if crate::mdma::take_complete() {
         ASYNC_MDMA_PHASE.store(2, Ordering::Release);
         MDMA_HANDOFF.fetch_add(1, Ordering::Relaxed);
-        ASYNC_STRIPE_COLUMN.store(TEXT_COLUMNS as u32, Ordering::Relaxed);
+        ASYNC_STRIPE_COLUMN.store(10, Ordering::Relaxed);
     }
 
     if let Some(success) = crate::dma2d::take_async_glyph_result() {
