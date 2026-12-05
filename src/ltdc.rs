@@ -94,12 +94,8 @@ fn prepare_framebuffers() -> (u32, u32) {
     let red = storage;
     let blue = unsafe { red.add(STRIPE_BUFFER_SIZE) };
 
-    // Render the first two stripes before the first refill request arrives.
-    unsafe {
-        crate::font::draw_stripe(red.cast::<u16>(), 0);
-        crate::font::draw_stripe(blue.cast::<u16>(), 1);
-    }
-    // Synchronous startup rendering leaves DMA2D configured for async glyphs.
+    // Stripe storage is zero-initialized, so the display starts black.
+    // All visible text is subsequently produced by the MDMA + DMA2D path.
     let _ = crate::font::configure_async_renderer();
 
     (blue as u32, red as u32)
@@ -141,16 +137,8 @@ pub fn service_buffer_updates() {
         current_stripe + 1
     };
     let buffer = buffer_address as *mut u16;
-    // Keep the live diagnostic stripe CPU-rendered from the original
-    // 1-bpp font table. All other stripes use the full MDMA + DMA2D chain.
-    if stripe_index == 4 {
-        crate::font::draw_stripe_cpu(buffer, stripe_index);
-        return;
-    }
-
-    // Start the MDMA handoff for every non-diagnostic stripe.
-    // No synchronous rendering fallback: a failed MDMA start leaves this
-    // stripe untouched and the diagnostics expose the failure counters.
+    // Every stripe uses the same MDMA + DMA2D command chain.
+    // There is no CPU or synchronous DMA2D rendering path.
     let _ = crate::font::begin_async_stripe(buffer, stripe_index);
 }
 fn reload_immediately(display: &hal_ltdc::Ltdc) {
