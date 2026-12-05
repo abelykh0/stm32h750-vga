@@ -402,6 +402,8 @@ static ASYNC_STRIPE_COLUMN: core::sync::atomic::AtomicU32 =
     core::sync::atomic::AtomicU32::new(0);
 static ASYNC_STRIPE_START_CYCLE: core::sync::atomic::AtomicU32 =
     core::sync::atomic::AtomicU32::new(0);
+static ASYNC_MDMA_PHASE: core::sync::atomic::AtomicU32 =
+    core::sync::atomic::AtomicU32::new(0);
 
 /// Install the fixed-format/color DMA2D setup after synchronous startup draws.
 pub fn configure_async_renderer() -> bool {
@@ -464,6 +466,7 @@ pub fn begin_async_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
         cortex_m::peripheral::DWT::cycle_count(),
         core::sync::atomic::Ordering::Relaxed,
     );
+    ASYNC_MDMA_PHASE.store(1, core::sync::atomic::Ordering::Release);
     if launch_async_glyph_without_tc_interrupt() {
         // Glyph 0 is active; MDMA will launch glyph 1 on its completion.
         // The next CPU-launched glyph after glyph 1 is therefore column 2.
@@ -471,6 +474,7 @@ pub fn begin_async_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
         true
     } else {
         crate::mdma::abort();
+        ASYNC_MDMA_PHASE.store(0, core::sync::atomic::Ordering::Release);
         ASYNC_STRIPE_ACTIVE.store(0, core::sync::atomic::Ordering::Release);
         false
     }
@@ -504,6 +508,7 @@ fn launch_async_glyph_with_tc_interrupt(complete_interrupt: bool) -> bool {
 
 fn fallback_async_stripe(buffer: *mut u16, row: u16) {
     crate::mdma::abort();
+    ASYNC_MDMA_PHASE.store(0, core::sync::atomic::Ordering::Release);
     ASYNC_STRIPE_ACTIVE.store(0, core::sync::atomic::Ordering::Release);
     draw_stripe(buffer, row);
     crate::dma2d::reset_async_glyph_state();
@@ -526,12 +531,23 @@ pub fn service_async_stripe() -> bool {
         return true;
     }
 
+    let phase = ASYNC_MDMA_PHASE.load(Ordering::Acquire);
+    let now = cortex_m::peripheral::DWT::cycle_count();
+    if phase == 1 && !crate::mdma::is_enabled() {
+        // MDMA has written the second glyph's register image and launched it.
+        ASYNC_MDMA_PHASE.store(2, Ordering::Release);
+        ASYNC_STRIPE_START_CYCLE.store(now, Ordering::Relaxed);
+    }
+
     if let Some(success) = crate::dma2d::take_async_glyph_result() {
         if !success {
             fallback_async_stripe(buffer, row);
             return true;
         }
 
+        // The one-shot MDMA handoff is complete. Later glyphs use the
+        // existing CPU-launched asynchronous path and have no handoff timeout.
+        ASYNC_MDMA_PHASE.store(0, Ordering::Release);
         let next_column = ASYNC_STRIPE_COLUMN.load(Ordering::Relaxed) + 1;
         if next_column >= TEXT_COLUMNS as u32 {
             ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
@@ -544,11 +560,10 @@ pub fn service_async_stripe() -> bool {
         return true;
     }
 
-    // If the DMA2D_TC request or the second glyph launch stalls, avoid
+    // If the DMA2D_TC request or the second glyph completion stalls, avoid
     // leaving the stripe permanently stuck. 100,000 cycles is about 208 us.
-    if cortex_m::peripheral::DWT::cycle_count().wrapping_sub(
-        ASYNC_STRIPE_START_CYCLE.load(Ordering::Relaxed),
-    ) > 100_000
+    if ASYNC_MDMA_PHASE.load(Ordering::Acquire) != 0
+        && now.wrapping_sub(ASYNC_STRIPE_START_CYCLE.load(Ordering::Relaxed)) > 100_000
     {
         fallback_async_stripe(buffer, row);
     }
