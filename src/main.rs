@@ -94,8 +94,6 @@ fn main() -> ! {
         if elapsed >= 480_000_000 {
             let busy_cycles = foreground_cycles + interrupt_cycles;
             let percent = ((busy_cycles.saturating_mul(100) / elapsed as u64).min(100)) as u8;
-            font::set_cpu_usage(percent);
-            font::set_mdma_diagnostics();
             window_start = sample_now;
             foreground_cycles = 0;
             interrupt_cycles = 0;
