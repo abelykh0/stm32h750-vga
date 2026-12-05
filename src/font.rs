@@ -352,6 +352,24 @@ pub fn init() {
     }
 }
 
+/// Display the sampled CPU-free percentage in white on black at the end of row 4.
+pub fn set_cpu_free_percent(percent: u8) {
+    let value = percent.min(100);
+    let digits = [
+        b'0' + value / 100,
+        b'0' + (value / 10) % 10,
+        b'0' + value % 10,
+    ];
+    let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
+    let start = 4 * TEXT_COLUMNS + 145;
+    for (offset, character) in b"CPU ".iter().copied().chain(digits).chain(core::iter::once(b'%')).enumerate() {
+        let cell = &mut cells[start + offset];
+        cell.character = character;
+        cell.foreground = 0xFFFF;
+        cell.background = 0x0000;
+    }
+}
+
 /// Update the eight-character HH:MM:SS field in row zero.
 pub fn set_clock_time(hours: u8, minutes: u8, seconds: u8) {
     let time = [
@@ -555,6 +573,9 @@ pub fn begin_mdma_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
     }
 
     let row = stripe_index as usize;
+    if row == 4 {
+        update_mdma_diagnostic_line();
+    }
     ASYNC_STRIPE_START_CYCLE.store(
         cortex_m::peripheral::DWT::cycle_count(),
         Ordering::Relaxed,
