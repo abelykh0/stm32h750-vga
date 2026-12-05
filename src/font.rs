@@ -427,18 +427,37 @@ pub fn set_mdma_diagnostics() {
     let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
     let mut column = 40usize;
     let (mdma_cisr, mdma_cesr) = crate::mdma::last_error_registers();
+    let (ctcr, cbndtr, csar, cdar) = crate::mdma::last_transfer_registers();
     let hex = |value: u32| -> u8 {
         if value < 10 { b'0' + value as u8 } else { b'A' + (value - 10) as u8 }
     };
-    let extra = [
-        b'M', hex((mdma_cisr >> 4) & 0xF), hex(mdma_cisr & 0xF), b' ',
-        b'X',
-        hex((mdma_cesr >> 28) & 0xF), hex((mdma_cesr >> 24) & 0xF),
-        hex((mdma_cesr >> 20) & 0xF), hex((mdma_cesr >> 16) & 0xF),
-        hex((mdma_cesr >> 12) & 0xF), hex((mdma_cesr >> 8) & 0xF),
-        hex((mdma_cesr >> 4) & 0xF), hex(mdma_cesr & 0xF),
-    ];
-    for character in extra {
+    let mut extra = [b' '; 48];
+    let mut pos = 0usize;
+    let mut push_word = |label: u8, value: u32| {
+        extra[pos] = label;
+        pos += 1;
+        for shift in (0..8).rev() {
+            extra[pos] = hex((value >> (shift * 4)) & 0xF);
+            pos += 1;
+        }
+        extra[pos] = b' ';
+        pos += 1;
+    };
+    extra[pos] = b'M'; pos += 1;
+    extra[pos] = hex((mdma_cisr >> 4) & 0xF); pos += 1;
+    extra[pos] = hex(mdma_cisr & 0xF); pos += 1;
+    extra[pos] = b' '; pos += 1;
+    extra[pos] = b'X'; pos += 1;
+    for shift in (0..8).rev() {
+        extra[pos] = hex((mdma_cesr >> (shift * 4)) & 0xF);
+        pos += 1;
+    }
+    extra[pos] = b' '; pos += 1;
+    push_word(b'C', ctcr);
+    push_word(b'B', cbndtr);
+    push_word(b'S', csar);
+    push_word(b'D', cdar);
+    for character in extra[..pos].iter().copied() {
         let cell = &mut cells[4 * TEXT_COLUMNS + column];
         cell.character = character;
         cell.foreground = 0xFFFF;
@@ -595,8 +614,8 @@ pub fn service_async_stripe() -> bool {
 
     let phase = ASYNC_MDMA_PHASE.load(Ordering::Acquire);
     let now = cortex_m::peripheral::DWT::cycle_count();
-    if phase == 1 && !crate::mdma::is_enabled() {
-        // MDMA has written the second glyph's register image and launched it.
+    if phase == 1 && crate::mdma::take_complete() {
+        // Count only a positively reported MDMA transfer completion.
         ASYNC_MDMA_PHASE.store(2, Ordering::Release);
         MDMA_HANDOFF.fetch_add(1, Ordering::Relaxed);
         ASYNC_STRIPE_START_CYCLE.store(now, Ordering::Relaxed);
