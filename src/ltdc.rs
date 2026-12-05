@@ -63,22 +63,6 @@ static HBLANK_MISSES: AtomicU32 = AtomicU32::new(0);
 static LAST_DRAW_CYCLES: AtomicU32 = AtomicU32::new(0);
 static MAX_DRAW_CYCLES: AtomicU32 = AtomicU32::new(0);
 static LAST_DIAG_UPDATE_CYCLES: AtomicU32 = AtomicU32::new(0);
-static TIMER_MIN_TICKS: AtomicU32 = AtomicU32::new(u32::MAX);
-static TIMER_MAX_TICKS: AtomicU32 = AtomicU32::new(0);
-static TIMER_LAST_TICKS: AtomicU32 = AtomicU32::new(0);
-static TIMER_SAMPLE_COUNT: AtomicU32 = AtomicU32::new(0);
-static TIMER_LAST_X: AtomicU32 = AtomicU32::new(0);
-static TIMER_MIN_X: AtomicU32 = AtomicU32::new(u32::MAX);
-static TIMER_MAX_X: AtomicU32 = AtomicU32::new(0);
-static TIMER_LAST_Y: AtomicU32 = AtomicU32::new(0);
-static SWITCH_BEFORE_LAST_X: AtomicU32 = AtomicU32::new(0);
-static SWITCH_BEFORE_MIN_X: AtomicU32 = AtomicU32::new(u32::MAX);
-static SWITCH_BEFORE_MAX_X: AtomicU32 = AtomicU32::new(0);
-static SWITCH_BEFORE_LAST_Y: AtomicU32 = AtomicU32::new(0);
-static SWITCH_AFTER_LAST_X: AtomicU32 = AtomicU32::new(0);
-static SWITCH_AFTER_MIN_X: AtomicU32 = AtomicU32::new(u32::MAX);
-static SWITCH_AFTER_MAX_X: AtomicU32 = AtomicU32::new(0);
-static SWITCH_AFTER_LAST_Y: AtomicU32 = AtomicU32::new(0);
 // Framebuffer address staged by LTDC and committed by the timed compare ISR.
 static PENDING_CFBAR: AtomicU32 = AtomicU32::new(0);
 
@@ -167,26 +151,8 @@ pub fn service_buffer_updates() {
             max_cycles,
             STRIPE_BUDGET_CYCLES,
             REFILL_OVERRUNS.load(Ordering::Relaxed),
-            TIMER_LAST_TICKS.load(Ordering::Relaxed),
-            TIMER_MIN_TICKS.load(Ordering::Relaxed),
-            TIMER_MAX_TICKS.load(Ordering::Relaxed),
-            TIMER_SAMPLE_COUNT.load(Ordering::Relaxed),
-            TIMER_LAST_X.load(Ordering::Relaxed),
-            TIMER_MIN_X.load(Ordering::Relaxed),
-            TIMER_MAX_X.load(Ordering::Relaxed),
-            TIMER_LAST_Y.load(Ordering::Relaxed),
-            SWITCH_BEFORE_LAST_X.load(Ordering::Relaxed),
-            SWITCH_BEFORE_MIN_X.load(Ordering::Relaxed),
-            SWITCH_BEFORE_MAX_X.load(Ordering::Relaxed),
-            SWITCH_BEFORE_LAST_Y.load(Ordering::Relaxed),
-            SWITCH_AFTER_LAST_X.load(Ordering::Relaxed),
-            SWITCH_AFTER_MIN_X.load(Ordering::Relaxed),
-            SWITCH_AFTER_MAX_X.load(Ordering::Relaxed),
-            SWITCH_AFTER_LAST_Y.load(Ordering::Relaxed),
             HBLANK_MISSES.load(Ordering::Relaxed),
-            TIM2_CLOCK_HZ,
-        );
-    }
+        );    }
 }
 fn reload_immediately(display: &hal_ltdc::Ltdc) {
     display.inner().srcr.write(|w| w.imr().set_bit());
@@ -366,58 +332,23 @@ pub fn init(
 }
 
 
-/// Capture the raster position at the TIM2 hardware compare event.
+/// Commit the staged framebuffer address at the timer compare.
 #[allow(non_snake_case)]
 #[interrupt]
 fn TIM2() {
     let timer = unsafe { &*pac::TIM2::ptr() };
     if timer.sr.read().cc1if().bit_is_set() {
-        // Stop the free-running counter and acknowledge the compare first.
-        let elapsed_ticks = timer.cnt.read().cnt().bits();
         timer.cr1.modify(|_, w| w.cen().clear_bit());
         timer.sr.modify(|_, w| w.cc1if().clear_bit());
 
-        // The compare is phase-aligned to the target line's horizontal
-        // blanking interval. Commit the framebuffer address here rather
-        // than polling CPSR in the lower-priority LTDC handler.
         let framebuffer = PENDING_CFBAR.swap(0, Ordering::AcqRel);
         if framebuffer != 0 {
             let ltdc = unsafe { &*pac::LTDC::ptr() };
-            let before = ltdc.cpsr.read().bits();
-            let before_x = (before >> 16) & 0xFFFF;
-            let before_y = before & 0xFFFF;
-            SWITCH_BEFORE_LAST_X.store(before_x, Ordering::Relaxed);
-            SWITCH_BEFORE_MIN_X.fetch_min(before_x, Ordering::Relaxed);
-            SWITCH_BEFORE_MAX_X.fetch_max(before_x, Ordering::Relaxed);
-            SWITCH_BEFORE_LAST_Y.store(before_y, Ordering::Relaxed);
-
             ltdc.layer1.cfbar.write(|w| w.cfbadd().bits(framebuffer));
+            // Request the immediate shadow-register reload and return.
+            // Do not poll IMR or sample CPSR in this timing-critical ISR.
             ltdc.srcr.write(|w| w.imr().set_bit());
-            while ltdc.srcr.read().imr().bit_is_set() {
-                core::hint::spin_loop();
-            }
-
-            let after = ltdc.cpsr.read().bits();
-            let after_x = (after >> 16) & 0xFFFF;
-            let after_y = after & 0xFFFF;
-            SWITCH_AFTER_LAST_X.store(after_x, Ordering::Relaxed);
-            SWITCH_AFTER_MIN_X.fetch_min(after_x, Ordering::Relaxed);
-            SWITCH_AFTER_MAX_X.fetch_max(after_x, Ordering::Relaxed);
-            SWITCH_AFTER_LAST_Y.store(after_y, Ordering::Relaxed);
         }
-
-        let position = unsafe { &*pac::LTDC::ptr() }.cpsr.read().bits();
-        let x = (position >> 16) as u16;
-        let y = position as u16;
-
-        TIMER_LAST_TICKS.store(elapsed_ticks, Ordering::Relaxed);
-        TIMER_MIN_TICKS.fetch_min(elapsed_ticks, Ordering::Relaxed);
-        TIMER_MAX_TICKS.fetch_max(elapsed_ticks, Ordering::Relaxed);
-        TIMER_LAST_X.store(x as u32, Ordering::Relaxed);
-        TIMER_MIN_X.fetch_min(x as u32, Ordering::Relaxed);
-        TIMER_MAX_X.fetch_max(x as u32, Ordering::Relaxed);
-        TIMER_LAST_Y.store(y as u32, Ordering::Relaxed);
-        TIMER_SAMPLE_COUNT.fetch_add(1, Ordering::Relaxed);
     }
 }
 
