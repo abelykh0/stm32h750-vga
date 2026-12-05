@@ -3,7 +3,7 @@
 //! The backup-domain calendar is initialized only on first use. Existing
 //! time is preserved across ordinary system resets.
 
-use stm32h7xx_hal::pac;
+use core::sync::atomic::{AtomicU32, Ordering};\nuse stm32h7xx_hal::pac;\n\nstatic LAST_SUBSECOND: AtomicU32 = AtomicU32::new(u32::MAX);
 
 /// Start the LSE-backed RTC and initialize it to 00:00:00 on 2000-01-01
 /// only if its calendar has never been initialized.
@@ -111,4 +111,17 @@ pub fn read_time() -> Option<(u8, u8, u8)> {
         return None;
     }
     Some((hours, minutes, seconds))
+}
+
+
+/// Return true once when the RTC synchronous subsecond counter rolls over
+/// at a calendar-second boundary. The configured synchronous prescaler is 255.
+pub fn second_boundary() -> bool {
+    let rtc = unsafe { &*pac::RTC::ptr() };
+    let current = rtc.ssr.read().bits() & 0xFF;
+    let previous = LAST_SUBSECOND.swap(current, Ordering::AcqRel);
+    if previous == u32::MAX {
+        return false;
+    }
+    current > previous
 }
