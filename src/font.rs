@@ -427,26 +427,16 @@ pub fn set_mdma_diagnostics() {
     let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
     let mut column = 40usize;
     let (mdma_cisr, mdma_cesr) = crate::mdma::last_error_registers();
-    let (_, glyph_fail, _) = crate::dma2d::glyph_diagnostics();
+    let hex = |value: u32| -> u8 {
+        if value < 10 { b'0' + value as u8 } else { b'A' + (value - 10) as u8 }
+    };
     let extra = [
-        b'M',
-        b'0' + ((mdma_cisr >> 4) & 0xF) as u8,
-        b'0' + (mdma_cisr & 0xF) as u8,
-        b' ',
+        b'M', hex((mdma_cisr >> 4) & 0xF), hex(mdma_cisr & 0xF), b' ',
         b'X',
-        b'0' + ((mdma_cesr >> 28) & 0xF) as u8,
-        b'0' + ((mdma_cesr >> 24) & 0xF) as u8,
-        b'0' + ((mdma_cesr >> 20) & 0xF) as u8,
-        b'0' + ((mdma_cesr >> 16) & 0xF) as u8,
-        b'0' + ((mdma_cesr >> 12) & 0xF) as u8,
-        b'0' + ((mdma_cesr >> 8) & 0xF) as u8,
-        b'0' + ((mdma_cesr >> 4) & 0xF) as u8,
-        b'0' + (mdma_cesr & 0xF) as u8,
-        b' ',
-        b'D',
-        b'0' + ((glyph_fail / 100) % 10) as u8,
-        b'0' + ((glyph_fail / 10) % 10) as u8,
-        b'0' + (glyph_fail % 10) as u8,
+        hex((mdma_cesr >> 28) & 0xF), hex((mdma_cesr >> 24) & 0xF),
+        hex((mdma_cesr >> 20) & 0xF), hex((mdma_cesr >> 16) & 0xF),
+        hex((mdma_cesr >> 12) & 0xF), hex((mdma_cesr >> 8) & 0xF),
+        hex((mdma_cesr >> 4) & 0xF), hex(mdma_cesr & 0xF),
     ];
     for character in extra {
         let cell = &mut cells[4 * TEXT_COLUMNS + column];
