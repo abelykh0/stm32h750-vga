@@ -550,7 +550,7 @@ pub fn service_async_stripe() -> bool {
 
     if crate::mdma::take_error() {
         stop_failed_mdma_stripe();
-        return true;
+        return false;
     }
 
     if crate::mdma::take_complete() {
@@ -560,7 +560,7 @@ pub fn service_async_stripe() -> bool {
     if let Some(success) = crate::dma2d::take_async_glyph_result() {
         if !success {
             stop_failed_mdma_stripe();
-            return true;
+            return false;
         }
         ASYNC_DMA2D_DONE.store(1, Ordering::Release);
     }
@@ -571,13 +571,14 @@ pub fn service_async_stripe() -> bool {
     {
         ASYNC_MDMA_PHASE.store(0, Ordering::Release);
         ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
-        return true;
+        return false;
     }
 
     // Retain recovery if a hardware chain stalls, so later stripes can proceed.
     let now = cortex_m::peripheral::DWT::cycle_count();
     if now.wrapping_sub(ASYNC_STRIPE_START_CYCLE.load(Ordering::Relaxed)) > 1_000_000 {
         stop_failed_mdma_stripe();
+        return false;
     }
     true
 }
