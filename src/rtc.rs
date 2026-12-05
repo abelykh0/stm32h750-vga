@@ -98,34 +98,44 @@ fn decode_bcd(value: u32) -> Option<u8> {
     Some(tens * 10 + units)
 }
 
-/// Read the RTC time as (hours, minutes, seconds) in 24-hour format.
-pub fn read_time() -> Option<(u8, u8, u8)> {
+/// Read one coherent RTC calendar snapshot: time and date are read together.
+fn read_calendar() -> Option<(u8, u8, u8, u8, u8, u8)> {
     let rtc = unsafe { &*pac::RTC::ptr() };
-    // Read SSR, TR, then DR: reading DR releases the calendar shadow lock.
+    // RM0433 shadow-register sequence: SSR, TR, then DR releases the lock.
     let _subsecond = rtc.ssr.read().bits();
     let time = rtc.tr.read().bits();
-    let _date = rtc.dr.read().bits();
+    let date = rtc.dr.read().bits();
 
     let seconds = decode_bcd(time & 0x7F)?;
     let minutes = decode_bcd((time >> 8) & 0x7F)?;
     let hours = decode_bcd((time >> 16) & 0x3F)?;
+    let day = decode_bcd(date & 0x3F)?;
+    let month = decode_bcd((date >> 8) & 0x1F)?;
+    let year = decode_bcd((date >> 16) & 0xFF)?;
 
-    if hours >= 24 || minutes >= 60 || seconds >= 60 {
+    if hours >= 24 || minutes >= 60 || seconds >= 60
+        || day == 0 || day > 31 || month == 0 || month > 12
+    {
         return None;
     }
-    Some((hours, minutes, seconds))
+    Some((hours, minutes, seconds, day, month, year))
 }
 
-
-/// Return true once when the RTC calendar seconds field changes.
-/// This avoids depending on the synchronous prescaler value or SSR rollover.
-pub fn second_boundary() -> bool {
-    let rtc = unsafe { &*pac::RTC::ptr() };
-    // Read SSR, TR, then DR: reading DR releases the calendar shadow lock.
-    let _subsecond = rtc.ssr.read().bits();
-    let time = rtc.tr.read().bits();
-    let _date = rtc.dr.read().bits();
-    let current = time & 0x7F;
-    let previous = LAST_SECOND.swap(current, Ordering::AcqRel);
-    previous != u32::MAX && current != previous
+/// Return one calendar snapshot when either the time or date has changed.
+/// The time and date are always taken from the same RTC shadow-register read.
+pub fn calendar_second_boundary() -> Option<(u8, u8, u8, u8, u8, u8)> {
+    let calendar = read_calendar()?;
+    let (hours, minutes, seconds, day, month, year) = calendar;
+    let key = ((year as u32) << 24)
+        | ((month as u32) << 20)
+        | ((day as u32) << 15)
+        | ((hours as u32) << 10)
+        | ((minutes as u32) << 4)
+        | seconds as u32;
+    let previous = LAST_SECOND.swap(key, Ordering::AcqRel);
+    if previous != u32::MAX && previous != key {
+        Some(calendar)
+    } else {
+        None
+    }
 }
