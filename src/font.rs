@@ -646,7 +646,7 @@ pub fn service_async_stripe() -> bool {
     let now = cortex_m::peripheral::DWT::cycle_count();
     if now.wrapping_sub(ASYNC_STRIPE_START_CYCLE.load(Ordering::Relaxed)) > 1_000_000 {
         MDMA_TIMEOUTS.fetch_add(1, Ordering::Relaxed);
-        fallback_async_stripe(buffer, row);
+        stop_failed_async_stripe();
     }
     true
 }
