@@ -429,10 +429,14 @@ pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
         return 0;
     }
 
+    if row == 4 {
+        update_mdma_diagnostic_line();
+    }
+
     let cells = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) };
     let cpu_start = cortex_m::peripheral::DWT::cycle_count();
 
-    for column in 0..110 {
+    for column in 0..121 {
         let cell = cells[row * TEXT_COLUMNS + column];
         let source = GLYPHS_A4[(cell.character - 32) as usize].as_ptr();
         let destination = unsafe { buffer.add(column * CELL_WIDTH) };
