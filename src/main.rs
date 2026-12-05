@@ -4,6 +4,7 @@
 mod board;
 mod ltdc;
 mod font;
+mod font_data;
 mod dma2d;
 mod mdma;
 mod rtc;
