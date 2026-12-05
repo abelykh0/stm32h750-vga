@@ -601,7 +601,11 @@ pub fn service_async_stripe() -> bool {
         return false;
     }
 
-    if ASYNC_MDMA_PHASE.load(Ordering::Acquire) == 1 {
+    let phase = ASYNC_MDMA_PHASE.load(Ordering::Acquire);
+
+    // Phase 0 is the DMA2D-only diagnostic row. Phases 1 and 2 are the
+    // MDMA path: 1 = MDMA command in flight, 2 = MDMA done.
+    if phase == 1 {
         if crate::mdma::take_error() {
             MDMA_ERRORS.fetch_add(1, Ordering::Relaxed);
             stop_failed_mdma_stripe();
@@ -612,7 +616,9 @@ pub fn service_async_stripe() -> bool {
             ASYNC_MDMA_PHASE.store(2, Ordering::Release);
             MDMA_HANDOFF.fetch_add(1, Ordering::Relaxed);
         }
+    }
 
+    if phase != 0 || ASYNC_MDMA_PHASE.load(Ordering::Acquire) != 0 {
         if let Some(success) = crate::dma2d::take_async_glyph_result() {
             if !success {
                 MDMA_GLYPH_FAILURES.fetch_add(1, Ordering::Relaxed);
@@ -635,9 +641,8 @@ pub fn service_async_stripe() -> bool {
 
             let row = ASYNC_STRIPE_ROW.load(Ordering::Relaxed) as usize;
             let buffer = ASYNC_STRIPE_BUFFER.load(Ordering::Relaxed) as *mut u16;
-            let cell = unsafe {
-                &*core::ptr::addr_of!(TEXT_BUFFER)
-            }[row * TEXT_COLUMNS + next_column];
+            let cell = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) }
+                [row * TEXT_COLUMNS + next_column];
             let source = GLYPHS_A4[(cell.character - 32) as usize].as_ptr();
             let destination = unsafe { buffer.add(next_column * CELL_WIDTH) };
             let command = crate::dma2d::build_async_a4_glyph_command(
@@ -670,6 +675,7 @@ pub fn service_async_stripe() -> bool {
             MDMA_ARMED.fetch_add(1, Ordering::Relaxed);
         }
     } else if let Some(success) = crate::dma2d::take_async_glyph_result() {
+        // DMA2D-only test row: one glyph, then release the stripe.
         if !success {
             MDMA_GLYPH_FAILURES.fetch_add(1, Ordering::Relaxed);
         }
