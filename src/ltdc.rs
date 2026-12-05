@@ -149,10 +149,9 @@ pub fn service_buffer_updates() {
     }
 
     // Start the MDMA handoff for every non-diagnostic stripe.
-    if !crate::font::begin_async_stripe(buffer, stripe_index) {
-        crate::font::draw_stripe(buffer, stripe_index);
-        let _ = crate::font::configure_async_renderer();
-    }
+    // No synchronous rendering fallback: a failed MDMA start leaves this
+    // stripe untouched and the diagnostics expose the failure counters.
+    let _ = crate::font::begin_async_stripe(buffer, stripe_index);
 }
 fn reload_immediately(display: &hal_ltdc::Ltdc) {
     display.inner().srcr.write(|w| w.imr().set_bit());
