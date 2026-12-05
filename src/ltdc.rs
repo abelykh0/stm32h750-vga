@@ -67,6 +67,8 @@ static TIMER_MAX_TICKS: AtomicU32 = AtomicU32::new(0);
 static TIMER_LAST_TICKS: AtomicU32 = AtomicU32::new(0);
 static TIMER_SAMPLE_COUNT: AtomicU32 = AtomicU32::new(0);
 static TIMER_LAST_X: AtomicU32 = AtomicU32::new(0);
+static TIMER_MIN_X: AtomicU32 = AtomicU32::new(u32::MAX);
+static TIMER_MAX_X: AtomicU32 = AtomicU32::new(0);
 
 
 fn configure_timer2() {
@@ -154,6 +156,8 @@ pub fn service_buffer_updates() {
             TIMER_MAX_TICKS.load(Ordering::Relaxed),
             TIMER_SAMPLE_COUNT.load(Ordering::Relaxed),
             TIMER_LAST_X.load(Ordering::Relaxed),
+            TIMER_MIN_X.load(Ordering::Relaxed),
+            TIMER_MAX_X.load(Ordering::Relaxed),
             HBLANK_MISSES.load(Ordering::Relaxed),
             TIM2_CLOCK_HZ,
         );
@@ -410,6 +414,8 @@ fn LTDC() {
                 TIMER_MIN_TICKS.fetch_min(elapsed_ticks, Ordering::Relaxed);
                 TIMER_MAX_TICKS.fetch_max(elapsed_ticks, Ordering::Relaxed);
                 TIMER_LAST_X.store(x as u32, Ordering::Relaxed);
+                TIMER_MIN_X.fetch_min(x as u32, Ordering::Relaxed);
+                TIMER_MAX_X.fetch_max(x as u32, Ordering::Relaxed);
                 TIMER_SAMPLE_COUNT.fetch_add(1, Ordering::Relaxed);
                 synchronized = x < H_ACTIVE_START;
                 break;
