@@ -326,7 +326,7 @@ pub fn init() {
     }
 }
 
-/// Update two diagnostic rows in the text buffer. Rendering remains on the
+/// Update three diagnostic rows in the text buffer. Rendering remains on the
 /// normal A4/DMA2D path; this function only changes text cells.
 pub fn set_timing_diagnostic(
     last_cycles: u32,
