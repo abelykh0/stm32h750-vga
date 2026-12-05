@@ -109,12 +109,9 @@ fn prepare_framebuffers() -> (u32, u32) {
 
 /// Refill the buffer that the LTDC has just stopped displaying.
 pub fn service_buffer_updates() {
-    // Consume one DMA2D completion and schedule the next glyph, if a stripe
-    // is already in progress. No CPU polling or waiting for DMA2D occurs.
-    if crate::font::service_async_stripe() {
-        return;
-    }
-
+    // Render every requested stripe synchronously. This deliberately disables
+    // the asynchronous per-glyph DMA2D and MDMA handoff paths while measuring
+    // the all-synchronous renderer.
     let request = PENDING_REFILL.swap(0, Ordering::AcqRel);
     if request == 0 {
         return;
@@ -127,12 +124,7 @@ pub fn service_buffer_updates() {
     };
     let stripe_index = ((request >> 8) & 0x3F) as u16;
     let buffer = buffer_address as *mut u16;
-    // Start the first glyph; the DMA2D IRQ will signal its completion.
-    // Retain the synchronous path as a failure fallback.
-    if !crate::font::begin_async_stripe(buffer, stripe_index) {
-        crate::font::draw_stripe(buffer, stripe_index);
-        let _ = crate::font::configure_async_renderer();
-    }
+    crate::font::draw_stripe(buffer, stripe_index);
 }
 fn reload_immediately(display: &hal_ltdc::Ltdc) {
     display.inner().srcr.write(|w| w.imr().set_bit());
