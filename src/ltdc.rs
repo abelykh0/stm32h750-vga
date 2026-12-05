@@ -62,7 +62,6 @@ pub fn refill_request_dropped() -> u32 {
 // Framebuffer address staged by LTDC and committed by the timed compare ISR.
 static PENDING_CFBAR: AtomicU32 = AtomicU32::new(0);
 static RTC_READY: AtomicU32 = AtomicU32::new(0);
-static LAST_RTC_UPDATE: AtomicU32 = AtomicU32::new(0);
 
 
 fn configure_timer2() {
@@ -289,7 +288,6 @@ pub fn init(
     TOTAL_STRIPES.store(0, Ordering::Relaxed);
     PENDING_REFILL.store(0, Ordering::Relaxed);
     RTC_READY.store(rtc_ready as u32, Ordering::Relaxed);
-    LAST_RTC_UPDATE.store(cortex_m::peripheral::DWT::cycle_count(), Ordering::Relaxed);
     // Start the first frame at row zero of the red stripe buffer.
     configure_layer(&display, red_framebuffer);
 
