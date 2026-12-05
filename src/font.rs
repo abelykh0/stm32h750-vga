@@ -393,7 +393,7 @@ pub fn set_timing_diagnostic(
     render_line[44..46].copy_from_slice(b"HB");
     decimal(&mut render_line[46..50], hblank_misses % 10_000);
 
-    // Row 2: elapsed time from LTDC ISR entry to first target-line observation.
+    // Row 2: TIM2 compare-interrupt latency and CPSR position captured in TIM2 ISR.
     let mut timer_line = [b' '; 64];
     timer_line[0..7].copy_from_slice(b"T last=");
     write_time(&mut timer_line[7..11], timer_last_ticks, timer_clock_hz);
