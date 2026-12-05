@@ -370,6 +370,29 @@ pub fn set_cpu_free_percent(percent: u8) {
     }
 }
 
+/// Display measured DWT cycles between RTC one-second boundaries.
+pub fn set_cycles_per_second(cycles: u32) {
+    let digits = [
+        b'0' + ((cycles / 100_000_000) % 10) as u8,
+        b'0' + ((cycles / 10_000_000) % 10) as u8,
+        b'0' + ((cycles / 1_000_000) % 10) as u8,
+        b'0' + ((cycles / 100_000) % 10) as u8,
+        b'0' + ((cycles / 10_000) % 10) as u8,
+        b'0' + ((cycles / 1_000) % 10) as u8,
+        b'0' + ((cycles / 100) % 10) as u8,
+        b'0' + ((cycles / 10) % 10) as u8,
+        b'0' + (cycles % 10) as u8,
+    ];
+    let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
+    let start = 4 * TEXT_COLUMNS + 124;
+    for (offset, character) in b"CPS ".iter().copied().chain(digits).enumerate() {
+        let cell = &mut cells[start + offset];
+        cell.character = character;
+        cell.foreground = 0xFFFF;
+        cell.background = 0x0000;
+    }
+}
+
 /// Update the eight-character HH:MM:SS field in row zero.
 pub fn set_clock_time(hours: u8, minutes: u8, seconds: u8) {
     let time = [
