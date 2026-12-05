@@ -33,12 +33,13 @@ const CISR_TRANSFER_ERROR: u32 = 1 << 0;
 const CISR_CHANNEL_TRANSFER_COMPLETE: u32 = 1 << 1;
 const CIFCR_CLEAR_ALL: u32 = 0x1F;
 
-// Each DMA2D_TC request transfers one 72-byte command block. The source
-// advances by words and the DMA2D register destination decrements by words.
+// Each DMA2D_TC request transfers one 72-byte command block as three
+// 24-byte buffer transfers. Source bursts are four 32-bit beats (16 bytes),
+// strictly smaller than TLEN; destination writes remain single-beat.
 const MDMA_TCR_HARDWARE: u32 =
     (0b01 << 28)
-    | (15 << 18) // TLEN: 16-byte buffer transfers (four 32-bit words)
-    | (1 << 12) // SBURST: 2-beat source bursts from AXI SRAM
+    | (23 << 18) // TLEN: 24-byte buffer transfers (six 32-bit words)
+    | (2 << 12) // SBURST: 4-beat source bursts from AXI SRAM
     | (0b10 << 10)
     | (0b10 << 8)
     | (0b10 << 6)
