@@ -333,7 +333,7 @@ pub fn init() {
         for (column, cell) in row_cells.iter_mut().enumerate() {
             cell.character = 32 + (column % 96) as u8;
             cell.foreground = 0xFFFF;
-            cell.background = 0x0000;
+            cell.background = 0x001F; // blue RGB565 background
         }
 
         row_cells[0].character = b'0' + (row / 10) as u8;
