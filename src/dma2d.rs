@@ -93,6 +93,14 @@ pub fn init(_peripheral: pac::DMA2D) {
     write_register(CR, CR_MODE_REGISTER_TO_MEMORY);
     write_register(OPFCCR, OUTPUT_FORMAT_RGB565);
     write_register(IFCR, IFCR_CLEAR_TRANSFER_FLAGS);
+
+    // DMA2D glyph transfers complete asynchronously; keep its IRQ below the
+    // raster-switch interrupts and enable it only after the peripheral is ready.
+    unsafe {
+        let mut core_peripherals = cortex_m::Peripherals::steal();
+        core_peripherals.NVIC.set_priority(pac::Interrupt::DMA2D, 2);
+        cortex_m::peripheral::NVIC::unmask(pac::Interrupt::DMA2D);
+    }
 }
 
 /// Fill a tightly packed RGB565 rectangle using DMA2D.
@@ -646,5 +654,123 @@ pub fn blend_a4_glyph_pitched(
             return true;
         }
         core::hint::spin_loop();
+    }
+}
+
+/// Nonblocking A4 glyph transfer state:
+/// 0 = idle, 1 = transfer active, 2 = completed, 3 = transfer/configuration error.
+static ASYNC_GLYPH_STATE: core::sync::atomic::AtomicU32 =
+    core::sync::atomic::AtomicU32::new(0);
+
+const CR_TRANSFER_ERROR_INTERRUPT: u32 = 1 << 8;
+const CR_TRANSFER_COMPLETE_INTERRUPT: u32 = 1 << 9;
+
+/// Start one pitched A4 glyph blend and return immediately.
+///
+/// The destination must remain unused until `take_async_glyph_result()`
+/// returns `Some(true)`. Only one asynchronous DMA2D operation may be active.
+pub fn start_blend_a4_glyph_pitched(
+    source: *const u8,
+    destination: *mut u16,
+    width: u16,
+    height: u16,
+    destination_pitch: u16,
+    foreground: u16,
+    background: u16,
+) -> bool {
+    if source.is_null()
+        || destination.is_null()
+        || width != 12
+        || height != 24
+        || destination_pitch < width
+        || destination_pitch - width > 0x3FFF
+    {
+        return false;
+    }
+
+    if ASYNC_GLYPH_STATE
+        .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return false;
+    }
+
+    if read_register(CR) & CR_START != 0 {
+        ASYNC_GLYPH_STATE.store(0, Ordering::Release);
+        return false;
+    }
+
+    let rgb888 = |color: u16| -> u32 {
+        let red5 = ((color >> 11) & 0x1F) as u32;
+        let green6 = ((color >> 5) & 0x3F) as u32;
+        let blue5 = (color & 0x1F) as u32;
+        let red = (red5 << 3) | (red5 >> 2);
+        let green = (green6 << 2) | (green6 >> 4);
+        let blue = (blue5 << 3) | (blue5 >> 2);
+        (red << 16) | (green << 8) | blue
+    };
+
+    write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
+    write_register(CR, 0);
+    write_register(FGMAR, source as u32);
+    write_register(FGOR, 0);
+    write_register(FGPFCCR, INPUT_FORMAT_A4);
+    write_register(FGCOLR, rgb888(foreground));
+    write_register(0x14, 0); // BGMAR: fixed-color background does not fetch memory.
+    write_register(0x18, 0); // BGOR
+    write_register(BGPFCCR, INPUT_FORMAT_RGB888);
+    write_register(BGCOLR, rgb888(background));
+    write_register(OPFCCR, OUTPUT_FORMAT_RGB565);
+    write_register(OMAR, destination as u32);
+    write_register(OOR, (destination_pitch - width) as u32);
+    write_register(NLR, ((width as u32) << 16) | height as u32);
+
+    cortex_m::asm::dsb();
+    write_register(
+        CR,
+        CR_MODE_MEMORY_TO_MEMORY_BLEND_FIXED_BG
+            | CR_TRANSFER_ERROR_INTERRUPT
+            | CR_TRANSFER_COMPLETE_INTERRUPT
+            | CR_START,
+    );
+    true
+}
+
+/// Consume the result of the asynchronous glyph transfer.
+/// Returns None while idle or while DMA2D is still working.
+pub fn take_async_glyph_result() -> Option<bool> {
+    match ASYNC_GLYPH_STATE.load(Ordering::Acquire) {
+        2 => {
+            ASYNC_GLYPH_STATE.store(0, Ordering::Release);
+            Some(true)
+        }
+        3 => {
+            ASYNC_GLYPH_STATE.store(0, Ordering::Release);
+            Some(false)
+        }
+        _ => None,
+    }
+}
+
+/// DMA2D transfer-complete/error interrupt. The ISR only acknowledges the
+/// hardware event and publishes its result; foreground code schedules work.
+#[allow(non_snake_case)]
+#[interrupt]
+fn DMA2D() {
+    let status = read_register(ISR);
+    if status & (ISR_TRANSFER_ERROR | ISR_CONFIGURATION_ERROR) != 0 {
+        LAST_GLYPH_ERROR_STATUS.store(status, Ordering::Relaxed);
+        GLYPH_FAILURE_COUNT.fetch_add(1, Ordering::Relaxed);
+        write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
+        ASYNC_GLYPH_STATE.store(3, Ordering::Release);
+    } else if status & ISR_TRANSFER_COMPLETE != 0 {
+        GLYPH_SUCCESS_COUNT.fetch_add(1, Ordering::Relaxed);
+        write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
+        cortex_m::asm::dsb();
+        ASYNC_GLYPH_STATE.store(2, Ordering::Release);
+    } else {
+        // Clear any unexpected enabled DMA2D interrupt source to avoid
+        // repeatedly entering the handler without a recognized event.
+        write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
     }
 }
