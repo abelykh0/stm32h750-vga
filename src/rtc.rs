@@ -122,6 +122,12 @@ fn read_calendar() -> Option<(u8, u8, u8, u8, u8, u8)> {
     Some((hours, minutes, seconds, day, month, year))
 }
 
+/// Read the current time in 24-hour format from a coherent time/date snapshot.
+pub fn read_time() -> Option<(u8, u8, u8)> {
+    let (hours, minutes, seconds, _day, _month, _year) = read_calendar()?;
+    Some((hours, minutes, seconds))
+}
+
 /// Return one calendar snapshot when either the time or date has changed.
 /// The time and date are always taken from the same RTC shadow-register read.
 pub fn calendar_second_boundary() -> Option<(u8, u8, u8, u8, u8, u8)> {
