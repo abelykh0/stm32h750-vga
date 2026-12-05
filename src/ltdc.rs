@@ -365,12 +365,6 @@ fn LTDC() {
         // frame, but the color sequence deliberately does not.
         let total = TOTAL_STRIPES.fetch_add(1, Ordering::Relaxed) + 1;
         let stripe = (total % STRIPE_COUNT as u32) as u16;
-        let next_stripe = if stripe + 1 == STRIPE_COUNT {
-            0
-        } else {
-            stripe + 1
-        };
-
         // There are 45 stripes per frame (an odd count), so buffer selection
         // must use global stripe parity across frame boundaries.
         let buffer = if total & 1 == 0 {
@@ -398,7 +392,6 @@ fn LTDC() {
         // the raster line offset must resolve directly to row zero.
         // The line event is one raster line early. Arm the next event
         // before synchronizing to the target line's horizontal back porch.
-        let target_line = V_ACTIVE_START + stripe * STRIPE_HEIGHT as u16;
         let next_stripe = if stripe + 1 == STRIPE_COUNT {
             0
         } else {
