@@ -526,17 +526,6 @@ pub fn service_async_stripe() -> bool {
         return true;
     }
 
-    // If the DMA2D_TC request never reaches MDMA, avoid leaving the stripe
-    // permanently stalled. 100,000 cycles is about 208 us at 480 MHz.
-    if crate::mdma::is_enabled()
-        && cortex_m::peripheral::DWT::cycle_count().wrapping_sub(
-            ASYNC_STRIPE_START_CYCLE.load(Ordering::Relaxed),
-        ) > 100_000
-    {
-        fallback_async_stripe(buffer, row);
-        return true;
-    }
-
     if let Some(success) = crate::dma2d::take_async_glyph_result() {
         if !success {
             fallback_async_stripe(buffer, row);
@@ -552,6 +541,16 @@ pub fn service_async_stripe() -> bool {
         if !launch_async_glyph() {
             fallback_async_stripe(buffer, row);
         }
+        return true;
+    }
+
+    // If the DMA2D_TC request or the second glyph launch stalls, avoid
+    // leaving the stripe permanently stuck. 100,000 cycles is about 208 us.
+    if cortex_m::peripheral::DWT::cycle_count().wrapping_sub(
+        ASYNC_STRIPE_START_CYCLE.load(Ordering::Relaxed),
+    ) > 100_000
+    {
+        fallback_async_stripe(buffer, row);
     }
     true
 }
