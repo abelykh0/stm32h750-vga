@@ -889,7 +889,7 @@ static LAST_PIXEL_5: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU
 static LAST_PIXEL_6: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 static LAST_PIXEL_7: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 
-pub fn diagnostic_registers() -> [u32; 14] {
+pub fn diagnostic_registers() -> [u32; 10] {
     [
         LAST_FGMAR.load(Ordering::Relaxed),
         LAST_OMAR.load(Ordering::Relaxed),
