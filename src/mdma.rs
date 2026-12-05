@@ -139,7 +139,7 @@ pub fn last_transfer_registers() -> (u32, u32, u32, u32) {
     )
 }
 
-/// Store one glyph's source, destination, and DMA2D start word in AXI SRAM.
+/// Store one glyph's colors, source/destination addresses, and start word in AXI SRAM.
 pub fn prepare_glyph(
     index: usize,
     source: *const u8,
