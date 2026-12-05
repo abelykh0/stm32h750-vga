@@ -1,7 +1,7 @@
-//! Lightweight CPU-occupancy accounting for the renderer.
+//! CPU-free accounting for an interrupt-driven renderer.
 //!
-//! Interrupt time is accumulated separately so foreground measurements can
-//! exclude preempting handlers without losing their contribution to CPU load.
+//! The foreground sleeps with WFI; instrumented interrupt execution is counted
+//! as busy CPU time while hardware engines operate independently.
 
 use core::sync::atomic::{AtomicU32, Ordering};
 
@@ -45,5 +45,5 @@ pub fn sample_free_percent(now: u32) -> Option<u8> {
     LAST_SAMPLE_CYCLE.store(now, Ordering::Relaxed);
 
     let busy = irq_elapsed.min(elapsed);
-    Some(((elapsed - busy) * 100 / elapsed) as u8)
+    Some((((elapsed - busy) as u64 * 100) / elapsed as u64) as u8)
 }
