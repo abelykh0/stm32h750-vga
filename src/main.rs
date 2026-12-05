@@ -36,9 +36,16 @@ fn main() -> ! {
     // Populate the text grid before LTDC starts rendering.
     font::init();
     if rtc_ready {
-        let (source, lse_ready, prediv_a, prediv_s, ssr_delta) =
-            rtc::measure_subsecond_rate();
-        font::set_rtc_diagnostics(source, lse_ready, prediv_a, prediv_s, ssr_delta);
+        let (source, lse_ready, prediv_a, prediv_s, ssr_ticks, calendar_seconds) =
+            rtc::measure_clock_rate();
+        font::set_rtc_diagnostics(
+            source,
+            lse_ready,
+            prediv_a,
+            prediv_s,
+            ssr_ticks,
+            calendar_seconds,
+        );
         if let Some((hours, minutes, seconds)) = rtc::read_time() {
             font::set_clock_time(hours, minutes, seconds);
         }
