@@ -378,23 +378,17 @@ pub fn set_clock_time(hours: u8, minutes: u8, seconds: u8) {
 fn update_mdma_diagnostic_line() {
     use core::sync::atomic::Ordering;
 
-    let [fgmar, omar, p0, p1, p2, p3, p4, p5, p6, p7] =
+    let [fgmar, omar, _p0, _p1, _p2, _p3, _p4, _p5, _p6, _p7, expected, column_index] =
         crate::dma2d::diagnostic_registers();
-    let fields: [([u8; 2], u32); 14] = [
+    let fields: [([u8; 2], u32); 8] = [
         (*b"AR", MDMA_ARMED.load(Ordering::Relaxed)),
         (*b"HO", MDMA_HANDOFF.load(Ordering::Relaxed)),
         (*b"ER", MDMA_ERRORS.load(Ordering::Relaxed)),
         (*b"TO", MDMA_TIMEOUTS.load(Ordering::Relaxed)),
         (*b"FM", fgmar),
         (*b"OM", omar),
-        (*b"P0", p0),
-        (*b"P1", p1),
-        (*b"P2", p2),
-        (*b"P3", p3),
-        (*b"P4", p4),
-        (*b"P5", p5),
-        (*b"P6", p6),
-        (*b"P7", p7),
+        (*b"ES", expected),
+        (*b"CL", column_index),
     ];
     let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
     let mut column = 0usize;
@@ -543,6 +537,7 @@ pub fn begin_mdma_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
     let row = stripe_index as usize;
     let cell = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) }[row * TEXT_COLUMNS];
     let source = GLYPHS_A4[(cell.character - 32) as usize].as_ptr();
+    crate::dma2d::set_expected_glyph(source, 0);
     let command = crate::dma2d::build_async_a4_glyph_command(
         source,
         buffer,
@@ -645,6 +640,7 @@ pub fn service_async_stripe() -> bool {
                 [row * TEXT_COLUMNS + next_column];
             let source = GLYPHS_A4[(cell.character - 32) as usize].as_ptr();
             let destination = unsafe { buffer.add(next_column * CELL_WIDTH) };
+            crate::dma2d::set_expected_glyph(source, next_column);
             let command = crate::dma2d::build_async_a4_glyph_command(
                 source,
                 destination,
