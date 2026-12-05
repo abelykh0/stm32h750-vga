@@ -464,7 +464,7 @@ pub fn begin_async_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
     ASYNC_DMA2D_DONE.store(0, Ordering::Relaxed);
     ASYNC_MDMA_PHASE.store(0, Ordering::Relaxed);
 
-    for column in 0..10 {
+    for column in 0..1 {
         let cell = cells[row * TEXT_COLUMNS + column];
         let source = GLYPHS_A4[(cell.character - 32) as usize].as_ptr();
         let destination = unsafe { buffer.add(column * CELL_WIDTH) };
@@ -476,7 +476,7 @@ pub fn begin_async_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
             1920,
             cell.foreground,
             cell.background,
-            column + 1 == 10,
+            column + 1 == 1,
         );
         if !crate::mdma::prepare_command(column, &command) {
             ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
