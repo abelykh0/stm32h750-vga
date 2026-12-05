@@ -41,6 +41,9 @@ const OUTPUT_FORMAT_RGB565: u32 = 0b0010;
 
 static GLYPH_SUCCESS_COUNT: AtomicU32 = AtomicU32::new(0);
 static GLYPH_FAILURE_COUNT: AtomicU32 = AtomicU32::new(0);
+static LAST_GLYPH_IRQ_STATUS: core::sync::atomic::AtomicU32 =
+    core::sync::atomic::AtomicU32::new(0);
+
 static LAST_GLYPH_ERROR_STATUS: AtomicU32 = AtomicU32::new(0);
 
 /// Return cumulative DMA2D glyph results and the most recent captured error ISR.
@@ -157,6 +160,7 @@ pub fn fill_rgb565_pitched(
 
     loop {
         let status = read_register(ISR);
+    LAST_GLYPH_IRQ_STATUS.store(status, Ordering::Relaxed);
         if status & ISR_TRANSFER_ERROR != 0 {
             write_register(IFCR, IFCR_CLEAR_TRANSFER_FLAGS);
             return false;
@@ -865,6 +869,15 @@ pub fn take_async_glyph_result() -> Option<bool> {
         }
         _ => None,
     }
+}
+
+/// Snapshot DMA2D state for the on-screen renderer diagnostic.
+pub fn diagnostic_registers() -> (u32, u32, u32) {
+    (
+        read_register(CR),
+        read_register(ISR),
+        LAST_GLYPH_IRQ_STATUS.load(Ordering::Relaxed),
+    )
 }
 
 /// DMA2D transfer-complete/error interrupt. The ISR only acknowledges the
