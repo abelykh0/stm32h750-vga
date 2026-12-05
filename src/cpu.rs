@@ -32,19 +32,15 @@ pub fn calibrate() {
                 "nop",
                 "subs r1, r1, #1",
                 "bne 3b",
-                "1:",
-                "ldrex r2, [{counter}]",
+                "ldr r2, [{counter}]",
                 "adds r2, r2, #256",
-                "strex r3, r2, [{counter}]",
-                "cmp r3, #0",
-                "bne 1b",
+                "str r2, [{counter}]",
                 "subs r0, r0, #1",
                 "bne 2b",
                 counter = in(reg) counter,
                 inout("r0") CALIBRATION_BATCHES => _,
                 out("r1") _,
                 out("r2") _,
-                out("r3") _,
                 options(nostack),
             );
         }
@@ -62,7 +58,7 @@ pub fn calibrate() {
 }
 
 /// Run the calibrated NOP benchmark indefinitely. Assembly prevents Rust from
-/// optimizing the loop away; the counter is published atomically once per batch.
+/// optimizing the loop away; one aligned 32-bit store publishes each batch.
 #[inline(never)]
 pub fn run_benchmark() -> ! {
     let counter = &BENCHMARK_ITERATIONS as *const AtomicU32 as *const u32;
@@ -75,12 +71,9 @@ pub fn run_benchmark() -> ! {
             "nop",
             "subs r1, r1, #1",
             "bne 3b",
-            "1:",
-            "ldrex r2, [{counter}]",
+            "ldr r2, [{counter}]",
             "adds r2, r2, #256",
-            "strex r3, r2, [{counter}]",
-            "cmp r3, #0",
-            "bne 1b",
+            "str r2, [{counter}]",
             "subs r0, r0, #1",
             "bne 2b",
             "b 2b",
@@ -88,7 +81,6 @@ pub fn run_benchmark() -> ! {
             out("r0") _,
             out("r1") _,
             out("r2") _,
-            out("r3") _,
             options(nostack),
         );
     }
