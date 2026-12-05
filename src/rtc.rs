@@ -3,7 +3,10 @@
 //! The backup-domain calendar is initialized only on first use. Existing
 //! time is preserved across ordinary system resets.
 
-use core::sync::atomic::{AtomicU32, Ordering};\nuse stm32h7xx_hal::pac;\n\nstatic LAST_SUBSECOND: AtomicU32 = AtomicU32::new(u32::MAX);
+use core::sync::atomic::{AtomicU32, Ordering};
+use stm32h7xx_hal::pac;
+
+static LAST_SUBSECOND: AtomicU32 = AtomicU32::new(u32::MAX);
 
 /// Start the LSE-backed RTC and initialize it to 00:00:00 on 2000-01-01
 /// only if its calendar has never been initialized.
