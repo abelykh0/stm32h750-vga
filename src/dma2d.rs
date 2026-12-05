@@ -745,6 +745,85 @@ pub fn start_async_a4_glyph(source: *const u8, destination: *mut u16) -> bool {
     true
 }
 
+/// Configure one asynchronous full-stripe A4-to-RGB565 transfer.
+/// The source is tightly packed: A4 rows contain width / 2 bytes.
+pub fn configure_async_a4_stripe(
+    width: u16,
+    height: u16,
+    destination_pitch: u16,
+    foreground: u16,
+    background: u16,
+) -> bool {
+    if width != 1920 || height != 24 || destination_pitch < width
+        || destination_pitch - width > 0x3FFF
+    {
+        return false;
+    }
+    if ASYNC_GLYPH_STATE.load(Ordering::Acquire) != 0
+        || read_register(CR) & CR_START != 0
+    {
+        return false;
+    }
+
+    let rgb888 = |color: u16| -> u32 {
+        let red5 = ((color >> 11) & 0x1F) as u32;
+        let green6 = ((color >> 5) & 0x3F) as u32;
+        let blue5 = (color & 0x1F) as u32;
+        let red = (red5 << 3) | (red5 >> 2);
+        let green = (green6 << 2) | (green6 >> 4);
+        let blue = (blue5 << 3) | (blue5 >> 2);
+        (red << 16) | (green << 8) | blue
+    };
+
+    write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
+    write_register(CR, 0);
+    write_register(FGOR, 0);
+    write_register(FGPFCCR, INPUT_FORMAT_A4);
+    write_register(FGCOLR, rgb888(foreground));
+    write_register(0x14, 0); // BGMAR: fixed-color background does not fetch memory.
+    write_register(0x18, 0); // BGOR
+    write_register(BGPFCCR, INPUT_FORMAT_RGB888);
+    write_register(BGCOLR, rgb888(background));
+    write_register(OPFCCR, OUTPUT_FORMAT_RGB565);
+    write_register(OOR, (destination_pitch - width) as u32);
+    write_register(NLR, ((width as u32) << 16) | height as u32);
+    cortex_m::asm::dsb();
+    write_register(
+        CR,
+        CR_MODE_MEMORY_TO_MEMORY_BLEND_FIXED_BG
+            | CR_TRANSFER_ERROR_INTERRUPT
+            | CR_TRANSFER_COMPLETE_INTERRUPT,
+    );
+    true
+}
+
+/// Start the previously configured full-stripe transfer.
+pub fn start_async_a4_stripe(source: *const u8, destination: *mut u16) -> bool {
+    if source.is_null() || destination.is_null()
+        || ASYNC_GLYPH_STATE
+            .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+    {
+        return false;
+    }
+    if read_register(CR) & CR_START != 0 {
+        ASYNC_GLYPH_STATE.store(0, Ordering::Release);
+        return false;
+    }
+
+    write_register(FGMAR, source as u32);
+    write_register(OMAR, destination as u32);
+    cortex_m::asm::dsb();
+    write_register(
+        CR,
+        CR_MODE_MEMORY_TO_MEMORY_BLEND_FIXED_BG
+            | CR_TRANSFER_ERROR_INTERRUPT
+            | CR_TRANSFER_COMPLETE_INTERRUPT
+            | CR_START,
+    );
+    true
+}
+
 /// Consume the result of the asynchronous glyph transfer.
 /// Returns None while idle or while DMA2D is still working.
 pub fn take_async_glyph_result() -> Option<bool> {
