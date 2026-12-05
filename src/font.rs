@@ -263,6 +263,15 @@ const fn build_a4_glyphs() -> [[u8; A4_GLYPH_BYTES]; 96] {
 // Total table size: 96 glyphs × 144 bytes = 13,824 bytes in flash.
 static GLYPHS_A4: [[u8; A4_GLYPH_BYTES]; 96] = build_a4_glyphs();
 
+// One packed A4 source image for a complete 1920x24 text stripe.
+const STRIPE_A4_ROW_BYTES: usize = TEXT_COLUMNS * CELL_WIDTH / 2;
+const STRIPE_A4_BYTES: usize = STRIPE_A4_ROW_BYTES * CELL_HEIGHT;
+#[repr(C, align(32))]
+struct A4StripeBuffer([u8; STRIPE_A4_BYTES]);
+#[unsafe(link_section = ".axisram")]
+static mut A4_STRIPE_BUFFER: A4StripeBuffer = A4StripeBuffer([0; STRIPE_A4_BYTES]);
+
+
 /// Initialize a 256-color RGB332 palette test:
 /// 8 columns × 32 rows; each entry shows its 8-bit binary index and a color bar.
 pub fn init() {
@@ -414,25 +423,74 @@ pub fn configure_async_renderer() -> bool {
     )
 }
 
+/// Configure DMA2D for a single full-stripe A4 transfer.
+pub fn configure_async_stripe_renderer() -> bool {
+    let cells = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) };
+    let first = cells[0];
+    crate::dma2d::configure_async_a4_stripe(
+        (TEXT_COLUMNS * CELL_WIDTH) as u16,
+        CELL_HEIGHT as u16,
+        (TEXT_COLUMNS * CELL_WIDTH) as u16,
+        first.foreground,
+        first.background,
+    )
+}
+
 /// Begin refilling one inactive stripe. Subsequent glyphs are launched by
 /// service_async_stripe() as DMA2D completion interrupts arrive.
 pub fn begin_async_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
+    use core::sync::atomic::Ordering;
     if buffer.is_null() || stripe_index as usize >= TEXT_ROWS
         || ASYNC_STRIPE_ACTIVE
-            .compare_exchange(0, 1, core::sync::atomic::Ordering::AcqRel,
-                core::sync::atomic::Ordering::Acquire)
+            .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
             .is_err()
     {
         return false;
     }
 
-    ASYNC_STRIPE_BUFFER.store(buffer as u32, core::sync::atomic::Ordering::Relaxed);
-    ASYNC_STRIPE_ROW.store(stripe_index as u32, core::sync::atomic::Ordering::Relaxed);
-    ASYNC_STRIPE_COLUMN.store(0, core::sync::atomic::Ordering::Relaxed);
-    if launch_async_glyph() {
+    let cells = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) };
+    let first = cells[stripe_index as usize * TEXT_COLUMNS];
+    // DMA2D's fixed-color blend uses one foreground/background pair per image.
+    for column in 1..TEXT_COLUMNS {
+        let cell = cells[stripe_index as usize * TEXT_COLUMNS + column];
+        if cell.foreground != first.foreground || cell.background != first.background {
+            ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
+            return false;
+        }
+    }
+
+    if !crate::dma2d::configure_async_a4_stripe(
+        (TEXT_COLUMNS * CELL_WIDTH) as u16,
+        CELL_HEIGHT as u16,
+        (TEXT_COLUMNS * CELL_WIDTH) as u16,
+        first.foreground,
+        first.background,
+    ) {
+        ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
+        return false;
+    }
+
+    // Convert the row-major cell grid into one tightly packed A4 image.
+    // A4 stores the left pixel in the low nibble, matching GLYPHS_A4.
+    let packed = unsafe { core::ptr::addr_of_mut!(A4_STRIPE_BUFFER.0).cast::<u8>() };
+    for glyph_y in 0..CELL_HEIGHT {
+        let output_row = unsafe { packed.add(glyph_y * STRIPE_A4_ROW_BYTES) };
+        for column in 0..TEXT_COLUMNS {
+            let cell = cells[stripe_index as usize * TEXT_COLUMNS + column];
+            let glyph = &GLYPHS_A4[(cell.character - 32) as usize];
+            let source = unsafe { glyph.as_ptr().add(glyph_y * (CELL_WIDTH / 2)) };
+            let destination = unsafe { output_row.add(column * (CELL_WIDTH / 2)) };
+            unsafe { core::ptr::copy_nonoverlapping(source, destination, CELL_WIDTH / 2) };
+        }
+    }
+
+    ASYNC_STRIPE_BUFFER.store(buffer as u32, Ordering::Relaxed);
+    ASYNC_STRIPE_ROW.store(stripe_index as u32, Ordering::Relaxed);
+    let source = unsafe { core::ptr::addr_of!(A4_STRIPE_BUFFER.0).cast::<u8>() };
+    if crate::dma2d::start_async_a4_stripe(source, buffer) {
         true
     } else {
-        ASYNC_STRIPE_ACTIVE.store(0, core::sync::atomic::Ordering::Release);
+        ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
         false
     }
 }
@@ -462,21 +520,9 @@ pub fn service_async_stripe() -> bool {
     if let Some(success) = crate::dma2d::take_async_glyph_result() {
         let row = ASYNC_STRIPE_ROW.load(Ordering::Relaxed) as u16;
         let buffer = ASYNC_STRIPE_BUFFER.load(Ordering::Relaxed) as *mut u16;
+        ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
         if !success {
-            ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
-            draw_stripe(buffer, row);
-            let _ = configure_async_renderer();
-            return true;
-        }
-
-        let next_column = ASYNC_STRIPE_COLUMN.load(Ordering::Relaxed) + 1;
-        if next_column >= TEXT_COLUMNS as u32 {
-            ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
-            return true;
-        }
-        ASYNC_STRIPE_COLUMN.store(next_column, Ordering::Relaxed);
-        if !launch_async_glyph() {
-            ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
+            // Preserve the known-good per-glyph synchronous fallback on error.
             draw_stripe(buffer, row);
             let _ = configure_async_renderer();
         }
