@@ -548,32 +548,3 @@ pub fn service_async_stripe() -> bool {
     true
 }
 
-/// Draw one text stripe through flash-resident A4 glyphs and DMA2D.
-pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) {
-    const FRAMEBUFFER_PITCH: usize = 1920;
-
-    let row = stripe_index as usize;
-    if row >= TEXT_ROWS {
-        return;
-    }
-
-    let cells = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) };
-    // Normal A4/DMA2D rendering for every cell.
-    for column in 0..TEXT_COLUMNS {
-        let cell = cells[row * TEXT_COLUMNS + column];
-        let source = GLYPHS_A4[(cell.character - 32) as usize].as_ptr();
-        let destination = unsafe { buffer.add(column * CELL_WIDTH) };
-
-        let _ = crate::dma2d::blend_a4_glyph_pitched(
-            source,
-            destination,
-            CELL_WIDTH as u16,
-            CELL_HEIGHT as u16,
-            FRAMEBUFFER_PITCH as u16,
-            cell.foreground,
-            cell.background,
-        );
-    }
-
-}
-
