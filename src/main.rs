@@ -3,7 +3,8 @@
 
 mod board;
 mod ltdc;
-mod font;
+mod text;
+mod renderer;
 mod font_data;
 mod demo;
 mod dma2d;
@@ -39,11 +40,11 @@ fn main() -> ! {
     mdma::init();
 
     // Populate the text grid before LTDC starts rendering.
-    font::init();
+    text::init();
     demo::init();
     if rtc_ready {
         if let Some((hours, minutes, seconds)) = rtc::read_time() {
-            font::set_clock_time(hours, minutes, seconds);
+            text::set_clock_time(hours, minutes, seconds);
         }
     }
 
