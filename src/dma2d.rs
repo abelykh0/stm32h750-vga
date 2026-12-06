@@ -109,9 +109,9 @@ pub fn build_async_a4_glyph_command(
         OUTPUT_FORMAT_RGB565,                   // OPFCCR
         0,                                      // BGCMAR
         0,                                      // FGCMAR
-        rgb565_to_rgb565_to_rgb888(background),                     // BGCOLR
+        rgb565_to_rgb888(background),                     // BGCOLR
         INPUT_FORMAT_RGB888,                    // BGPFCCR
-        rgb565_to_rgb565_to_rgb888(foreground),                     // FGCOLR
+        rgb565_to_rgb888(foreground),                     // FGCOLR
         INPUT_FORMAT_A4,                        // FGPFCCR
         0,                                      // BGOR
         0,                                      // BGMAR
