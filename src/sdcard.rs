@@ -299,3 +299,23 @@ pub(crate) fn show_keyboard_key(key: u8) {
         _ => write(9, 97, b"UNKNOWN", AMBER, HEADER),
     }
 }
+
+/// Show temporary USB-device bring-up counters in the spare status row.
+/// Packed fields: IRQ, bus reset, SETUP, transfer-complete, and mounted flag.
+pub(crate) fn show_usb_device_diag(status: u32) {
+    fill_row(11, 18, 110, HEADER);
+    write(11, 18, b"USB DEV", CYAN, HEADER);
+    write(11, 27, b"IRQ", MUTED, HEADER);
+    write_decimal(11, 31, (status & 0xff) as usize, WHITE, HEADER);
+    write(11, 36, b"RST", MUTED, HEADER);
+    write_decimal(11, 40, ((status >> 8) & 0xff) as usize, WHITE, HEADER);
+    write(11, 45, b"SETUP", MUTED, HEADER);
+    write_decimal(11, 51, ((status >> 16) & 0xff) as usize, WHITE, HEADER);
+    write(11, 56, b"XFER", MUTED, HEADER);
+    write_decimal(11, 61, ((status >> 24) & 0x7f) as usize, WHITE, HEADER);
+    if status & 0x8000_0000 != 0 {
+        write(11, 70, b"MOUNTED", GREEN, HEADER);
+    } else {
+        write(11, 70, b"NOT MOUNTED", AMBER, HEADER);
+    }
+}

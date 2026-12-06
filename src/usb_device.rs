@@ -7,6 +7,7 @@ unsafe extern "C" {
     fn stm32_usb_device_init() -> bool;
     fn stm32_usb_device_task();
     fn stm32_usb_device_irq();
+    fn stm32_usb_device_status() -> u32;
 }
 
 /// Configure the same PB14/PB15 AF12 pins used by the USB host implementation.
@@ -83,6 +84,16 @@ pub(crate) fn init(nvic: &mut NVIC) -> bool {
 #[inline]
 pub(crate) fn task() {
     unsafe { stm32_usb_device_task() };
+    let status = unsafe { stm32_usb_device_status() };
+    static mut LAST_STATUS: u32 = u32::MAX;
+    // The foreground loop is the sole writer; update the text overlay only
+    // when one of the USB diagnostic counters changes.
+    unsafe {
+        if LAST_STATUS != status {
+            LAST_STATUS = status;
+            crate::sdcard::show_usb_device_diag(status);
+        }
+    }
 }
 
 #[allow(non_snake_case)]

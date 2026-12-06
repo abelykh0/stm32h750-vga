@@ -7,6 +7,13 @@
 
 uint32_t SystemCoreClock = 480000000UL;
 
+// Temporary bring-up counters: IRQ, bus reset, SETUP packet, transfer complete.
+static volatile uint32_t diag_irq_count;
+static volatile uint32_t diag_reset_count;
+static volatile uint32_t diag_setup_count;
+static volatile uint32_t diag_xfer_count;
+static volatile bool diag_mounted;
+
 enum {
   ITF_NUM_CDC = 0,
   ITF_NUM_CDC_DATA = 1,
@@ -94,6 +101,18 @@ uint16_t const * tud_descriptor_string_cb(uint8_t index, uint16_t langid) {
 }
 
 bool stm32_usb_device_init(void) {
+  // This board's VBUS is externally supplied; do not require the DWC2 VBUS
+  // sensing input for this data-path diagnostic.
+  const tud_configure_param_t cfg = {
+    .dwc2 = {
+      .bm_double_buffered = 0,
+      .vbus_sensing = false
+    }
+  };
+  if (!tud_configure(1, TUD_CFGID_DWC2, &cfg)) {
+    return false;
+  }
+
   const tusb_rhport_init_t rh_init = {
     .role = TUSB_ROLE_DEVICE,
     .speed = TUSB_SPEED_FULL
@@ -115,5 +134,36 @@ void stm32_usb_device_task(void) {
 }
 
 void stm32_usb_device_irq(void) {
+  diag_irq_count++;
   dcd_int_handler(1);
+}
+
+// TinyUSB calls this when DCD events are queued from interrupt context.
+void tud_event_hook_cb(uint8_t rhport, uint32_t eventid, bool in_isr) {
+  (void) rhport;
+  (void) in_isr;
+  switch (eventid) {
+    case DCD_EVENT_BUS_RESET:      diag_reset_count++; break;
+    case DCD_EVENT_SETUP_RECEIVED: diag_setup_count++; break;
+    case DCD_EVENT_XFER_COMPLETE:  diag_xfer_count++; break;
+    default: break;
+  }
+}
+
+void tud_mount_cb(void) {
+  diag_mounted = true;
+}
+
+void tud_umount_cb(void) {
+  diag_mounted = false;
+}
+
+// Packed diagnostic counters: IRQ[7:0], reset[15:8], setup[23:16],
+// transfer[30:24], mounted[31].
+uint32_t stm32_usb_device_status(void) {
+  return (diag_irq_count & 0xffu)
+       | ((diag_reset_count & 0xffu) << 8)
+       | ((diag_setup_count & 0xffu) << 16)
+       | ((diag_xfer_count & 0x7fu) << 24)
+       | (diag_mounted ? 0x80000000u : 0u);
 }
