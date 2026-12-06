@@ -371,12 +371,12 @@ fn LTDC() {
         // Pack the LTDC sequence and target buffer color. The target
         // stripe is derived by the following TIM2 interrupt if this sequence is current.
         let request = (total << 1) | (refill_is_blue as u32);
-        if PENDING_REFILL
-            .compare_exchange(0, request, Ordering::AcqRel, Ordering::Relaxed)
-            .is_err()
-        {
-            REFILL_REQUEST_DROPPED.fetch_add(1, Ordering::Relaxed);
-        }
+        let _ = PENDING_REFILL.compare_exchange(
+            0,
+            request,
+            Ordering::AcqRel,
+            Ordering::Relaxed,
+        );
 
         // The line-22 event starts TIM2. Its compare commits CFBAR during
         // the following line's horizontal blanking, before that line's
