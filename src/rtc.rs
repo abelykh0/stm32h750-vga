@@ -72,8 +72,24 @@ pub fn initialize() -> bool {
     if !calendar_initialized {
         // Initialize midnight, 2001-01-01 (Monday; Monday = 1).
         // The year must be nonzero for the hardware INITS flag to latch.
-        rtc.tr.write(|w| unsafe { w.bits(0) });
-        rtc.dr.write(|w| unsafe { w.bits((1 << 13) | (1 << 8) | (1 << 16) | 1) });
+        rtc.tr.write(|w| {
+            w.pm().clear_bit()
+                .ht().bits(0)
+                .hu().bits(0)
+                .mnt().bits(0)
+                .mnu().bits(0)
+                .st().bits(0)
+                .su().bits(0)
+        });
+        rtc.dr.write(|w| {
+            w.yt().bits(0)
+                .yu().bits(0)
+                .wdu().bits(1)
+                .mt().clear_bit()
+                .mu().bits(1)
+                .dt().bits(0)
+                .du().bits(1)
+        });
     }
 
     rtc.isr.modify(|_, w| w.init().clear_bit());
@@ -90,7 +106,7 @@ pub fn initialize() -> bool {
 
 #[inline]
 fn write_protection_key(rtc: &pac::rtc::RegisterBlock, key: u8) {
-    rtc.wpr.write(|w| unsafe { w.bits(key as u32) });
+    rtc.wpr.write(|w| w.key().bits(key));
 }
 
 fn decode_bcd(value: u32) -> Option<u8> {
