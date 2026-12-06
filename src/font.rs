@@ -135,17 +135,13 @@ pub fn begin_mdma_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
         let cell = cells[row * TEXT_COLUMNS + column];
         let source = GLYPHS_A4[cell.character as usize].as_ptr();
         let destination = buffer.wrapping_add(column * CELL_WIDTH);
-        let command = crate::dma2d::build_async_a4_glyph_command(
+        if !crate::mdma::prepare_glyph(
+            column,
             source,
             destination,
-            CELL_WIDTH as u16,
-            CELL_HEIGHT as u16,
-            1920,
-            cell.foreground,
-            cell.background,
-            column + 1 == TEXT_COLUMNS,
-        );
-        if !crate::mdma::prepare_command(column, &command) {
+            crate::dma2d::rgb565_to_rgb888(cell.foreground),
+            crate::dma2d::rgb565_to_rgb888(cell.background),
+        ) {
             ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
             return false;
         }
