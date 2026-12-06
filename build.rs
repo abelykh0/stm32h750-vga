@@ -46,6 +46,18 @@ fn instrument_tinyusb_hcd(tinyusb: &Path) {
     let path = tinyusb.join("src/portable/synopsys/dwc2/hcd_dwc2.c");
     let mut source = fs::read_to_string(&path).expect("failed to read TinyUSB DWC2 host source");
     if source.contains("stm32_usb_host_diag(10);") {
+        // Upgrade a previously instrumented source in a reused Cargo OUT_DIR.
+        if !source.contains("AVALOEN | AVALOVAL") {
+            let marker = "stm32_usb_host_diag(14);";
+            let count = source.matches(marker).count();
+            assert_eq!(count, 1, "expected one host-mode diagnostic marker, found {count}");
+            source = source.replacen(
+                marker,
+                "stm32_usb_host_diag(14);\\n  // Board has no OTG_FS VBUS-sense connection: force A-session-valid.\\n  // This does not source +5 V; the connector still needs real VBUS.\\n  dwc2->gotgctl |= (1u << 4) | (1u << 5); // AVALOEN | AVALOVAL",
+                1,
+            );
+            fs::write(path, source).expect("failed to update instrumented TinyUSB DWC2 host source");
+        }
         return;
     }
 
