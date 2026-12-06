@@ -1,7 +1,7 @@
 //! Temporary USB CDC device test using OTG_HS1's integrated Full-Speed PHY.
 
 use cortex_m::peripheral::NVIC;
-use stm32h7xx_hal::pac;
+use stm32h7xx_hal::{interrupt, pac};
 
 unsafe extern "C" {
     fn stm32_usb_device_init() -> bool;
@@ -36,6 +36,21 @@ fn configure_usb_hs1_pins() {
 
 /// Enable OTG_HS1 and start TinyUSB in device mode.
 pub(crate) fn init(nvic: &mut NVIC) -> bool {
+    // The integrated PHY requires the USB supply detector to report ready.
+    let pwr = unsafe { &*pac::PWR::ptr() };
+    pwr.cr3.modify(|_, w| w.usb33den().set_bit());
+    let mut usb_supply_ready = false;
+    for _ in 0..1_000_000 {
+        if pwr.cr3.read().usb33rdy().bit_is_set() {
+            usb_supply_ready = true;
+            break;
+        }
+        core::hint::spin_loop();
+    }
+    if !usb_supply_ready {
+        return false;
+    }
+
     configure_usb_hs1_pins();
 
     let rcc = unsafe { &*pac::RCC::ptr() };
@@ -71,7 +86,7 @@ pub(crate) fn task() {
 }
 
 #[allow(non_snake_case)]
-#[stm32h7xx_hal::interrupt]
+#[interrupt]
 fn OTG_HS() {
     unsafe { stm32_usb_device_irq() };
 }
