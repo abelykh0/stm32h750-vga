@@ -96,14 +96,16 @@ fn instrument_tinyusb_dcd(tinyusb: &Path) {
     );
     source = source.replace(
         "dwc2->dctl, dwc2->gahbcfg);",
-        "dwc2->dctl, dwc2->gahbcfg, dwc2->epout[0].doepctl,\n      dwc2->epout[0].doeptsiz, dwc2->epin[0].diepctl, dwc2->stm32_gccfg);",
+        "dwc2->dctl, dwc2->gahbcfg, dwc2->epout[0].doepctl,\n      dwc2->epout[0].doeptsiz, dwc2->epin[0].diepctl, USB1_OTG_HS->GCCFG);",
     );
     source = source.replace(
         "stm32_usb_device_core_diag(dwc2->gintsts, gintmask, dwc2->dsts);",
         "stm32_usb_device_core_diag(dwc2->gintsts, gintmask, dwc2->dsts,\n      dwc2->grxfsiz, dwc2->gusbcfg, dwc2->gotgctl,\n      dwc2->dctl, dwc2->gahbcfg);",
     );
 
-    let declaration = r#"#include "tusb_option.h""#;
+    let declaration = r#"#include "tusb_option.h"
+
+#include "stm32h750xx.h""#;
     if !source.contains("extern void stm32_usb_device_rx_diag(uint32_t status);") {
         let count = source.matches(declaration).count();
         assert_eq!(count, 1, "expected one TinyUSB DCD include insertion point, found {count}");
@@ -194,7 +196,7 @@ extern void stm32_usb_device_core_diag(uint32_t raw_status, uint32_t mask, uint3
         assert_eq!(count, 1, "expected one bus-reset handler call, found {count}");
         source = source.replacen(
             reset_target,
-            "    handle_bus_reset(rhport);\n    // Post-reset snapshot: TinyUSB has now configured GRXFSIZ and EP0.\n    stm32_usb_device_core_diag(dwc2->gintsts, dwc2->gintmsk, dwc2->dsts,\n        dwc2->grxfsiz, dwc2->gusbcfg, dwc2->gotgctl,\n        dwc2->dctl, dwc2->gahbcfg, dwc2->epout[0].doepctl,\n        dwc2->epout[0].doeptsiz, dwc2->epin[0].diepctl, dwc2->stm32_gccfg);",
+            "    handle_bus_reset(rhport);\n    // Post-reset snapshot: TinyUSB has now configured GRXFSIZ and EP0.\n    stm32_usb_device_core_diag(dwc2->gintsts, dwc2->gintmsk, dwc2->dsts,\n        dwc2->grxfsiz, dwc2->gusbcfg, dwc2->gotgctl,\n        dwc2->dctl, dwc2->gahbcfg, dwc2->epout[0].doepctl,\n        dwc2->epout[0].doeptsiz, dwc2->epin[0].diepctl, USB1_OTG_HS->GCCFG);",
             1,
         );
     }
