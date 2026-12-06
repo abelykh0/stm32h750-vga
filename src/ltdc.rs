@@ -333,15 +333,16 @@ fn TIM2() {
         // never from the foreground loop. The CFBAR commit above stays first.
         crate::ltdc::service_buffer_updates();
 
-        // Sample foreground benchmark throughput once per confirmed RTC second.
-        // Its calibrated baseline represents uninterrupted CPU capacity.
+        // CPU utilization uses DWT only; sample approximately every 100 ms.
+        if let Some(free_percent) = crate::cpu::sample_free_percent() {
+            crate::font::set_cpu_free_percent(free_percent);
+        }
+
+        // RTC remains responsible only for the displayed wall clock.
         if RTC_READY.load(Ordering::Relaxed) != 0 {
             if let Some((hours, minutes, seconds, _day, _month, _year)) =
                 crate::rtc::calendar_second_boundary()
             {
-                if let Some(free_percent) = crate::cpu::sample_free_percent() {
-                    crate::font::set_cpu_free_percent(free_percent);
-                }
                 crate::font::set_clock_time(hours, minutes, seconds);
             }
         }
