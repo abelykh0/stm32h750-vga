@@ -374,6 +374,7 @@ pub(crate) fn show_usb_device_irq_diag(values: [u32; 8]) {
 pub(crate) fn show_usb_device_core_diag(
     raw_status: u32, mask: u32, dsts: u32, rxfsiz: u32, gusbcfg: u32,
     gotgctl: u32, dctl: u32, gahbcfg: u32,
+    doepctl0: u32, doeptsiz0: u32, diepctl0: u32, gccfg: u32,
 ) {
     fill_row(13, 18, 110, HEADER);
     write(13, 18, b"GINT", MUTED, HEADER);
@@ -396,4 +397,16 @@ pub(crate) fn show_usb_device_core_diag(
     write_hex(15, 42, dctl, WHITE, HEADER);
     write(15, 53, b"GAHBCFG", MUTED, HEADER);
     write_hex(15, 61, gahbcfg, WHITE, HEADER);
+
+    fill_row(18, 18, 110, HEADER);
+    write(18, 18, b"DOEPCTL0", MUTED, HEADER);
+    write_hex(18, 27, doepctl0, WHITE, HEADER);
+    write(18, 40, b"DOEPTSIZ0", MUTED, HEADER);
+    write_hex(18, 50, doeptsiz0, WHITE, HEADER);
+
+    fill_row(19, 18, 110, HEADER);
+    write(19, 18, b"DIEPCTL0", MUTED, HEADER);
+    write_hex(19, 27, diepctl0, WHITE, HEADER);
+    write(19, 40, b"GCCFG", MUTED, HEADER);
+    write_hex(19, 46, gccfg, WHITE, HEADER);
 }
