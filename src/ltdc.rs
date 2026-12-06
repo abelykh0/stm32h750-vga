@@ -333,7 +333,8 @@ fn TIM2() {
         // never from the foreground loop. The CFBAR commit above stays first.
         crate::ltdc::service_buffer_updates();
 
-        // CPU utilization uses DWT only; sample approximately every 100 ms.
+        // Optional CPU measurement uses DWT only; it is absent from default builds.
+        #[cfg(feature = "cpu-measurement")]
         if let Some(free_percent) = crate::cpu::sample_free_percent() {
             crate::font::set_cpu_free_percent(free_percent);
         }
