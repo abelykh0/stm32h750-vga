@@ -132,8 +132,6 @@ bool stm32_usb_device_init(void) {
 }
 
 void stm32_usb_device_task(void) {
-  // Poll the DWC2 interrupt status in foreground instead of using the NVIC.
-  dcd_int_handler(1);
   tud_task_ext(1, false);
 
   if (tud_cdc_available()) {
