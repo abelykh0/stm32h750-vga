@@ -94,6 +94,10 @@ fn instrument_tinyusb_dcd(tinyusb: &Path) {
         "uint32_t rxfsiz, uint32_t gusbcfg, uint32_t gccfg, uint32_t gotgctl,",
         "uint32_t rxfsiz, uint32_t gusbcfg, uint32_t gotgctl,",
     );
+    source = source.replace(
+        "stm32_usb_device_core_diag(dwc2->gintsts, gintmask, dwc2->dsts);",
+        "stm32_usb_device_core_diag(dwc2->gintsts, gintmask, dwc2->dsts,\\n      dwc2->grxfsiz, dwc2->gusbcfg, dwc2->gotgctl,\\n      dwc2->dctl, dwc2->gahbcfg);",
+    );
 
     let declaration = r#"#include "tusb_option.h""#;
     if !source.contains("extern void stm32_usb_device_rx_diag(uint32_t status);") {
