@@ -1,10 +1,23 @@
 MEMORY
 {
-  FLASH  : ORIGIN = 0x08000000, LENGTH = 128K
+  FLASH   : ORIGIN = 0x08000000, LENGTH = 128K
+
+  /* Tightly-coupled memories: CPU-accessible, not general-purpose DMA RAM. */
+  ITCM    : ORIGIN = 0x00000000, LENGTH = 64K
   /* CPU stack and ordinary .data/.bss remain in DTCM. */
-  RAM    : ORIGIN = 0x20000000, LENGTH = 128K
-  /* LTDC can fetch framebuffer data from AXI SRAM. */
+  RAM     : ORIGIN = 0x20000000, LENGTH = 128K
+
+  /* AXI SRAM: LTDC framebuffer stripes and graphics data. */
   AXISRAM : ORIGIN = 0x24000000, LENGTH = 512K
+
+  /* D2-domain AHB SRAM: accessible to system bus masters and suitable for DMA. */
+  SRAM1   : ORIGIN = 0x30000000, LENGTH = 128K
+  SRAM2   : ORIGIN = 0x30020000, LENGTH = 128K
+  SRAM3   : ORIGIN = 0x30040000, LENGTH = 32K
+
+  /* D3-domain SRAM and backup SRAM. */
+  SRAM4   : ORIGIN = 0x38000000, LENGTH = 64K
+  BKPSRAM : ORIGIN = 0x38800000, LENGTH = 4K
 }
 
 SECTIONS
