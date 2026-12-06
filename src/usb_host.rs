@@ -160,7 +160,7 @@ pub(crate) fn init(nvic: &mut NVIC) -> bool {
     crate::sdcard::show_usb_host_stage(if initialized { 3 } else { 5 });
     if initialized {
         unsafe {
-            NVIC::unpend(pac::Interrupt::OTG_HS);
+            NVIC::unpend(pac::Interrupt::OTG_FS);
             NVIC::unmask(pac::Interrupt::OTG_HS);
         }
     }
