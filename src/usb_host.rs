@@ -153,7 +153,7 @@ pub(crate) fn init(nvic: &mut NVIC) -> bool {
     unsafe {
         nvic.set_priority(pac::Interrupt::OTG_FS, 3);
         NVIC::unpend(pac::Interrupt::OTG_FS);
-        NVIC::mask(pac::Interrupt::OTG_HS);
+        NVIC::mask(pac::Interrupt::OTG_FS);
     }
 
     let initialized = unsafe { stm32_usb_host_init() };
