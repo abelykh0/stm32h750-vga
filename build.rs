@@ -72,8 +72,8 @@ fn instrument_tinyusb_hcd(tinyusb: &Path) {
                 "stm32_usb_host_diag(14);\n  // Board has no OTG_FS VBUS-sense connection: force A-session-valid.\n  // This does not source +5 V; the connector still needs real VBUS.\n  dwc2->gotgctl |= (1u << 4) | (1u << 5); // AVALOEN | AVALOVAL",
                 1,
             );
-            fs::write(path, source).expect("failed to update instrumented TinyUSB DWC2 host source");
         }
+        fs::write(path, source).expect("failed to update instrumented TinyUSB DWC2 host source");
         return;
     }
 
