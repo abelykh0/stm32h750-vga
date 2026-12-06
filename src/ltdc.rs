@@ -90,7 +90,7 @@ fn prepare_framebuffers() -> (u32, u32) {
 
     // Layout: [red: 24 rows][blue: 24 rows], with no guard rows.
     let red = storage;
-    let blue = unsafe { red.add(STRIPE_BUFFER_SIZE) };
+    let blue = unsafe { red.wrapping_add(STRIPE_BUFFER_SIZE) };
 
     let _ = crate::font::configure_async_renderer();
 
