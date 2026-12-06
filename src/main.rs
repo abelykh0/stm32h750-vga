@@ -11,6 +11,9 @@ mod dma2d;
 mod mdma;
 mod rtc;
 mod sdcard;
+#[cfg(feature = "usb-device-test")]
+mod usb_device;
+#[cfg(not(feature = "usb-device-test"))]
 mod usb_host;
 #[cfg(feature = "cpu-measurement")]
 mod cpu;
@@ -19,8 +22,6 @@ use cortex_m_rt::entry;
 use panic_halt as _;
 use stm32h7xx_hal::pac;
 
-// Temporarily disable USB host startup while validating VGA output.
-const ENABLE_USB_KEYBOARD: bool = true;
 const ENABLE_DEMO_SCREEN: bool = false;
 
 #[entry]
@@ -51,14 +52,12 @@ fn main() -> ! {
     if ENABLE_DEMO_SCREEN {
         demo::init();
     }
-    // Keep RTC initialization, but omit its text overlay during the plain-screen test.
-
 
     // Calibrate only when the optional foreground-throughput measurement is enabled.
     #[cfg(feature = "cpu-measurement")]
     cpu::calibrate();
 
-    // SDMMC1 mounts the read-only TF-card filesystem before display interrupts start.
+    // Initialize video before USB so the display is already running during USB bring-up.
     let _led = ltdc::init(
         dp.GPIOA,
         dp.GPIOB,
@@ -72,21 +71,23 @@ fn main() -> ! {
         &mut core.NVIC,
     );
 
-    // Reintroduce USB controller/host initialization only. Keep TinyUSB's
-    // foreground task paused for this test so initialization and enumeration
-    // can be isolated. Diagnostic stage remains visible in the VGA header.
-    // USB IRQ priority remains 3, below TIM2 (0), LTDC (1), and DMA2D (2).
-    let usb_host_ready = ENABLE_USB_KEYBOARD && usb_host::init(&mut core.NVIC);
+    #[cfg(feature = "usb-device-test")]
+    let usb_ready = usb_device::init(&mut core.NVIC);
+    #[cfg(not(feature = "usb-device-test"))]
+    let usb_ready = usb_host::init(&mut core.NVIC);
 
-    // Run TinyUSB's non-blocking host task only after the host core initializes.
-    // This enables enumeration and boot-keyboard detection without touching VGA IRQs.
     #[cfg(not(feature = "cpu-measurement"))]
     loop {
-        if usb_host_ready {
-            usb_host::task();
+        if usb_ready {
+            #[cfg(feature = "usb-device-test")]
+            usb_device::task();
 
-            while let Some(key) = usb_host::take_key_event() {
-                sdcard::show_keyboard_key(key);
+            #[cfg(not(feature = "usb-device-test"))]
+            {
+                usb_host::task();
+                while let Some(key) = usb_host::take_key_event() {
+                    sdcard::show_keyboard_key(key);
+                }
             }
         } else {
             core::hint::spin_loop();

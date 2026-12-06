@@ -8,8 +8,9 @@ build = "build.rs"
 cc = "1.2.0"
 
 [features]
-default = []
+default = ["usb-device-test"]
 cpu-measurement = []
+usb-device-test = []
 
 [dependencies]
 cortex-m = "0.7.7"

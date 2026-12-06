@@ -42,7 +42,6 @@ fn checkout_repo(url: &str, revision: &str, destination: &Path) {
     }
 }
 
-
 fn instrument_tinyusb_hcd(tinyusb: &Path) {
     let path = tinyusb.join("src/portable/synopsys/dwc2/hcd_dwc2.c");
     let mut source = fs::read_to_string(&path).expect("failed to read TinyUSB DWC2 host source");
@@ -71,7 +70,6 @@ fn instrument_tinyusb_hcd(tinyusb: &Path) {
             "stm32_usb_host_diag(13);\n  while ((dwc2->gintsts & GINTSTS_CMOD) != GINTSTS_CMODE_HOST) {}\n  stm32_usb_host_diag(14);",
             "host-mode transition",
         ),
-
     ];
 
     for (old, new, label) in replacements {
@@ -88,7 +86,10 @@ fn main() {
     println!("cargo:rerun-if-changed=csrc/usb_host/tusb_config.h");
     println!("cargo:rerun-if-changed=csrc/usb_host/tusb_port.c");
     println!("cargo:rerun-if-changed=csrc/usb_host/system_clock.h");
+    println!("cargo:rerun-if-changed=csrc/usb_device/tusb_port.c");
+    println!("cargo:rerun-if-env-changed=CARGO_FEATURE_USB_DEVICE_TEST");
 
+    let usb_device_test = env::var_os("CARGO_FEATURE_USB_DEVICE_TEST").is_some();
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR not set"));
     let deps = out_dir.join("usb-deps");
     fs::create_dir_all(&deps).expect("failed to create USB dependency directory");
@@ -109,8 +110,11 @@ fn main() {
         &cmsis_device,
     );
 
-    // Instrument the pinned TinyUSB DWC2 host initialization during hardware bring-up.
-    instrument_tinyusb_hcd(&tinyusb);
+    // Host diagnostics are injected only into the host-mode build.
+    if !usb_device_test {
+        instrument_tinyusb_hcd(&tinyusb);
+    }
+
     checkout_repo(
         "https://github.com/ARM-software/CMSIS_5.git",
         CMSIS_CORE_REV,
@@ -136,14 +140,28 @@ fn main() {
         .flag_if_supported("-fdata-sections")
         .warnings(false)
         .file(tinyusb.join("src/tusb.c"))
-        .file(tinyusb.join("src/common/tusb_fifo.c"))
-        .file(tinyusb.join("src/host/usbh.c"))
-        .file(tinyusb.join("src/host/hub.c"))
-        .file(tinyusb.join("src/class/hid/hid_host.c"))
-        .file(tinyusb.join("src/portable/synopsys/dwc2/dwc2_common.c"))
-        .file(tinyusb.join("src/portable/synopsys/dwc2/hcd_dwc2.c"))
-        .file("csrc/usb_host/tusb_port.c")
-        .compile("tinyusb_host");
+        .file(tinyusb.join("src/common/tusb_fifo.c"));
+
+    if usb_device_test {
+        build
+            .define("USB_DEVICE_TEST", None)
+            .file(tinyusb.join("src/device/usbd.c"))
+            .file(tinyusb.join("src/device/usbd_control.c"))
+            .file(tinyusb.join("src/class/cdc/cdc_device.c"))
+            .file(tinyusb.join("src/portable/synopsys/dwc2/dwc2_common.c"))
+            .file(tinyusb.join("src/portable/synopsys/dwc2/dcd_dwc2.c"))
+            .file("csrc/usb_device/tusb_port.c");
+    } else {
+        build
+            .file(tinyusb.join("src/host/usbh.c"))
+            .file(tinyusb.join("src/host/hub.c"))
+            .file(tinyusb.join("src/class/hid/hid_host.c"))
+            .file(tinyusb.join("src/portable/synopsys/dwc2/dwc2_common.c"))
+            .file(tinyusb.join("src/portable/synopsys/dwc2/hcd_dwc2.c"))
+            .file("csrc/usb_host/tusb_port.c");
+    }
+
+    build.compile("tinyusb");
 
     println!("cargo:rerun-if-changed={}", tinyusb.join("src").display());
     println!("cargo:rerun-if-changed={}", cmsis_device.join("Include").display());
