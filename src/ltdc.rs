@@ -247,10 +247,6 @@ pub fn init(
         Err(_) => crate::sdcard::show_mount_error(),
     }
 
-    // Initialize USB after the data pins are configured and before video IRQs.
-    let usb_host_ready = crate::usb_host::init(nvic);
-    crate::sdcard::show_usb_host_status(usb_host_ready, false);
-
     // PE3 is the board LED
     let led = gpioe.pe3.into_push_pull_output();
 

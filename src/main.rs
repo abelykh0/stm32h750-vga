@@ -68,6 +68,11 @@ fn main() -> ! {
         &mut core.NVIC,
     );
 
+    // Start USB only after LTDC and its timing-critical video interrupts are running.
+    // USB remains at priority 3, below TIM2 (0), LTDC (1), and DMA2D (2).
+    let usb_host_ready = usb_host::init(&mut core.NVIC);
+    sdcard::show_usb_host_status(usb_host_ready, false);
+
     // The default foreground loop services USB only; VGA work remains interrupt-driven.
     #[cfg(not(feature = "cpu-measurement"))]
     loop {
