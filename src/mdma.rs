@@ -87,7 +87,7 @@ pub fn prepare_command(index: usize, command: &[u32; COMMAND_WORDS]) -> bool {
     if index >= GLYPHS_PER_STRIPE {
         return false;
     }
-    let commands = unsafe { core::ptr::addr_of_mut!(COMMANDS.0).cast::<u32>() };
+    let commands = core::ptr::addr_of_mut!(COMMANDS.0).cast::<u32>();
     unsafe {
         copy_nonoverlapping(
             command.as_ptr(),
@@ -114,13 +114,13 @@ pub fn arm_glyph_chain() -> bool {
 
     // Each node loads the next command and switches MDMA to DMA2D_TC requests.
     for glyph in 1..GLYPHS_PER_STRIPE {
-        let node = unsafe { nodes.wrapping_add(glyph - 1) };
+        let node = nodes.wrapping_add(glyph - 1);
         let next = if glyph + 1 < GLYPHS_PER_STRIPE {
-            unsafe { nodes.wrapping_add(glyph) as u32 }
+            nodes.wrapping_add(glyph) as u32
         } else {
             0
         };
-        let command = unsafe { commands.wrapping_add(glyph * COMMAND_WORDS) };
+        let command = commands.wrapping_add(glyph * COMMAND_WORDS);
         let words = [
             MDMA_TCR_HARDWARE,                 // CTCR
             COMMAND_BYTES as u32,              // CBNDTR
