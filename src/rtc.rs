@@ -110,9 +110,7 @@ fn write_protection_key(rtc: &pac::rtc::RegisterBlock, key: u8) {
     rtc.wpr.write(|w| w.key().bits(key));
 }
 
-fn decode_bcd(value: u32) -> Option<u8> {
-    let units = (value & 0x0F) as u8;
-    let tens = ((value >> 4) & 0x0F) as u8;
+fn decode_bcd(tens: u8, units: u8) -> Option<u8> {
     if units > 9 || tens > 9 {
         return None;
     }
@@ -123,16 +121,16 @@ fn decode_bcd(value: u32) -> Option<u8> {
 fn read_calendar() -> Option<(u8, u8, u8, u8, u8, u8)> {
     let rtc = unsafe { &*pac::RTC::ptr() };
     // RM0433 shadow-register sequence: SSR, TR, then DR releases the lock.
-    let _subsecond = rtc.ssr.read().bits();
-    let time = rtc.tr.read().bits();
-    let date = rtc.dr.read().bits();
+    let _subsecond = rtc.ssr.read().ss().bits();
+    let time = rtc.tr.read();
+    let date = rtc.dr.read();
 
-    let seconds = decode_bcd(time & 0x7F)?;
-    let minutes = decode_bcd((time >> 8) & 0x7F)?;
-    let hours = decode_bcd((time >> 16) & 0x3F)?;
-    let day = decode_bcd(date & 0x3F)?;
-    let month = decode_bcd((date >> 8) & 0x1F)?;
-    let year = decode_bcd((date >> 16) & 0xFF)?;
+    let seconds = decode_bcd(time.st().bits(), time.su().bits())?;
+    let minutes = decode_bcd(time.mnt().bits(), time.mnu().bits())?;
+    let hours = decode_bcd(time.ht().bits(), time.hu().bits())?;
+    let day = decode_bcd(date.dt().bits(), date.du().bits())?;
+    let month = decode_bcd(date.mt().bits(), date.mu().bits())?;
+    let year = decode_bcd(date.yt().bits(), date.yu().bits())?;
 
     if hours >= 24 || minutes >= 60 || seconds >= 60
         || day == 0 || day > 31 || month == 0 || month > 12
