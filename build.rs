@@ -67,7 +67,7 @@ fn instrument_tinyusb_hcd(tinyusb: &Path) {
         ),
         (
             "while ((dwc2->gintsts & GINTSTS_CMOD) != GINTSTS_CMODE_HOST) {}",
-            "stm32_usb_host_diag(13);\n  while ((dwc2->gintsts & GINTSTS_CMOD) != GINTSTS_CMODE_HOST) {}\n  stm32_usb_host_diag(14);",
+            "stm32_usb_host_diag(13);\n  while ((dwc2->gintsts & GINTSTS_CMOD) != GINTSTS_CMODE_HOST) {}\n  stm32_usb_host_diag(14);\n  // Board has no OTG_FS VBUS-sense connection: force A-session-valid.\n  // This does not source +5 V; the connector still needs real VBUS.\n  dwc2->gotgctl |= (1u << 4) | (1u << 5); // AVALOEN | AVALOVAL",
             "host-mode transition",
         ),
     ];
