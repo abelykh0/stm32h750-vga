@@ -337,13 +337,42 @@ pub(crate) fn show_usb_device_rx_diag(count: u32, raw: u32) {
     write_decimal(12, 60, byte_count as usize, WHITE, HEADER);
 }
 
-/// Show raw DWC2 global interrupt status, mask, and device status.
-pub(crate) fn show_usb_device_core_diag(raw_status: u32, mask: u32, dsts: u32) {
+fn write_hex(row: usize, column: usize, value: u32, foreground: u16, background: u16) {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut bytes = [b'0'; 8];
+    for (index, byte) in bytes.iter_mut().enumerate() {
+        let shift = (7 - index) * 4;
+        *byte = HEX[((value >> shift) & 0x0f) as usize];
+    }
+    write(row, column, &bytes, foreground, background);
+}
+
+/// Show raw DWC2 global interrupt and PHY/controller configuration registers.
+pub(crate) fn show_usb_device_core_diag(
+    raw_status: u32, mask: u32, dsts: u32, rxfsiz: u32, gusbcfg: u32,
+    gccfg: u32, gotgctl: u32, dctl: u32, gahbcfg: u32,
+) {
     fill_row(13, 18, 110, HEADER);
     write(13, 18, b"GINT", MUTED, HEADER);
-    write_decimal(13, 23, raw_status as usize, WHITE, HEADER);
-    write(13, 35, b"MASK", MUTED, HEADER);
-    write_decimal(13, 40, mask as usize, WHITE, HEADER);
-    write(13, 53, b"DSTS", MUTED, HEADER);
-    write_decimal(13, 58, dsts as usize, WHITE, HEADER);
+    write_hex(13, 23, raw_status, WHITE, HEADER);
+    write(13, 33, b"MASK", MUTED, HEADER);
+    write_hex(13, 38, mask, WHITE, HEADER);
+    write(13, 48, b"DSTS", MUTED, HEADER);
+    write_hex(13, 53, dsts, WHITE, HEADER);
+
+    fill_row(14, 18, 110, HEADER);
+    write(14, 18, b"RXFSIZ", MUTED, HEADER);
+    write_hex(14, 25, rxfsiz, WHITE, HEADER);
+    write(14, 36, b"GUSBCFG", MUTED, HEADER);
+    write_hex(14, 44, gusbcfg, WHITE, HEADER);
+    write(14, 55, b"GCCFG", MUTED, HEADER);
+    write_hex(14, 61, gccfg, WHITE, HEADER);
+
+    fill_row(15, 18, 110, HEADER);
+    write(15, 18, b"GOTGCTL", MUTED, HEADER);
+    write_hex(15, 26, gotgctl, WHITE, HEADER);
+    write(15, 37, b"DCTL", MUTED, HEADER);
+    write_hex(15, 42, dctl, WHITE, HEADER);
+    write(15, 53, b"GAHBCFG", MUTED, HEADER);
+    write_hex(15, 61, gahbcfg, WHITE, HEADER);
 }
