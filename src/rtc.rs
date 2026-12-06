@@ -129,7 +129,7 @@ fn read_calendar() -> Option<(u8, u8, u8, u8, u8, u8)> {
     let minutes = decode_bcd(time.mnt().bits(), time.mnu().bits())?;
     let hours = decode_bcd(time.ht().bits(), time.hu().bits())?;
     let day = decode_bcd(date.dt().bits(), date.du().bits())?;
-    let month = decode_bcd(date.mt().bits(), date.mu().bits())?;
+    let month = decode_bcd(date.mt().bit() as u8, date.mu().bits())?;
     let year = decode_bcd(date.yt().bits(), date.yu().bits())?;
 
     if hours >= 24 || minutes >= 60 || seconds >= 60
