@@ -35,7 +35,7 @@ const OUTPUT_FORMAT_RGB565: u32 = 0b0010;
 
 #[inline]
 fn register(offset: usize) -> *mut u32 {
-    unsafe { (pac::DMA2D::ptr() as *mut u8).add(offset).cast::<u32>() }
+    (pac::DMA2D::ptr() as *mut u8).wrapping_add(offset).cast::<u32>()
 }
 
 #[inline]
