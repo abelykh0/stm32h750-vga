@@ -83,19 +83,10 @@ pub fn set_clock_time(hours: u8, minutes: u8, seconds: u8) {
     }
 }
 
-/// Read a snapshot of one text row for DMA command preparation.
-///
-/// The caller must ensure text updates do not race this copy. Current writes
-/// are performed by the same interrupt-driven display flow as stripe rendering.
-pub(crate) fn row_snapshot(row: usize) -> Option<[TextCell; TEXT_COLUMNS]> {
-    if row >= TEXT_ROWS {
-        return None;
-    }
-    let mut snapshot = [EMPTY_CELL; TEXT_COLUMNS];
+/// Read one cell for DMA command preparation.
+pub(crate) fn cell_at(index: usize) -> TextCell {
     let cells = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) };
-    let start = row * TEXT_COLUMNS;
-    snapshot.copy_from_slice(&cells[start..start + TEXT_COLUMNS]);
-    Some(snapshot)
+    cells[index]
 }
 
 /// Read the initial cell colors used to configure the fixed-format glyph pipeline.
