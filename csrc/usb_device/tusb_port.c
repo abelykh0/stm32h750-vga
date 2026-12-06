@@ -121,7 +121,7 @@ bool stm32_usb_device_init(void) {
       .vbus_sensing = false
     }
   };
-  if (!tud_configure(1, TUD_CFGID_DWC2, &cfg)) {
+  if (!tud_configure(0, TUD_CFGID_DWC2, &cfg)) {
     return false;
   }
 
@@ -129,11 +129,11 @@ bool stm32_usb_device_init(void) {
     .role = TUSB_ROLE_DEVICE,
     .speed = TUSB_SPEED_FULL
   };
-  return tud_rhport_init(1, &rh_init);
+  return tud_rhport_init(0, &rh_init);
 }
 
 void stm32_usb_device_task(void) {
-  tud_task_ext(1, false);
+  tud_task_ext(0, false);
 
   if (tud_cdc_available()) {
     uint8_t buffer[64];
@@ -147,7 +147,7 @@ void stm32_usb_device_task(void) {
 
 void stm32_usb_device_irq(void) {
   diag_irq_count++;
-  dcd_int_handler(1);
+  dcd_int_handler(0);
 }
 
 
