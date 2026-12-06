@@ -89,14 +89,16 @@ fn instrument_tinyusb_dcd(tinyusb: &Path) {
         return;
     }
 
-    let declaration = "#include \\"tusb_option.h\\"";
-    let declaration_with_hook = "#include \\"tusb_option.h\\"\\n\\nextern void stm32_usb_device_rx_diag(uint32_t status);";
+    let declaration = r#"#include "tusb_option.h""#;
+    let declaration_with_hook = r#"#include "tusb_option.h"
+
+extern void stm32_usb_device_rx_diag(uint32_t status);"#;
     let count = source.matches(declaration).count();
     assert_eq!(count, 1, "expected one TinyUSB DCD include insertion point, found {count}");
     source = source.replacen(declaration, declaration_with_hook, 1);
 
     let target = "  const uint8_t epnum = grxstsp.ep_ch_num;";
-    let replacement = "  const uint8_t epnum = grxstsp.ep_ch_num;\\n  stm32_usb_device_rx_diag(grxstsp.value);";
+    let replacement = "  const uint8_t epnum = grxstsp.ep_ch_num;\n  stm32_usb_device_rx_diag(grxstsp.value);";
     let count = source.matches(target).count();
     assert_eq!(count, 1, "expected one TinyUSB RX status insertion point, found {count}");
     source = source.replacen(target, replacement, 1);
