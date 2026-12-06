@@ -78,12 +78,7 @@ pub(crate) fn init(nvic: &mut NVIC) -> bool {
     }
 
     let initialized = unsafe { stm32_usb_device_init() };
-    if initialized {
-        unsafe {
-            NVIC::unpend(pac::Interrupt::OTG_HS);
-            NVIC::unmask(pac::Interrupt::OTG_HS);
-        }
-    }
+    // Poll DWC2 from the foreground USB task; keep its NVIC line masked.
     initialized
 }
 
