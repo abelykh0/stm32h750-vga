@@ -1,11 +1,11 @@
 #ifndef TUSB_CONFIG_H_
 #define TUSB_CONFIG_H_
 
-// STM32H750 OTG_HS1 is used as a Full-Speed host through its integrated PHY.
-// TinyUSB maps OTG_HS1 to root port 1 on this dual-instance H7 device.
+// STM32H750 OTG_HS2 (OTG_FS) uses its integrated Full-Speed PHY.
+// PA11/PA12 carry USB_DM/USB_DP; TinyUSB maps this controller to root port 0.
 #define CFG_TUSB_MCU OPT_MCU_STM32H7
 #define CFG_TUSB_OS OPT_OS_NONE
-#define CFG_TUSB_RHPORT1_MODE (OPT_MODE_HOST | OPT_MODE_FULL_SPEED)
+#define CFG_TUSB_RHPORT0_MODE (OPT_MODE_HOST | OPT_MODE_FULL_SPEED)
 
 #define CFG_TUH_HID 1
 #define CFG_TUH_HID_SET_PROTOCOL_ON_ENUM 1
