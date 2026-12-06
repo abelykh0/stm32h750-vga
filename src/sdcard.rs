@@ -32,7 +32,7 @@ where
     write(6, 4, b"TF CARD  /  ROOT DIRECTORY", CYAN);
 
     let mut controller = Controller::new(block_device, CardTime);
-    let result = (|| {
+    let result: Result<usize, embedded_sdmmc::Error<D::Error>> = (|| {
         let volume = controller.get_volume(VolumeIdx(0))?;
         let root = controller.open_root_dir(&volume)?;
         let mut row = 8usize;
