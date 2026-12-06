@@ -192,11 +192,14 @@ fn patch_tinyusb_fs_trdt(tinyusb: &Path) {
 
     const PATCH_MARKER: &str = "// STM32H750 RM0433: HCLK >= 30 MHz requires TRDT >= 9.";
     if !source.contains(PATCH_MARKER) {
-        let target = "  dwc2_phy_update(dwc2, GHWCFG2_HSPHY_NOT_SUPPORTED);\n}\n\n/* dwc2 has 2 highspeed PHYs options";
-        let replacement = "  dwc2_phy_update(dwc2, GHWCFG2_HSPHY_NOT_SUPPORTED);\n\n  // STM32H750 RM0433: HCLK >= 30 MHz requires TRDT >= 9.\n  dwc2->gusbcfg = (dwc2->gusbcfg & ~GUSBCFG_TRDT_Msk) | (9u << GUSBCFG_TRDT_Pos);\n}\n\n/* dwc2 has 2 highspeed PHYs options";
+        let target = "  gusbcfg |= 5u << GUSBCFG_TRDT_Pos;";
         let count = source.matches(target).count();
-        assert_eq!(count, 1, "expected one TinyUSB Full-Speed PHY init patch target, found {count}");
-        source = source.replacen(target, replacement, 1);
+        assert_eq!(count, 1, "expected one TinyUSB Full-Speed TRDT assignment, found {count}");
+        source = source.replacen(
+            target,
+            "  gusbcfg |= 9u << GUSBCFG_TRDT_Pos; // STM32H750: 8-bit FS PHY, HCLK >= 30 MHz.",
+            1,
+        );
         fs::write(&path, source).expect("failed to patch TinyUSB Full-Speed PHY turnaround time");
     }
 }
