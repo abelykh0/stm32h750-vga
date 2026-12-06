@@ -42,11 +42,27 @@ fn checkout_repo(url: &str, revision: &str, destination: &Path) {
     }
 }
 
+fn add_stm32_vbus_settle_delay(source: &mut String) {
+    if source.contains("tusb_time_delay_ms_api(200);") {
+        return;
+    }
+
+    let marker = "dwc2->hprt = HPRT_POWER; // turn on VBUS";
+    let count = source.matches(marker).count();
+    assert_eq!(count, 1, "expected one TinyUSB VBUS power insertion point, found {count}");
+    *source = source.replacen(
+        marker,
+        "dwc2->hprt = HPRT_POWER; // turn on VBUS\n  // Match STM32H7 HAL: allow 200 ms for host VBUS to stabilize.\n  tusb_time_delay_ms_api(200);",
+        1,
+    );
+}
+
 fn instrument_tinyusb_hcd(tinyusb: &Path) {
     let path = tinyusb.join("src/portable/synopsys/dwc2/hcd_dwc2.c");
     let mut source = fs::read_to_string(&path).expect("failed to read TinyUSB DWC2 host source");
     if source.contains("stm32_usb_host_diag(10);") {
         // Upgrade a previously instrumented source in a reused Cargo OUT_DIR.
+        add_stm32_vbus_settle_delay(&mut source);
         if !source.contains("AVALOEN | AVALOVAL") {
             let marker = "stm32_usb_host_diag(14);";
             let count = source.matches(marker).count();
@@ -90,6 +106,7 @@ fn instrument_tinyusb_hcd(tinyusb: &Path) {
         source = source.replacen(old, new, 1);
     }
 
+    add_stm32_vbus_settle_delay(&mut source);
     fs::write(path, source).expect("failed to write instrumented TinyUSB DWC2 host source");
 }
 
