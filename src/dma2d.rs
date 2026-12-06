@@ -63,7 +63,7 @@ pub fn init(_peripheral: pac::DMA2D, nvic: &mut cortex_m::peripheral::NVIC) {
 
     // DMA2D glyph transfers complete asynchronously; keep its IRQ below the
     // raster-switch interrupts and enable it only after the peripheral is ready.
-    nvic.set_priority(pac::Interrupt::DMA2D, 2);
+    unsafe { nvic.set_priority(pac::Interrupt::DMA2D, 2) };
     unsafe { cortex_m::peripheral::NVIC::unmask(pac::Interrupt::DMA2D) }
 }
 
