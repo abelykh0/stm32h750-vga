@@ -50,27 +50,27 @@ fn instrument_tinyusb_hcd(tinyusb: &Path) {
     let replacements = [
         (
             "#include \"tusb_option.h\"",
-            "#include \"tusb_option.h\"\\n\\nextern void stm32_usb_host_diag(uint8_t stage);",
+            "#include \"tusb_option.h\"\n\nextern void stm32_usb_host_diag(uint8_t stage);",
             "diagnostic declaration",
         ),
         (
             "bool hcd_init(uint8_t rhport, const tusb_rhport_init_t* rh_init) {",
-            "bool hcd_init(uint8_t rhport, const tusb_rhport_init_t* rh_init) {\\n  stm32_usb_host_diag(10);",
+            "bool hcd_init(uint8_t rhport, const tusb_rhport_init_t* rh_init) {\n  stm32_usb_host_diag(10);",
             "HCD entry",
         ),
         (
             "  TU_ASSERT(dwc2_core_init(rhport, is_hs_phy, is_dma));",
-            "  stm32_usb_host_diag(11);\\n  TU_ASSERT(dwc2_core_init(rhport, is_hs_phy, is_dma));\\n  stm32_usb_host_diag(12);",
+            "  stm32_usb_host_diag(11);\n  TU_ASSERT(dwc2_core_init(rhport, is_hs_phy, is_dma));\n  stm32_usb_host_diag(12);",
             "DWC2 core initialization",
         ),
         (
-            "  dwc2->gusbcfg = (dwc2->gusbcfg & ~GUSBCFG_FDMOD) | GUSBCFG_FHMOD;\\n  while ((dwc2->gintsts & GINTSTS_CMOD) != GINTSTS_CMODE_HOST) {}",
-            "  dwc2->gusbcfg = (dwc2->gusbcfg & ~GUSBCFG_FDMOD) | GUSBCFG_FHMOD;\\n  stm32_usb_host_diag(13);\\n  while ((dwc2->gintsts & GINTSTS_CMOD) != GINTSTS_CMODE_HOST) {}\\n  stm32_usb_host_diag(14);",
+            "  dwc2->gusbcfg = (dwc2->gusbcfg & ~GUSBCFG_FDMOD) | GUSBCFG_FHMOD;\n  while ((dwc2->gintsts & GINTSTS_CMOD) != GINTSTS_CMODE_HOST) {}",
+            "  dwc2->gusbcfg = (dwc2->gusbcfg & ~GUSBCFG_FDMOD) | GUSBCFG_FHMOD;\n  stm32_usb_host_diag(13);\n  while ((dwc2->gintsts & GINTSTS_CMOD) != GINTSTS_CMODE_HOST) {}\n  stm32_usb_host_diag(14);",
             "host-mode transition",
         ),
         (
-            "  dwc2->gahbcfg = gahbcfg;\\n\\n  return true;\\n}",
-            "  dwc2->gahbcfg = gahbcfg;\\n  stm32_usb_host_diag(15);\\n\\n  return true;\\n}",
+            "  dwc2->gahbcfg = gahbcfg;\n\n  return true;\n}",
+            "  dwc2->gahbcfg = gahbcfg;\n  stm32_usb_host_diag(15);\n\n  return true;\n}",
             "HCD completion",
         ),
     ];
