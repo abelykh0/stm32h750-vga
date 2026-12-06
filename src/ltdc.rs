@@ -54,6 +54,10 @@ static PENDING_REFILL: AtomicU32 = AtomicU32::new(0);
 // Framebuffer address staged by LTDC and committed by the timed compare ISR.
 static PENDING_CFBAR: AtomicU32 = AtomicU32::new(0);
 static RTC_READY: AtomicU32 = AtomicU32::new(0);
+// RTC calendar display changes once per second; poll at 10 Hz instead of
+// reading the shadow registers on every one of the 2,250 stripe interrupts/s.
+static LAST_RTC_POLL_CYCLE: AtomicU32 = AtomicU32::new(0);
+const RTC_POLL_INTERVAL_CYCLES: u32 = 48_000_000; // 100 ms at 480 MHz
 
 
 fn configure_timer2() {
@@ -333,11 +337,18 @@ fn TIM2() {
         }
 
         // RTC remains responsible only for the displayed wall clock.
+        // DWT gating limits calendar/shadow-register reads to 10 Hz. The
+        // display still changes only when the RTC reports a new second.
         if RTC_READY.load(Ordering::Relaxed) != 0 {
-            if let Some((hours, minutes, seconds, _day, _month, _year)) =
-                crate::rtc::calendar_second_boundary()
-            {
-                crate::font::set_clock_time(hours, minutes, seconds);
+            let now = cortex_m::peripheral::DWT::cycle_count();
+            let previous = LAST_RTC_POLL_CYCLE.load(Ordering::Relaxed);
+            if now.wrapping_sub(previous) >= RTC_POLL_INTERVAL_CYCLES {
+                LAST_RTC_POLL_CYCLE.store(now, Ordering::Relaxed);
+                if let Some((hours, minutes, seconds, _day, _month, _year)) =
+                    crate::rtc::calendar_second_boundary()
+                {
+                    crate::font::set_clock_time(hours, minutes, seconds);
+                }
             }
         }
     }
