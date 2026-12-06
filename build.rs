@@ -71,11 +71,7 @@ fn instrument_tinyusb_hcd(tinyusb: &Path) {
             "stm32_usb_host_diag(13);\n  while ((dwc2->gintsts & GINTSTS_CMOD) != GINTSTS_CMODE_HOST) {}\n  stm32_usb_host_diag(14);",
             "host-mode transition",
         ),
-        (
-            "  dwc2->gahbcfg = gahbcfg;\n\n  return true;\n}",
-            "  dwc2->gahbcfg = gahbcfg;\n  stm32_usb_host_diag(15);\n\n  return true;\n}",
-            "HCD completion",
-        ),
+
     ];
 
     for (old, new, label) in replacements {
