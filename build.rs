@@ -190,7 +190,7 @@ extern void stm32_usb_device_core_diag(uint32_t raw_status, uint32_t mask, uint3
         assert_eq!(count, 1, "expected one slave-mode EP0 setup-count line, found {count}");
         source = source.replace(
             setup_target,
-            "    dwc2->epout[0].doeptsiz |= (3 << DOEPTSIZ_STUPCNT_Pos);\\n    // STM32: explicitly enable EP0 OUT in slave mode.\\n    dwc2->epout[0].doepctl |= DOEPCTL_EPENA | DOEPCTL_USBAEP;",
+            "    dwc2->epout[0].doeptsiz |= (3 << DOEPTSIZ_STUPCNT_Pos);\n    // STM32: explicitly enable EP0 OUT in slave mode.\n    dwc2->epout[0].doepctl |= DOEPCTL_EPENA | DOEPCTL_USBAEP;",
         );
     }
 
