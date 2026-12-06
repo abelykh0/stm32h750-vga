@@ -77,6 +77,12 @@ pub(crate) fn take_keyboard_status() -> Option<bool> {
     }
 }
 
+/// C-side TinyUSB initialization progress callback.
+#[unsafe(no_mangle)]
+pub extern "C" fn stm32_usb_host_diag(stage: u8) {
+    crate::sdcard::show_usb_host_stage(stage);
+}
+
 /// Enable the USB supply detector, OTG_HS1 clock, and Full-Speed host stack.
 pub(crate) fn init(nvic: &mut NVIC) -> bool {
     crate::sdcard::show_usb_host_stage(0);

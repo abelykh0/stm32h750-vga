@@ -76,15 +76,25 @@ fn main() -> ! {
     // foreground task paused for this test so initialization and enumeration
     // can be isolated. Diagnostic stage remains visible in the VGA header.
     // USB IRQ priority remains 3, below TIM2 (0), LTDC (1), and DMA2D (2).
-    if ENABLE_USB_KEYBOARD {
-        let _usb_host_ready = usb_host::init(&mut core.NVIC);
-    }
+    let usb_host_ready = ENABLE_USB_KEYBOARD && usb_host::init(&mut core.NVIC);
 
-    // VGA remains interrupt-driven. USB host task and keyboard event processing
-    // are intentionally deferred to the next bring-up step.
+    // Run TinyUSB's non-blocking host task only after the host core initializes.
+    // This enables enumeration and boot-keyboard detection without touching VGA IRQs.
     #[cfg(not(feature = "cpu-measurement"))]
     loop {
-        core::hint::spin_loop();
+        if usb_host_ready {
+            usb_host::task();
+
+            if let Some(connected) = usb_host::take_keyboard_status() {
+                sdcard::show_keyboard_status(connected);
+            }
+
+            while let Some(key) = usb_host::take_key_event() {
+                sdcard::show_keyboard_key(key);
+            }
+        } else {
+            core::hint::spin_loop();
+        }
     }
 
     // Optional benchmark occupies the foreground only when explicitly enabled.

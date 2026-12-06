@@ -238,6 +238,10 @@ pub(crate) fn show_usb_host_stage(stage: u8) {
         3 => write(9, 23, b"HOST CORE READY (TASK PAUSED)", GREEN, HEADER),
         4 => write(9, 23, b"USB SUPPLY TIMEOUT", RED, HEADER),
         5 => write(9, 23, b"TINYUSB INIT FAILED", RED, HEADER),
+        6 => write(9, 23, b"ENTERING TINYUSB CONFIG", AMBER, HEADER),
+        7 => write(9, 23, b"TINYUSB CONFIG OK", CYAN, HEADER),
+        8 => write(9, 23, b"ENTERING ROOT PORT INIT", AMBER, HEADER),
+        9 => write(9, 23, b"ROOT PORT INIT OK", GREEN, HEADER),
         _ => write(9, 23, b"UNKNOWN STATE", RED, HEADER),
     }
 }
