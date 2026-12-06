@@ -16,8 +16,8 @@
 #define CFG_TUD_DWC2_DMA_ENABLE 0
 #define CFG_TUD_VBUS_DETECT_HW 0
 #else
-// Normal configuration: OTG_HS1 integrated Full-Speed PHY as a HID host.
-#define CFG_TUSB_RHPORT1_MODE (OPT_MODE_HOST | OPT_MODE_FULL_SPEED)
+// OTG_FS dedicated Full-Speed PHY on PA11/PA12 as a HID host.
+#define CFG_TUSB_RHPORT0_MODE (OPT_MODE_HOST | OPT_MODE_FULL_SPEED)
 #define CFG_TUH_HID 1
 #define CFG_TUH_HID_SET_PROTOCOL_ON_ENUM 1
 #define CFG_TUH_HID_EPIN_BUFSIZE 8
