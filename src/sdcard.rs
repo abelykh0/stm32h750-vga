@@ -1,4 +1,4 @@
-//! Read-only FAT root-directory display for the on-board SDMMC1 microSD slot.
+//! Read-only FAT root-directory screen for the on-board SDMMC1 microSD slot.
 
 use embedded_sdmmc::{Controller, TimeSource, Timestamp, VolumeIdx};
 
@@ -17,34 +17,61 @@ impl TimeSource for CardTime {
     }
 }
 
-const WHITE: u16 = 0xFFFF;
-const CYAN: u16 = 0x07FF;
-const GREEN: u16 = 0x07E0;
-const RED: u16 = 0xF800;
+// RGB565 palette.
 const BLACK: u16 = 0x0000;
+const PANEL: u16 = 0x1082;
+const PANEL_ALT: u16 = 0x18E3;
+const HEADER: u16 = 0x2104;
+const CYAN: u16 = 0x07FF;
+const WHITE: u16 = 0xFFFF;
+const MUTED: u16 = 0x9CF3;
+const GREEN: u16 = 0x07E0;
+const AMBER: u16 = 0xFD20;
+const RED: u16 = 0xF800;
 
-/// Mount the first FAT volume and display up to eight root entries.
-/// All filesystem access completes before LTDC interrupts are enabled.
+const LEFT: usize = 12;
+const RIGHT: usize = 148;
+const FIRST_ENTRY_ROW: usize = 13;
+const ENTRY_LIMIT: usize = 11;
+
+/// Mount the first FAT volume and display its first eleven root entries.
+/// Filesystem access completes before LTDC interrupts are enabled.
 pub(crate) fn show_root<D>(block_device: D)
 where
     D: embedded_sdmmc::BlockDevice,
 {
-    write(6, 4, b"TF CARD  /  ROOT DIRECTORY", CYAN);
+    draw_frame();
+    write(5, 19, b"MICROSD  /  FILE BROWSER", CYAN, HEADER);
+    write(7, 19, b"FAT VOLUME  -  ROOT DIRECTORY", MUTED, HEADER);
+    write(10, 18, b"NAME", MUTED, PANEL_ALT);
+    write(10, 104, b"TYPE", MUTED, PANEL_ALT);
+    write(10, 126, b"SIZE", MUTED, PANEL_ALT);
 
     let mut controller = Controller::new(block_device, CardTime);
-    let result: Result<usize, embedded_sdmmc::Error<D::Error>> = (|| {
+    let result: Result<(usize, usize), embedded_sdmmc::Error<D::Error>> = (|| {
         let volume = controller.get_volume(VolumeIdx(0))?;
         let root = controller.open_root_dir(&volume)?;
-        let mut row = 8usize;
-        let mut count = 0usize;
+        let mut shown = 0usize;
+        let mut files = 0usize;
+        let mut directories = 0usize;
 
         controller.iterate_dir(&volume, &root, |entry| {
-            if count >= 8 {
+            if shown >= ENTRY_LIMIT {
                 return;
             }
 
+            let row = FIRST_ENTRY_ROW + shown * 2;
+            let background = if shown & 1 == 0 { PANEL } else { PANEL_ALT };
+            fill_row(row, LEFT + 2, RIGHT - LEFT - 4, background);
+
             let is_dir = entry.attributes.is_directory();
-            write(row, 8, if is_dir { b"[D] " } else { b"[F] " }, if is_dir { CYAN } else { GREEN });
+            if is_dir {
+                directories += 1;
+                write(row, 18, b"DIR", CYAN, background);
+            } else {
+                files += 1;
+                write(row, 18, b"FILE", GREEN, background);
+            }
 
             let mut name = [b' '; 13];
             let mut len = 0usize;
@@ -69,11 +96,13 @@ where
                 len += 1;
                 ext_len += 1;
             }
-            write(row, 13, &name[..len], WHITE);
+            write(row, 25, &name[..len], WHITE, background);
 
             if is_dir {
-                write(row, 48, b"<DIR>", CYAN);
+                write(row, 104, b"FOLDER", CYAN, background);
+                write(row, 126, b"--", MUTED, background);
             } else {
+                write(row, 104, b"DOCUMENT", MUTED, background);
                 let mut digits = [b' '; 10];
                 let mut value = entry.size;
                 let mut cursor = digits.len();
@@ -87,38 +116,101 @@ where
                         value /= 10;
                     }
                 }
-                write(row, 48, &digits[cursor..], WHITE);
-                write(row, 60, b"bytes", WHITE);
+                let len = digits.len() - cursor;
+                write(row, 126 + 10 - len, &digits[cursor..], WHITE, background);
+                write(row, 138, b"B", MUTED, background);
             }
 
-            row += 2;
-            count += 1;
+            shown += 1;
         })?;
 
-        // The controller and its handles are dropped after this one-shot listing.
-        Ok(count)
+        Ok((files, directories))
     })();
 
     match result {
-        Ok(count) => {
-            write(4, 4, b"FAT VOLUME MOUNTED", GREEN);
-            if count == 0 {
-                write(8, 8, b"(root directory is empty)", WHITE);
+        Ok((files, directories)) => {
+            write(8, 118, b"ONLINE", GREEN, HEADER);
+            if files + directories == 0 {
+                write(16, 34, b"THIS DIRECTORY IS EMPTY", MUTED, PANEL);
             }
-            write(39, 4, b"READ-ONLY  |  ROOT ENTRIES", CYAN);
+            write(37, 18, b"ITEMS SHOWN", MUTED, HEADER);
+            write_decimal(37, 31, files + directories, CYAN, HEADER);
+            write(37, 49, b"FILES", MUTED, HEADER);
+            write_decimal(37, 57, files, GREEN, HEADER);
+            write(37, 72, b"FOLDERS", MUTED, HEADER);
+            write_decimal(37, 83, directories, CYAN, HEADER);
+            write(40, 18, b"READ ONLY", AMBER, HEADER);
+            write(40, 34, b"SDMMC1  /  4-BIT BUS", MUTED, HEADER);
+            if files + directories > ENTRY_LIMIT {
+                write(40, 111, b"MORE ITEMS", AMBER, HEADER);
+            }
         }
         Err(_) => show_mount_error(),
     }
 }
 
-/// Display a clear status when card initialization or FAT mounting fails.
-pub(crate) fn show_mount_error() {
-    write(4, 4, b"TF CARD NOT MOUNTED", RED);
-    write(8, 8, b"Check card and FAT16/FAT32 format", WHITE);
-    write(39, 4, b"SDMMC1  |  4-BIT  |  READ-ONLY", CYAN);
+/// Draw the fixed browser frame without allocating a framebuffer.
+fn draw_frame() {
+    for row in 3..42 {
+        fill_row(row, LEFT, RIGHT - LEFT, PANEL);
+    }
+    fill_row(3, LEFT, RIGHT - LEFT, HEADER);
+    fill_row(4, LEFT, RIGHT - LEFT, HEADER);
+    fill_row(5, LEFT, RIGHT - LEFT, HEADER);
+    fill_row(6, LEFT, RIGHT - LEFT, HEADER);
+    fill_row(7, LEFT, RIGHT - LEFT, HEADER);
+    fill_row(8, LEFT, RIGHT - LEFT, HEADER);
+    fill_row(9, LEFT, RIGHT - LEFT, HEADER);
+    fill_row(10, LEFT + 2, RIGHT - LEFT - 4, PANEL_ALT);
+    fill_row(36, LEFT, RIGHT - LEFT, HEADER);
+    fill_row(37, LEFT, RIGHT - LEFT, HEADER);
+    fill_row(38, LEFT, RIGHT - LEFT, HEADER);
+    fill_row(39, LEFT, RIGHT - LEFT, HEADER);
+    fill_row(40, LEFT, RIGHT - LEFT, HEADER);
+
+    // Thin cyan top and bottom rules.
+    fill_row(2, LEFT, RIGHT - LEFT, CYAN);
+    fill_row(42, LEFT, RIGHT - LEFT, CYAN);
 }
 
-fn write(row: usize, column: usize, bytes: &[u8], foreground: u16) {
+pub(crate) fn show_mount_error() {
+    draw_frame();
+    write(5, 19, b"MICROSD  /  FILE BROWSER", CYAN, HEADER);
+    write(8, 19, b"STATUS", MUTED, HEADER);
+    write(8, 29, b"OFFLINE", RED, HEADER);
+    write(18, 34, b"NO FAT VOLUME COULD BE MOUNTED", RED, PANEL);
+    write(20, 34, b"CHECK THE CARD AND FAT16/FAT32 FORMAT", WHITE, PANEL);
+    write(40, 18, b"SDMMC1  /  4-BIT BUS", MUTED, HEADER);
+    write(40, 111, b"READ ONLY", AMBER, HEADER);
+}
+
+fn write_decimal(row: usize, column: usize, mut value: usize, foreground: u16, background: u16) {
+    let mut digits = [b' '; 10];
+    let mut cursor = digits.len();
+    if value == 0 {
+        cursor -= 1;
+        digits[cursor] = b'0';
+    } else {
+        while value != 0 && cursor != 0 {
+            cursor -= 1;
+            digits[cursor] = b'0' + (value % 10) as u8;
+            value /= 10;
+        }
+    }
+    write(row, column, &digits[cursor..], foreground, background);
+}
+
+fn fill_row(row: usize, column: usize, width: usize, background: u16) {
+    let end = (column + width).min(crate::text::TEXT_COLUMNS);
+    for col in column..end {
+        crate::text::set_cell(row * crate::text::TEXT_COLUMNS + col, b' ', WHITE, background);
+    }
+}
+
+fn write(row: usize, column: usize, bytes: &[u8], foreground: u16, background: u16) {
+    if row >= crate::text::TEXT_ROWS {
+        return;
+    }
     for (offset, byte) in bytes.iter().copied().enumerate() {
         if column + offset >= crate::text::TEXT_COLUMNS {
             break;
@@ -127,7 +219,7 @@ fn write(row: usize, column: usize, bytes: &[u8], foreground: u16) {
             row * crate::text::TEXT_COLUMNS + column + offset,
             if byte.is_ascii_graphic() || byte == b' ' { byte } else { b'?' },
             foreground,
-            BLACK,
+            background,
         );
     }
 }
