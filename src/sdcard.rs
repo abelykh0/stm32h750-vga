@@ -48,15 +48,17 @@ where
     write(10, 126, b"SIZE", MUTED, PANEL_ALT);
 
     let mut controller = Controller::new(block_device, CardTime);
-    let result: Result<(usize, usize), embedded_sdmmc::Error<D::Error>> = (|| {
+    let result: Result<(usize, usize, bool), embedded_sdmmc::Error<D::Error>> = (|| {
         let volume = controller.get_volume(VolumeIdx(0))?;
         let root = controller.open_root_dir(&volume)?;
         let mut shown = 0usize;
         let mut files = 0usize;
         let mut directories = 0usize;
+        let mut more_items = false;
 
         controller.iterate_dir(&volume, &root, |entry| {
             if shown >= ENTRY_LIMIT {
+                more_items = true;
                 return;
             }
 
@@ -124,11 +126,11 @@ where
             shown += 1;
         })?;
 
-        Ok((files, directories))
+        Ok((files, directories, more_items))
     })();
 
     match result {
-        Ok((files, directories)) => {
+        Ok((files, directories, more_items)) => {
             write(8, 118, b"ONLINE", GREEN, HEADER);
             if files + directories == 0 {
                 write(16, 34, b"THIS DIRECTORY IS EMPTY", MUTED, PANEL);
@@ -141,7 +143,7 @@ where
             write_decimal(37, 83, directories, CYAN, HEADER);
             write(40, 18, b"READ ONLY", AMBER, HEADER);
             write(40, 34, b"SDMMC1  /  4-BIT BUS", MUTED, HEADER);
-            if files + directories > ENTRY_LIMIT {
+            if more_items {
                 write(40, 111, b"MORE ITEMS", AMBER, HEADER);
             }
         }
