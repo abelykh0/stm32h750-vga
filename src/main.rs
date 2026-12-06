@@ -8,6 +8,7 @@ mod font_data;
 mod dma2d;
 mod mdma;
 mod rtc;
+#[cfg(feature = "cpu-measurement")]
 mod cpu;
 
 use cortex_m_rt::entry;
@@ -50,7 +51,8 @@ fn main() -> ! {
         }
     }
 
-    // Calibrate the exact foreground assembly loop before video interrupts start.
+    // Calibrate only when the optional foreground-throughput measurement is enabled.
+    #[cfg(feature = "cpu-measurement")]
     cpu::calibrate();
 
     // VGA scheduling and text updates remain entirely interrupt-driven.
@@ -65,6 +67,11 @@ fn main() -> ! {
         rtc_ready,
     );
 
-    // Continuously measure available foreground throughput; no VGA work here.
+    // The default foreground loop is intentionally empty.
+    #[cfg(not(feature = "cpu-measurement"))]
+    loop {}
+
+    // Optional benchmark occupies the foreground only when explicitly enabled.
+    #[cfg(feature = "cpu-measurement")]
     cpu::run_benchmark()
 }
