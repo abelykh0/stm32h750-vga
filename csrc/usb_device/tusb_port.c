@@ -18,6 +18,10 @@ static volatile uint32_t diag_rx_last_status;
 static volatile uint32_t diag_core_raw_status;
 static volatile uint32_t diag_core_mask;
 static volatile uint32_t diag_core_dsts;
+static volatile uint32_t diag_irq_last_raw, diag_irq_last_pending;
+static volatile uint32_t diag_dcd_irq_count, diag_rxflvl_irq_count;
+static volatile uint32_t diag_usbrst_irq_count, diag_enumdne_irq_count;
+static volatile uint32_t diag_iepint_irq_count, diag_oepint_irq_count;
 static volatile uint32_t diag_rxfsiz, diag_gusbcfg;
 static volatile uint32_t diag_gotgctl, diag_dctl, diag_gahbcfg;
 
@@ -150,6 +154,30 @@ void stm32_usb_device_irq(void) {
 void stm32_usb_device_rx_diag(uint32_t status) {
   diag_rx_count++;
   diag_rx_last_status = status;
+}
+
+void stm32_usb_device_irq_diag(uint32_t raw_status, uint32_t pending_status) {
+  diag_irq_last_raw = raw_status;
+  diag_irq_last_pending = pending_status;
+  diag_dcd_irq_count++;
+  if (pending_status & (1u << 4)) diag_rxflvl_irq_count++;
+  if (pending_status & (1u << 12)) diag_usbrst_irq_count++;
+  if (pending_status & (1u << 13)) diag_enumdne_irq_count++;
+  if (pending_status & (1u << 18)) diag_iepint_irq_count++;
+  if (pending_status & (1u << 19)) diag_oepint_irq_count++;
+}
+
+void stm32_usb_device_irq_status(uint32_t *last_raw, uint32_t *last_pending,
+    uint32_t *irq_count, uint32_t *rxflvl_count, uint32_t *reset_count,
+    uint32_t *enum_count, uint32_t *iep_count, uint32_t *oep_count) {
+  *last_raw = diag_irq_last_raw;
+  *last_pending = diag_irq_last_pending;
+  *irq_count = diag_dcd_irq_count;
+  *rxflvl_count = diag_rxflvl_irq_count;
+  *reset_count = diag_usbrst_irq_count;
+  *enum_count = diag_enumdne_irq_count;
+  *iep_count = diag_iepint_irq_count;
+  *oep_count = diag_oepint_irq_count;
 }
 
 void stm32_usb_device_rx_status(uint32_t *count, uint32_t *last_status) {
