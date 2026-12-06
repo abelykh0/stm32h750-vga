@@ -194,7 +194,7 @@ extern void stm32_usb_device_core_diag(uint32_t raw_status, uint32_t mask, uint3
         assert_eq!(count, 1, "expected one bus-reset handler call, found {count}");
         source = source.replacen(
             reset_target,
-            "    handle_bus_reset(rhport);\n    // Post-reset snapshot: TinyUSB has now configured GRXFSIZ and EP0.\n    stm32_usb_device_core_diag(dwc2->gintsts, dwc2->gintmsk, dwc2->dsts,\n        dwc2->grxfsiz, dwc2->gusbcfg, dwc2->gotgctl,\n        dwc2->dctl, dwc2->gahbcfg);",
+            "    handle_bus_reset(rhport);\n    // Post-reset snapshot: TinyUSB has now configured GRXFSIZ and EP0.\n    stm32_usb_device_core_diag(dwc2->gintsts, dwc2->gintmsk, dwc2->dsts,\n        dwc2->grxfsiz, dwc2->gusbcfg, dwc2->gotgctl,\n        dwc2->dctl, dwc2->gahbcfg, dwc2->out_ep[0].doepctl,\n        dwc2->out_ep[0].doeptsiz, dwc2->in_ep[0].diepctl, dwc2->gccfg);",
             1,
         );
     }
