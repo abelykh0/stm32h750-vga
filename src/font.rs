@@ -203,6 +203,14 @@ pub fn init() {
             cell.background = 0x001F;
         }
     }
+
+    // Keep the CPU field visible before the first benchmark sample arrives.
+    for (offset, character) in b"CPU ---%".iter().copied().enumerate() {
+        let cell = &mut cells[4 * TEXT_COLUMNS + offset];
+        cell.character = character;
+        cell.foreground = 0xFFFF;
+        cell.background = 0x0000;
+    }
 }
 
 
@@ -257,7 +265,7 @@ pub fn set_cpu_free_percent(percent: u8) {
         b'0' + value % 10,
     ];
     let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
-    let start = 4 * TEXT_COLUMNS + 145;
+    let start = 4 * TEXT_COLUMNS;
     for (offset, character) in b"CPU ".iter().copied().chain(digits).chain(core::iter::once(b'%')).enumerate() {
         let cell = &mut cells[start + offset];
         cell.character = character;
