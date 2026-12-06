@@ -4,37 +4,14 @@
 //! glyph is launched by a DMA2D transfer-complete hardware request. The CPU
 //! prepares the command list and schedules stripes; it never launches glyphs.
 
-use core::ptr::{copy_nonoverlapping, read_volatile, write_volatile};
+use core::ptr::copy_nonoverlapping;
 use stm32h7xx_hal::pac;
-
-const CHANNEL0: usize = 0x40;
-const CISR: usize = CHANNEL0 + 0x00;
-const CIFCR: usize = CHANNEL0 + 0x04;
-const CCR: usize = CHANNEL0 + 0x0C;
-const CTCR: usize = CHANNEL0 + 0x10;
-const CBNDTR: usize = CHANNEL0 + 0x14;
-const CSAR: usize = CHANNEL0 + 0x18;
-const CDAR: usize = CHANNEL0 + 0x1C;
-const CBRUR: usize = CHANNEL0 + 0x20;
-const CLAR: usize = CHANNEL0 + 0x24;
-const CTBR: usize = CHANNEL0 + 0x28;
-const CMAR: usize = CHANNEL0 + 0x30;
-const CMDR: usize = CHANNEL0 + 0x34;
 
 const GLYPHS_PER_STRIPE: usize = 160;
 const COMMAND_WORDS: usize = 18;
 const COMMAND_BYTES: usize = COMMAND_WORDS * 4;
 const NODE_WORDS: usize = 10;
 
-const CCR_ENABLE: u32 = 1;
-const CCR_SWRQ: u32 = 1 << 16;
-const CISR_TRANSFER_ERROR: u32 = 1 << 0;
-const CISR_CHANNEL_TRANSFER_COMPLETE: u32 = 1 << 1;
-const CIFCR_CLEAR_ALL: u32 = 0x1F;
-
-// Each DMA2D_TC request transfers one 72-byte command block. Read the
-// command list as 64-bit AXI words and unpack to 32-bit DMA2D register writes.
-// A 56-byte buffer transfer uses a four-beat (32-byte) source burst.
 const MDMA_TCR_HARDWARE: u32 =
     (0b01 << 28)
     | (1 << 25) // PKE: unpack 64-bit source words into 32-bit DMA2D register writes
@@ -50,7 +27,6 @@ const MDMA_TCR_HARDWARE: u32 =
 // The first node is software-triggered; after it completes, the linked-list
 // node switches the channel to DMA2D_TC hardware requests.
 const MDMA_TCR_SOFTWARE: u32 = MDMA_TCR_HARDWARE | (1 << 30);
-const MDMA_CCR: u32 = (0b10 << 6) | CCR_ENABLE;
 
 #[repr(align(32))]
 struct CommandBuffer([[u32; COMMAND_WORDS]; GLYPHS_PER_STRIPE]);
@@ -68,18 +44,45 @@ static mut COMMANDS: CommandBuffer = CommandBuffer([[0; COMMAND_WORDS]; GLYPHS_P
 static mut NODES: [LinkNode; GLYPHS_PER_STRIPE - 1] =
     [EMPTY_NODE; GLYPHS_PER_STRIPE - 1];
 
-fn mdma_register(offset: usize) -> *mut u32 {
-    (pac::MDMA::ptr() as *mut u8).wrapping_add(offset).cast::<u32>()
+/// Return the channel-0 register cluster through the PAC.
+///
+/// The raw pointer dereference is confined here; all register accesses use
+/// the PAC's typed register accessors.
+#[inline]
+fn channel() -> &'static pac::mdma::CH {
+    unsafe { &(*pac::MDMA::ptr()).ch0 }
 }
 
+/// Write the MDMA transfer configuration using named PAC fields.
+///
+/// The field encodings are intentionally explicit: this is a custom DMA2D
+/// register-stream transfer, not a conventional memory copy.
 #[inline]
-fn write_mdma(offset: usize, value: u32) {
-    unsafe { write_volatile(mdma_register(offset), value) };
-}
-
-#[inline]
-fn read_mdma(offset: usize) -> u32 {
-    unsafe { read_volatile(mdma_register(offset)) }
+fn write_transfer_configuration(software_request: bool) {
+    channel().tcr.write(|w| unsafe {
+        w.trgm()
+            .bits(0b01)
+            .pke()
+            .set_bit()
+            .tlen()
+            .bits(55)
+            .sburst()
+            .bits(2)
+            .dincos()
+            .bits(0b10)
+            .sincos()
+            .bits(0b11)
+            .dsize()
+            .bits(0b10)
+            .ssize()
+            .bits(0b11)
+            .dinc()
+            .bits(0b11)
+            .sinc()
+            .bits(0b10)
+            .swrm()
+            .bit(software_request)
+    });
 }
 
 /// Values needed to patch one glyph's preinitialized DMA2D command.
@@ -99,7 +102,7 @@ pub(crate) fn prepare_glyphs<F>(mut glyph: F) -> bool
 where
     F: FnMut(usize) -> GlyphCommand,
 {
-    if read_mdma(CCR) & CCR_ENABLE != 0 {
+    if channel().cr.read().en().bit_is_set() {
         return false;
     }
 
@@ -145,16 +148,16 @@ pub(crate) fn init() {
         };
         let command = commands.wrapping_add(glyph * COMMAND_WORDS);
         let words = [
-            MDMA_TCR_HARDWARE,                 // CTCR
-            COMMAND_BYTES as u32,              // CBNDTR
-            command as u32,                    // CSAR
+            MDMA_TCR_HARDWARE,                // CTCR
+            COMMAND_BYTES as u32,             // CBNDTR
+            command as u32,                   // CSAR
             (pac::DMA2D::ptr() as u32) + 0x44, // CDAR: NLR down to CR
-            0,                                 // CBRUR
-            next,                              // CLAR
-            0x19,                              // CTBR: DMA2D transfer-complete request
-            0,                                 // Reserved
-            0,                                 // CMAR
-            0,                                 // CMDR
+            0,                                // CBRUR
+            next,                             // CLAR
+            0x19,                             // CTBR: DMA2D transfer-complete request
+            0,                                // Reserved
+            0,                                // CMAR
+            0,                                // CMDR
         ];
         unsafe { copy_nonoverlapping(words.as_ptr(), (*node).0.as_mut_ptr(), NODE_WORDS) };
     }
@@ -170,7 +173,8 @@ pub(crate) fn arm_glyph_chain() -> bool {
     rcc.ahb3enr.modify(|_, w| w.mdmaen().set_bit());
     let _ = rcc.ahb3enr.read();
 
-    if read_mdma(CCR) & CCR_ENABLE != 0 {
+    let channel = channel();
+    if channel.cr.read().en().bit_is_set() {
         return false;
     }
 
@@ -179,60 +183,90 @@ pub(crate) fn arm_glyph_chain() -> bool {
 
     cortex_m::asm::dsb();
 
-    write_mdma(CIFCR, CIFCR_CLEAR_ALL);
-    write_mdma(CTCR, MDMA_TCR_SOFTWARE);
-    write_mdma(CBNDTR, COMMAND_BYTES as u32);
-    write_mdma(CSAR, commands as u32);
-    write_mdma(CDAR, (pac::DMA2D::ptr() as u32) + 0x44);
-    write_mdma(CBRUR, 0);
-    write_mdma(CLAR, nodes as u32);
-    write_mdma(CTBR, 0);
-    write_mdma(CMAR, 0);
-    write_mdma(CMDR, 0);
+    channel.ifcr.write(|w| {
+        w.cteif()
+            .set_bit()
+            .cctcif()
+            .set_bit()
+            .cbrtif()
+            .set_bit()
+            .cbtif()
+            .set_bit()
+            .cltcif()
+            .set_bit()
+    });
+    write_transfer_configuration(true);
+    channel
+        .bndtr
+        .write(|w| w.bndt().bits(COMMAND_BYTES as u32));
+    channel
+        .sar
+        .write(|w| unsafe { w.sar().bits(commands as u32) });
+    channel
+        .dar
+        .write(|w| unsafe { w.dar().bits((pac::DMA2D::ptr() as u32) + 0x44) });
+    channel.brur.write(|w| w);
+    channel
+        .lar
+        .write(|w| unsafe { w.lar().bits(nodes as u32) });
+    channel.tbr.write(|w| w);
+    channel.mar.write(|w| w);
+    channel.mdr.write(|w| w);
     cortex_m::asm::dsb();
 
-    write_mdma(CCR, MDMA_CCR);
-    write_mdma(CCR, MDMA_CCR | CCR_SWRQ);
+    channel.cr.write(|w| unsafe { w.pl().bits(0b10).en().set_bit() });
+    channel.cr.modify(|_, w| w.swrq().set_bit());
     true
 }
 
 /// Return and clear an MDMA channel-0 transfer error, if one occurred.
 pub(crate) fn take_error() -> bool {
-    let status = read_mdma(CISR);
-    if status & CISR_TRANSFER_ERROR == 0 {
+    let channel = channel();
+    if !channel.isr.read().teif().bit_is_set() {
         return false;
     }
 
-    write_mdma(CIFCR, CISR_TRANSFER_ERROR);
-    write_mdma(CCR, read_mdma(CCR) & !CCR_ENABLE);
+    channel.ifcr.write(|w| w.cteif().set_bit());
+    channel.cr.modify(|_, w| w.en().clear_bit());
     true
 }
 
 /// Return true when the single MDMA command completed.
 pub(crate) fn take_complete() -> bool {
-    let status = read_mdma(CISR);
-    if status & CISR_CHANNEL_TRANSFER_COMPLETE == 0 {
+    let channel = channel();
+    if !channel.isr.read().ctcif().bit_is_set() {
         return false;
     }
 
-    write_mdma(CIFCR, CISR_CHANNEL_TRANSFER_COMPLETE);
-    write_mdma(CCR, read_mdma(CCR) & !CCR_ENABLE);
+    channel.ifcr.write(|w| w.cctcif().set_bit());
+    channel.cr.modify(|_, w| w.en().clear_bit());
     true
 }
 
 /// Abort a waiting or failed linked-list transfer.
 pub(crate) fn abort() {
-    let control = read_mdma(CCR);
-    if control & CCR_ENABLE != 0 {
-        write_mdma(CCR, control & !CCR_ENABLE);
-        while read_mdma(CCR) & CCR_ENABLE != 0 {
+    let channel = channel();
+    if channel.cr.read().en().bit_is_set() {
+        channel.cr.modify(|_, w| w.en().clear_bit());
+        while channel.cr.read().en().bit_is_set() {
             core::hint::spin_loop();
         }
     }
-    write_mdma(CIFCR, CIFCR_CLEAR_ALL);
+    channel.ifcr.write(|w| {
+        w.cteif()
+            .set_bit()
+            .cctcif()
+            .set_bit()
+            .cbrtif()
+            .set_bit()
+            .cbtif()
+            .set_bit()
+            .cltcif()
+            .set_bit()
+    });
 }
 
 /// True while MDMA is waiting for or executing a glyph command.
 pub(crate) fn is_enabled() -> bool {
-    read_mdma(CCR) & CCR_ENABLE != 0
+    channel().cr.read().en().bit_is_set()
 }
