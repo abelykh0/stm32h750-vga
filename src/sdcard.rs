@@ -242,6 +242,12 @@ pub(crate) fn show_usb_host_stage(stage: u8) {
         7 => write(9, 23, b"TINYUSB CONFIG OK", CYAN, HEADER),
         8 => write(9, 23, b"ENTERING ROOT PORT INIT", AMBER, HEADER),
         9 => write(9, 23, b"ROOT PORT INIT OK", GREEN, HEADER),
+        10 => write(9, 23, b"HCD INIT ENTERED", AMBER, HEADER),
+        11 => write(9, 23, b"DWC2 CORE INIT", AMBER, HEADER),
+        12 => write(9, 23, b"DWC2 CORE READY", CYAN, HEADER),
+        13 => write(9, 23, b"WAITING FOR HOST MODE", AMBER, HEADER),
+        14 => write(9, 23, b"HOST MODE READY", CYAN, HEADER),
+        15 => write(9, 23, b"HCD INIT COMPLETE", GREEN, HEADER),
         _ => write(9, 23, b"UNKNOWN STATE", RED, HEADER),
     }
 }

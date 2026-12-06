@@ -42,6 +42,48 @@ fn checkout_repo(url: &str, revision: &str, destination: &Path) {
     }
 }
 
+
+fn instrument_tinyusb_hcd(tinyusb: &Path) {
+    let path = tinyusb.join("src/portable/synopsys/dwc2/hcd_dwc2.c");
+    let mut source = fs::read_to_string(&path).expect("failed to read TinyUSB DWC2 host source");
+
+    let replacements = [
+        (
+            "#include \"tusb_option.h\"",
+            "#include \"tusb_option.h\"\\n\\nextern void stm32_usb_host_diag(uint8_t stage);",
+            "diagnostic declaration",
+        ),
+        (
+            "bool hcd_init(uint8_t rhport, const tusb_rhport_init_t* rh_init) {",
+            "bool hcd_init(uint8_t rhport, const tusb_rhport_init_t* rh_init) {\\n  stm32_usb_host_diag(10);",
+            "HCD entry",
+        ),
+        (
+            "  TU_ASSERT(dwc2_core_init(rhport, is_hs_phy, is_dma));",
+            "  stm32_usb_host_diag(11);\\n  TU_ASSERT(dwc2_core_init(rhport, is_hs_phy, is_dma));\\n  stm32_usb_host_diag(12);",
+            "DWC2 core initialization",
+        ),
+        (
+            "  dwc2->gusbcfg = (dwc2->gusbcfg & ~GUSBCFG_FDMOD) | GUSBCFG_FHMOD;\\n  while ((dwc2->gintsts & GINTSTS_CMOD) != GINTSTS_CMODE_HOST) {}",
+            "  dwc2->gusbcfg = (dwc2->gusbcfg & ~GUSBCFG_FDMOD) | GUSBCFG_FHMOD;\\n  stm32_usb_host_diag(13);\\n  while ((dwc2->gintsts & GINTSTS_CMOD) != GINTSTS_CMODE_HOST) {}\\n  stm32_usb_host_diag(14);",
+            "host-mode transition",
+        ),
+        (
+            "  dwc2->gahbcfg = gahbcfg;\\n\\n  return true;\\n}",
+            "  dwc2->gahbcfg = gahbcfg;\\n  stm32_usb_host_diag(15);\\n\\n  return true;\\n}",
+            "HCD completion",
+        ),
+    ];
+
+    for (old, new, label) in replacements {
+        let count = source.matches(old).count();
+        assert_eq!(count, 1, "expected one TinyUSB patch target for {label}, found {count}");
+        source = source.replacen(old, new, 1);
+    }
+
+    fs::write(path, source).expect("failed to write instrumented TinyUSB DWC2 host source");
+}
+
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=csrc/usb_host/tusb_config.h");
@@ -67,6 +109,9 @@ fn main() {
         CMSIS_DEVICE_REV,
         &cmsis_device,
     );
+
+    // Instrument the pinned TinyUSB DWC2 host initialization during hardware bring-up.
+    instrument_tinyusb_hcd(&tinyusb);
     checkout_repo(
         "https://github.com/ARM-software/CMSIS_5.git",
         CMSIS_CORE_REV,
