@@ -8,7 +8,7 @@ build = "build.rs"
 cc = "1.2.0"
 
 [features]
-default = ["usb-device-test"]
+default = []
 cpu-measurement = []
 usb-device-test = []
 
