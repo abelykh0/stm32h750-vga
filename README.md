@@ -21,6 +21,9 @@ Timing is equally demanding: 1920×1080 at 60 Hz requires a 148.5 MHz pixel cloc
 - **RAM:** 1 MiB on-chip; 864 KiB user SRAM, 192 KiB TCM, and 4 KiB backup SRAM. No external SDRAM.
 - **Clocks:** 25 MHz HSE; 480 MHz SYSCLK, 240 MHz AHB/HCLK; 32.768 kHz LSE for RTC.
 - **Display:** STM32H750 LTDC parallel RGB interface, RGB565, 1920×1080 at 60 Hz (148.5 MHz pixel clock).
+- **TF card:** on-board microSD socket wired to SDMMC1 in four-bit mode: PC12 (CLK), PD2 (CMD), PC8–PC11 (DAT0–DAT3). Card-detect is not connected.
+
+The `files` branch adds an initial read-only FAT volume mount and displays up to eight root-directory entries in the text grid. Card initialization and directory access run once before LTDC interrupts are enabled; they do not run in the display timing path.
 
 This is parallel RGB, not analogue VGA. A compatible RGB display or external interface hardware is required.
 
