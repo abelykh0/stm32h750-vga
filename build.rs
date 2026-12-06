@@ -182,6 +182,18 @@ extern void stm32_usb_device_core_diag(uint32_t raw_status, uint32_t mask, uint3
         );
     }
 
+    // In slave mode TinyUSB programs STUPCNT but does not explicitly enable
+    // EP0 OUT. Mirror the endpoint-enable operation used by dma_setup_prepare().
+    let setup_target = "    dwc2->epout[0].doeptsiz |= (3 << DOEPTSIZ_STUPCNT_Pos);";
+    if !source.contains("// STM32: explicitly enable EP0 OUT in slave mode.") {
+        let count = source.matches(setup_target).count();
+        assert_eq!(count, 1, "expected one slave-mode EP0 setup-count line, found {count}");
+        source = source.replace(
+            setup_target,
+            "    dwc2->epout[0].doeptsiz |= (3 << DOEPTSIZ_STUPCNT_Pos);\\n    // STM32: explicitly enable EP0 OUT in slave mode.\\n    dwc2->epout[0].doepctl |= DOEPCTL_EPENA | DOEPCTL_USBAEP;",
+        );
+    }
+
     fs::write(path, source).expect("failed to write instrumented TinyUSB DWC2 device source");
 }
 
