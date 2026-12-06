@@ -32,188 +32,23 @@ static mut TEXT_BUFFER: [TextCell; CELL_COUNT] = [EMPTY_CELL; CELL_COUNT];
 
 // All 256 glyphs are already stored as A4 coverage in flash.
 
-/// Initialize a 256-color RGB332 palette test:
-/// 8 columns × 32 rows; each entry shows its 8-bit binary index and a color bar.
+/// Clear the text grid before the selected screen content is initialized.
 pub fn init() {
     let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
     for cell in cells.iter_mut() {
         *cell = EMPTY_CELL;
     }
-
-    /*
-     * Original 256-color RGB332 palette test, retained for later use.
-     * It occupied rows 0..31 and displayed binary indices plus color bars.
-        const GROUP_CELLS: usize = 19;
-        const LABEL_CELLS: usize = 8;
-        const BAR_CELLS: usize = 8;
-        const LEFT_MARGIN: usize = 1;
-        const TEXT_BG: u16 = 0x0010;
-    
-        let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
-        for cell in cells.iter_mut() {
-            *cell = EMPTY_CELL;
-            cell.background = TEXT_BG;
-        }
-    
-        for index in 0..256usize {
-            let row = index / 8;
-            let group = index % 8;
-            let first = row * TEXT_COLUMNS + LEFT_MARGIN + group * GROUP_CELLS;
-    
-            // 3:3:2 RGB palette expanded to the native RGB565 channel widths.
-            let red3 = ((index >> 5) & 0x07) as u32;
-            let green3 = ((index >> 2) & 0x07) as u32;
-            let blue2 = (index & 0x03) as u32;
-            let red5 = red3 * 31 / 7;
-            let green6 = green3 * 63 / 7;
-            let blue5 = blue2 * 31 / 3;
-            let color = ((red5 << 11) | (green6 << 5) | blue5) as u16;
-    
-            // Each palette entry is a 19-character field: |, eight binary
-            // digits, |, eight lower-half block characters, |.
-            for border in [0, 9, 18] {
-                let cell = &mut cells[first + border];
-                cell.character = b'|';
-                cell.foreground = 0x7BEF;
-                cell.background = TEXT_BG;
-            }
-    
-            for bit in 0..LABEL_CELLS {
-                let cell = &mut cells[first + 1 + bit];
-                cell.character = if index & (1 << (7 - bit)) != 0 { b'1' } else { b'0' };
-                cell.foreground = 0xFFFF;
-                cell.background = TEXT_BG;
-            }
-    
-            for offset in 0..BAR_CELLS {
-                let cell = &mut cells[first + 10 + offset];
-                cell.character = 127; // custom lower-half block glyph (▄)
-                cell.foreground = color;
-                cell.background = TEXT_BG;
-            }
-        }
-    
-     */
-
-    /*
-     * Previous font/line-number demo, retained for easy restoration:
-     *
-     * for row in 0..TEXT_ROWS {
-     *     let row_cells = &mut cells[row * TEXT_COLUMNS..(row + 1) * TEXT_COLUMNS];
-     *     for (column, cell) in row_cells.iter_mut().enumerate() {
-     *         cell.character = (row * TEXT_COLUMNS + column) as u8;
-     *         cell.foreground = 0xFFFF;
-     *         cell.background = 0x001F;
-     *     }
-     *     row_cells[0].character = b'0' + (row / 10) as u8;
-     *     row_cells[1].character = b'0' + (row % 10) as u8;
-     *     row_cells[2].character = b':';
-     *     row_cells[3].character = b' ';
-     * }
-     *
-     * for (offset, character) in b"RTC --:--:--".iter().copied().enumerate() {
-     *     let cell = &mut cells[4 + offset];
-     *     cell.character = character;
-     *     cell.foreground = 0xFFFF;
-     *     cell.background = 0x001F;
-     * }
-     */
-
-    // Seven full-width RGB565 gradients: the three primaries, three
-    // secondaries, and white. Each band sweeps from black to its full color.
-    const LABELS: [&[u8]; 7] = [
-        b"RED",
-        b"GREEN",
-        b"BLUE",
-        b"YELLOW",
-        b"CYAN",
-        b"MAGENTA",
-        b"WHITE",
-    ];
-    const LABEL_FOREGROUNDS: [u16; 7] = [
-        0xFFFF, // red
-        0xFFFF, // green
-        0xFFFF, // blue
-        0x0000, // yellow
-        0x0000, // cyan
-        0xFFFF, // magenta
-        0x0000, // white
-    ];
-
-    for row in 0..TEXT_ROWS {
-        let band = row * LABELS.len() / TEXT_ROWS;
-        let row_cells = &mut cells[row * TEXT_COLUMNS..(row + 1) * TEXT_COLUMNS];
-
-        for (column, cell) in row_cells.iter_mut().enumerate() {
-            let level = column as u32;
-            let maximum = (TEXT_COLUMNS - 1) as u32;
-            let red = if matches!(band, 0 | 3 | 5 | 6) {
-                level * 31 / maximum
-            } else {
-                0
-            };
-            let green = if matches!(band, 1 | 3 | 4 | 6) {
-                level * 63 / maximum
-            } else {
-                0
-            };
-            let blue = if matches!(band, 2 | 4 | 5 | 6) {
-                level * 31 / maximum
-            } else {
-                0
-            };
-
-            cell.character = b' ';
-            cell.foreground = 0xFFFF;
-            cell.background = ((red << 11) | (green << 5) | blue) as u16;
-        }
-    }
-
-    // Put each color name on the middle row of its band. The underlying
-    // gradient is retained in each text cell's background color.
-    for (band, label) in LABELS.iter().enumerate() {
-        let first_row = band * TEXT_ROWS / LABELS.len();
-        let end_row = (band + 1) * TEXT_ROWS / LABELS.len();
-        let label_row = (first_row + end_row - 1) / 2;
-        let start_column = (TEXT_COLUMNS - label.len()) / 2;
-        let row_cells =
-            &mut cells[label_row * TEXT_COLUMNS..(label_row + 1) * TEXT_COLUMNS];
-
-        for (offset, character) in label.iter().copied().enumerate() {
-            let cell = &mut row_cells[start_column + offset];
-            cell.character = character;
-            cell.foreground = LABEL_FOREGROUNDS[band];
-        }
-    }
-
-    // Show all 256 font slots across the first two rows, 128 glyphs per row.
-    // Center the glyph run in the 160-column display; use white on RGB565 blue.
-    for row in 0..2 {
-        let row_cells = &mut cells[row * TEXT_COLUMNS..(row + 1) * TEXT_COLUMNS];
-        for cell in row_cells.iter_mut() {
-            cell.character = b' ';
-            cell.foreground = 0xFFFF;
-            cell.background = 0x001F;
-        }
-
-        for index in 0..128 {
-            let cell = &mut row_cells[16 + index];
-            cell.character = (row * 128 + index) as u8;
-            cell.foreground = 0xFFFF;
-            cell.background = 0x001F;
-        }
-    }
-
-    // Show a placeholder only when the optional CPU measurement is enabled.
-    #[cfg(feature = "cpu-measurement")]
-    for (offset, character) in b"CPU ---%".iter().copied().enumerate() {
-        let cell = &mut cells[4 * TEXT_COLUMNS + offset];
-        cell.character = character;
-        cell.foreground = 0xFFFF;
-        cell.background = 0x0000;
-    }
 }
 
+/// Set one text cell. Intended for startup/demo setup and individual status fields.
+#[inline]
+pub(crate) fn set_cell(index: usize, character: u8, foreground: u16, background: u16) {
+    if index >= CELL_COUNT {
+        return;
+    }
+    let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
+    cells[index] = TextCell { character, foreground, background };
+}
 
 /// Display the sampled CPU-free percentage in white on black at the start of row 4.
 #[cfg(feature = "cpu-measurement")]
