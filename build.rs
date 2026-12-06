@@ -186,24 +186,6 @@ extern void stm32_usb_device_core_diag(uint32_t raw_status, uint32_t mask, uint3
 }
 
 
-fn patch_tinyusb_fs_trdt(tinyusb: &Path) {
-    let path = tinyusb.join("src/portable/synopsys/dwc2/dwc2_common.c");
-    let mut source = fs::read_to_string(&path).expect("failed to read TinyUSB DWC2 common source");
-
-    const PATCH_MARKER: &str = "// STM32H750 RM0433: HCLK >= 30 MHz requires TRDT >= 9.";
-    if !source.contains(PATCH_MARKER) {
-        let target = "  gusbcfg |= 5u << GUSBCFG_TRDT_Pos;";
-        let count = source.matches(target).count();
-        assert_eq!(count, 1, "expected one TinyUSB Full-Speed TRDT assignment, found {count}");
-        source = source.replacen(
-            target,
-            "  gusbcfg |= 9u << GUSBCFG_TRDT_Pos; // STM32H750: 8-bit FS PHY, HCLK >= 30 MHz.",
-            1,
-        );
-        fs::write(&path, source).expect("failed to patch TinyUSB Full-Speed PHY turnaround time");
-    }
-}
-
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=csrc/usb_host/tusb_config.h");
@@ -236,7 +218,6 @@ fn main() {
     // Keep role-specific diagnostics out of the inactive TinyUSB driver.
     if usb_device_test {
         instrument_tinyusb_dcd(&tinyusb);
-        patch_tinyusb_fs_trdt(&tinyusb);
     } else {
         instrument_tinyusb_hcd(&tinyusb);
     }
