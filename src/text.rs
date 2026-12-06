@@ -84,6 +84,7 @@ pub fn set_clock_time(hours: u8, minutes: u8, seconds: u8) {
 }
 
 /// Read one cell for DMA command preparation.
+#[inline(always)]
 pub(crate) fn cell_at(index: usize) -> TextCell {
     let cells = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) };
     cells[index]
