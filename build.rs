@@ -85,23 +85,48 @@ fn instrument_tinyusb_hcd(tinyusb: &Path) {
 fn instrument_tinyusb_dcd(tinyusb: &Path) {
     let path = tinyusb.join("src/portable/synopsys/dwc2/dcd_dwc2.c");
     let mut source = fs::read_to_string(&path).expect("failed to read TinyUSB DWC2 device source");
-    if source.contains("stm32_usb_device_rx_diag(grxstsp.value);") {
-        return;
+    let declaration = r#"#include "tusb_option.h""#;
+    if !source.contains("extern void stm32_usb_device_rx_diag(uint32_t status);") {
+        let count = source.matches(declaration).count();
+        assert_eq!(count, 1, "expected one TinyUSB DCD include insertion point, found {count}");
+        source = source.replacen(
+            declaration,
+            r#"#include "tusb_option.h"
+
+extern void stm32_usb_device_rx_diag(uint32_t status);
+extern void stm32_usb_device_core_diag(uint32_t raw_status, uint32_t mask, uint32_t dsts);"#,
+            1,
+        );
+    } else if !source.contains("extern void stm32_usb_device_core_diag(") {
+        let count = source.matches("extern void stm32_usb_device_rx_diag(uint32_t status);").count();
+        assert_eq!(count, 1, "expected one existing RX diagnostic declaration, found {count}");
+        source = source.replace(
+            "extern void stm32_usb_device_rx_diag(uint32_t status);",
+            "extern void stm32_usb_device_rx_diag(uint32_t status);\nextern void stm32_usb_device_core_diag(uint32_t raw_status, uint32_t mask, uint32_t dsts);",
+        );
     }
 
-    let declaration = r#"#include "tusb_option.h""#;
-    let declaration_with_hook = r#"#include "tusb_option.h"
+    let rx_target = "  const uint8_t epnum = grxstsp.ep_ch_num;";
+    if !source.contains("stm32_usb_device_rx_diag(grxstsp.value);") {
+        let count = source.matches(rx_target).count();
+        assert_eq!(count, 1, "expected one TinyUSB RX status insertion point, found {count}");
+        source = source.replacen(
+            rx_target,
+            "  const uint8_t epnum = grxstsp.ep_ch_num;\n  stm32_usb_device_rx_diag(grxstsp.value);",
+            1,
+        );
+    }
 
-extern void stm32_usb_device_rx_diag(uint32_t status);"#;
-    let count = source.matches(declaration).count();
-    assert_eq!(count, 1, "expected one TinyUSB DCD include insertion point, found {count}");
-    source = source.replacen(declaration, declaration_with_hook, 1);
-
-    let target = "  const uint8_t epnum = grxstsp.ep_ch_num;";
-    let replacement = "  const uint8_t epnum = grxstsp.ep_ch_num;\n  stm32_usb_device_rx_diag(grxstsp.value);";
-    let count = source.matches(target).count();
-    assert_eq!(count, 1, "expected one TinyUSB RX status insertion point, found {count}");
-    source = source.replacen(target, replacement, 1);
+    let irq_target = "  const uint32_t gintsts = dwc2->gintsts & gintmask;";
+    if !source.contains("stm32_usb_device_core_diag(dwc2->gintsts, gintmask, dwc2->dsts);") {
+        let count = source.matches(irq_target).count();
+        assert_eq!(count, 1, "expected one TinyUSB DCD IRQ insertion point, found {count}");
+        source = source.replacen(
+            irq_target,
+            "  const uint32_t gintsts = dwc2->gintsts & gintmask;\n  stm32_usb_device_core_diag(dwc2->gintsts, gintmask, dwc2->dsts);",
+            1,
+        );
+    }
 
     fs::write(path, source).expect("failed to write instrumented TinyUSB DWC2 device source");
 }

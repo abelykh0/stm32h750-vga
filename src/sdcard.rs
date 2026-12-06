@@ -336,3 +336,14 @@ pub(crate) fn show_usb_device_rx_diag(count: u32, raw: u32) {
     write(12, 54, b"BYTES", MUTED, HEADER);
     write_decimal(12, 60, byte_count as usize, WHITE, HEADER);
 }
+
+/// Show raw DWC2 global interrupt status, mask, and device status.
+pub(crate) fn show_usb_device_core_diag(raw_status: u32, mask: u32, dsts: u32) {
+    fill_row(13, 18, 110, HEADER);
+    write(13, 18, b"GINT", MUTED, HEADER);
+    write_decimal(13, 23, raw_status as usize, WHITE, HEADER);
+    write(13, 35, b"MASK", MUTED, HEADER);
+    write_decimal(13, 40, mask as usize, WHITE, HEADER);
+    write(13, 53, b"DSTS", MUTED, HEADER);
+    write_decimal(13, 58, dsts as usize, WHITE, HEADER);
+}

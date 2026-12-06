@@ -15,6 +15,9 @@ static volatile uint32_t diag_xfer_count;
 static volatile bool diag_mounted;
 static volatile uint32_t diag_rx_count;
 static volatile uint32_t diag_rx_last_status;
+static volatile uint32_t diag_core_raw_status;
+static volatile uint32_t diag_core_mask;
+static volatile uint32_t diag_core_dsts;
 
 enum {
   ITF_NUM_CDC = 0,
@@ -150,6 +153,18 @@ void stm32_usb_device_rx_diag(uint32_t status) {
 void stm32_usb_device_rx_status(uint32_t *count, uint32_t *last_status) {
   *count = diag_rx_count;
   *last_status = diag_rx_last_status;
+}
+
+void stm32_usb_device_core_diag(uint32_t raw_status, uint32_t mask, uint32_t dsts) {
+  diag_core_raw_status = raw_status;
+  diag_core_mask = mask;
+  diag_core_dsts = dsts;
+}
+
+void stm32_usb_device_core_status(uint32_t *raw_status, uint32_t *mask, uint32_t *dsts) {
+  *raw_status = diag_core_raw_status;
+  *mask = diag_core_mask;
+  *dsts = diag_core_dsts;
 }
 
 // TinyUSB calls this when DCD events are queued from interrupt context.
