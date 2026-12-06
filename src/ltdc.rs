@@ -25,15 +25,15 @@ const LTDC_PIXEL_FORMAT_RGB565: u8 = 2;
 const BYTES_PER_PIXEL: usize = 2;
 
 const FRAMEBUFFER_WIDTH: usize = H_ACTIVE as usize;
-const STRIPE_HEIGHT: usize = crate::font::CELL_HEIGHT;
-const STRIPE_COUNT: u16 = crate::font::TEXT_ROWS as u16;
+const STRIPE_HEIGHT: usize = crate::text::CELL_HEIGHT;
+const STRIPE_COUNT: u16 = crate::text::TEXT_ROWS as u16;
 // 26.625 us from the LTDC event: 26.625 us * 240 MHz = 6,390 timer clocks.
 // Midpoint between the small right-side artifact at 26.25 us and left-side artifact at 27 us.
 const TIM2_COMPARE_TICKS: u32 = 6_390;
 
 // Keep the text grid, glyph geometry, and LTDC active area in lockstep.
-const _: () = assert!(crate::font::TEXT_COLUMNS * crate::font::CELL_WIDTH == H_ACTIVE as usize);
-const _: () = assert!(crate::font::TEXT_ROWS * STRIPE_HEIGHT == V_ACTIVE as usize);
+const _: () = assert!(crate::text::TEXT_COLUMNS * crate::text::CELL_WIDTH == H_ACTIVE as usize);
+const _: () = assert!(crate::text::TEXT_ROWS * STRIPE_HEIGHT == V_ACTIVE as usize);
 const V_ACTIVE_START: u16 = V_SYNC + V_BACK_PORCH + 1;
 // Two contiguous stripe buffers; the line-23 timer event switches at the boundary.
 const FRAMEBUFFER_ROW_BYTES: usize = FRAMEBUFFER_WIDTH * BYTES_PER_PIXEL;
@@ -54,6 +54,10 @@ static PENDING_REFILL: AtomicU32 = AtomicU32::new(0);
 // Framebuffer address staged by LTDC and committed by the timed compare ISR.
 static PENDING_CFBAR: AtomicU32 = AtomicU32::new(0);
 static RTC_READY: AtomicU32 = AtomicU32::new(0);
+// RTC calendar display changes once per second; poll at 10 Hz instead of
+// reading the shadow registers on every one of the 2,250 stripe interrupts/s.
+static LAST_RTC_POLL_CYCLE: AtomicU32 = AtomicU32::new(0);
+const RTC_POLL_INTERVAL_CYCLES: u32 = 48_000_000; // 100 ms at 480 MHz
 
 
 fn configure_timer2() {
@@ -90,9 +94,9 @@ fn prepare_framebuffers() -> (u32, u32) {
 
     // Layout: [red: 24 rows][blue: 24 rows], with no guard rows.
     let red = storage;
-    let blue = unsafe { red.add(STRIPE_BUFFER_SIZE) };
+    let blue = red.wrapping_add(STRIPE_BUFFER_SIZE);
 
-    let _ = crate::font::configure_async_renderer();
+    let _ = crate::renderer::configure_async_renderer();
 
     (blue as u32, red as u32)
 }
@@ -102,7 +106,7 @@ fn prepare_framebuffers() -> (u32, u32) {
 /// Refill the buffer that the LTDC has just stopped displaying.
 pub fn service_buffer_updates() {
     // Advance the asynchronous DMA2D/MDMA renderer for an active stripe.
-    if crate::font::service_async_stripe() {
+    if crate::renderer::service_async_stripe() {
         return;
     }
 
@@ -133,7 +137,7 @@ pub fn service_buffer_updates() {
     };
     let buffer = buffer_address as *mut u16;
     // Every text row uses the same single-channel MDMA + DMA2D renderer.
-    let _ = crate::font::begin_mdma_stripe(buffer, stripe_index);
+    let _ = crate::renderer::begin_mdma_stripe(buffer, stripe_index);
 }
 fn reload_immediately(display: &hal_ltdc::Ltdc) {
     display.inner().srcr.write(|w| w.imr().set_bit());
@@ -211,6 +215,7 @@ pub fn init(
     ltdc_peripheral: pac::LTDC,
     ccdr: Ccdr,
     rtc_ready: bool,
+    nvic: &mut cortex_m::peripheral::NVIC,
 ) -> impl stm32h7xx_hal::hal::digital::v2::OutputPin {
     let gpioa = gpioa.split(ccdr.peripheral.GPIOA);
     let gpiob = gpiob.split(ccdr.peripheral.GPIOB);
@@ -291,9 +296,10 @@ pub fn init(
     // TIM2 must preempt LTDC so its raster sample is taken at the compare
     // instant, not delayed until the LTDC handler finishes.
     unsafe {
-        let mut core_peripherals = cortex_m::Peripherals::steal();
-        core_peripherals.NVIC.set_priority(pac::Interrupt::TIM2, 0);
-        core_peripherals.NVIC.set_priority(pac::Interrupt::LTDC, 1);
+        nvic.set_priority(pac::Interrupt::TIM2, 0);
+        nvic.set_priority(pac::Interrupt::LTDC, 1);
+    }
+    unsafe {
         cortex_m::peripheral::NVIC::unmask(pac::Interrupt::TIM2);
         cortex_m::peripheral::NVIC::unmask(pac::Interrupt::LTDC);
     }
@@ -327,15 +333,22 @@ fn TIM2() {
         // Optional CPU measurement uses DWT only; it is absent from default builds.
         #[cfg(feature = "cpu-measurement")]
         if let Some(free_percent) = crate::cpu::sample_free_percent() {
-            crate::font::set_cpu_free_percent(free_percent);
+            crate::text::set_cpu_free_percent(free_percent);
         }
 
         // RTC remains responsible only for the displayed wall clock.
+        // DWT gating limits calendar/shadow-register reads to 10 Hz. The
+        // display still changes only when the RTC reports a new second.
         if RTC_READY.load(Ordering::Relaxed) != 0 {
-            if let Some((hours, minutes, seconds, _day, _month, _year)) =
-                crate::rtc::calendar_second_boundary()
-            {
-                crate::font::set_clock_time(hours, minutes, seconds);
+            let now = cortex_m::peripheral::DWT::cycle_count();
+            let previous = LAST_RTC_POLL_CYCLE.load(Ordering::Relaxed);
+            if now.wrapping_sub(previous) >= RTC_POLL_INTERVAL_CYCLES {
+                LAST_RTC_POLL_CYCLE.store(now, Ordering::Relaxed);
+                if let Some((hours, minutes, seconds, _day, _month, _year)) =
+                    crate::rtc::calendar_second_boundary()
+                {
+                    crate::text::set_clock_time(hours, minutes, seconds);
+                }
             }
         }
     }

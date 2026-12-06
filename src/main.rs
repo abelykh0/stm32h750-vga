@@ -3,8 +3,10 @@
 
 mod board;
 mod ltdc;
-mod font;
+mod text;
+mod renderer;
 mod font_data;
+mod demo;
 mod dma2d;
 mod mdma;
 mod rtc;
@@ -32,13 +34,17 @@ fn main() -> ! {
     let rtc_ready = rtc::initialize();
 
     // Initialize DMA2D before the LTDC renderer starts using it.
-    dma2d::init(dp.DMA2D);
+    dma2d::init(dp.DMA2D, &mut core.NVIC);
+
+    // Build the fixed MDMA linked-list nodes once, before video interrupts start.
+    mdma::init();
 
     // Populate the text grid before LTDC starts rendering.
-    font::init();
+    text::init();
+    demo::init();
     if rtc_ready {
         if let Some((hours, minutes, seconds)) = rtc::read_time() {
-            font::set_clock_time(hours, minutes, seconds);
+            text::set_clock_time(hours, minutes, seconds);
         }
     }
 
@@ -56,6 +62,7 @@ fn main() -> ! {
         dp.LTDC,
         ccdr,
         rtc_ready,
+        &mut core.NVIC,
     );
 
     // The default foreground loop is intentionally empty.

@@ -72,8 +72,25 @@ pub fn initialize() -> bool {
     if !calendar_initialized {
         // Initialize midnight, 2001-01-01 (Monday; Monday = 1).
         // The year must be nonzero for the hardware INITS flag to latch.
-        rtc.tr.write(|w| unsafe { w.bits(0) });
-        rtc.dr.write(|w| unsafe { w.bits((1 << 13) | (1 << 8) | (1 << 16) | 1) });
+        rtc.tr.write(|w| {
+            w.pm().clear_bit()
+                .ht().bits(0)
+                .hu().bits(0)
+                .mnt().bits(0)
+                .mnu().bits(0)
+                .st().bits(0)
+                .su().bits(0)
+        });
+        rtc.dr.write(|w| {
+            w.yt().bits(0)
+                .yu().bits(0)
+                .mt().clear_bit()
+                .mu().bits(1)
+                .dt().bits(0)
+                .du().bits(1);
+            // WDU has no safe enum writer in this PAC version.
+            unsafe { w.wdu().bits(1) }
+        });
     }
 
     rtc.isr.modify(|_, w| w.init().clear_bit());
@@ -90,12 +107,10 @@ pub fn initialize() -> bool {
 
 #[inline]
 fn write_protection_key(rtc: &pac::rtc::RegisterBlock, key: u8) {
-    rtc.wpr.write(|w| unsafe { w.bits(key as u32) });
+    rtc.wpr.write(|w| w.key().bits(key));
 }
 
-fn decode_bcd(value: u32) -> Option<u8> {
-    let units = (value & 0x0F) as u8;
-    let tens = ((value >> 4) & 0x0F) as u8;
+fn decode_bcd(tens: u8, units: u8) -> Option<u8> {
     if units > 9 || tens > 9 {
         return None;
     }
@@ -106,16 +121,16 @@ fn decode_bcd(value: u32) -> Option<u8> {
 fn read_calendar() -> Option<(u8, u8, u8, u8, u8, u8)> {
     let rtc = unsafe { &*pac::RTC::ptr() };
     // RM0433 shadow-register sequence: SSR, TR, then DR releases the lock.
-    let _subsecond = rtc.ssr.read().bits();
-    let time = rtc.tr.read().bits();
-    let date = rtc.dr.read().bits();
+    let _subsecond = rtc.ssr.read().ss().bits();
+    let time = rtc.tr.read();
+    let date = rtc.dr.read();
 
-    let seconds = decode_bcd(time & 0x7F)?;
-    let minutes = decode_bcd((time >> 8) & 0x7F)?;
-    let hours = decode_bcd((time >> 16) & 0x3F)?;
-    let day = decode_bcd(date & 0x3F)?;
-    let month = decode_bcd((date >> 8) & 0x1F)?;
-    let year = decode_bcd((date >> 16) & 0xFF)?;
+    let seconds = decode_bcd(time.st().bits(), time.su().bits())?;
+    let minutes = decode_bcd(time.mnt().bits(), time.mnu().bits())?;
+    let hours = decode_bcd(time.ht().bits(), time.hu().bits())?;
+    let day = decode_bcd(date.dt().bits(), date.du().bits())?;
+    let month = decode_bcd(date.mt().bit() as u8, date.mu().bits())?;
+    let year = decode_bcd(date.yt().bits(), date.yu().bits())?;
 
     if hours >= 24 || minutes >= 60 || seconds >= 60
         || day == 0 || day > 31 || month == 0 || month > 12

@@ -35,9 +35,15 @@ No full-screen framebuffer is allocated.
 
 ## Build
 
-```sh
-rustup target add thumbv7em-none-eabihf
-cargo build --release
+```powershell
+cargo build --release --target thumbv7em-none-eabihf
+probe-rs download --chip STM32H750VBTx target/thumbv7em-none-eabihf/release/stm32h750-blinky
+```
+
+Optional CPU timing diagnostics:
+
+```powershell
+cargo build --release --target thumbv7em-none-eabihf --features cpu-measurement
 ```
 
 The target is configured in `.cargo/config.toml`.
