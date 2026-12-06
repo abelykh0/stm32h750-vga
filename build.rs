@@ -86,7 +86,7 @@ fn instrument_tinyusb_dcd(tinyusb: &Path) {
     let path = tinyusb.join("src/portable/synopsys/dwc2/dcd_dwc2.c");
     let mut source = fs::read_to_string(&path).expect("failed to read TinyUSB DWC2 device source");
     // Normalize older generated instrumentation when Cargo reuses OUT_DIR.
-    source = source.replace("dwc2->gccfg", "USB1_OTG_HS->GCCFG");
+    source = source.replace("dwc2->gccfg", "USB2_OTG_FS->GCCFG");
     source = source.replace(
         "dwc2->grxfsiz, dwc2->gusbcfg, dwc2->stm32_gccfg, dwc2->gotgctl,",
         "dwc2->grxfsiz, dwc2->gusbcfg, dwc2->gotgctl,",
@@ -97,7 +97,7 @@ fn instrument_tinyusb_dcd(tinyusb: &Path) {
     );
     source = source.replace(
         "dwc2->dctl, dwc2->gahbcfg);",
-        "dwc2->dctl, dwc2->gahbcfg, dwc2->epout[0].doepctl,\n      dwc2->epout[0].doeptsiz, dwc2->epin[0].diepctl, USB1_OTG_HS->GCCFG);",
+        "dwc2->dctl, dwc2->gahbcfg, dwc2->epout[0].doepctl,\n      dwc2->epout[0].doeptsiz, dwc2->epin[0].diepctl, USB2_OTG_FS->GCCFG);",
     );
     source = source.replace(
         "stm32_usb_device_core_diag(dwc2->gintsts, gintmask, dwc2->dsts);",
@@ -206,7 +206,7 @@ extern void stm32_usb_device_core_diag(uint32_t raw_status, uint32_t mask, uint3
         assert_eq!(count, 1, "expected one bus-reset handler call, found {count}");
         source = source.replacen(
             reset_target,
-            "    handle_bus_reset(rhport);\n    // Post-reset snapshot: TinyUSB has now configured GRXFSIZ and EP0.\n    stm32_usb_device_core_diag(dwc2->gintsts, dwc2->gintmsk, dwc2->dsts,\n        dwc2->grxfsiz, dwc2->gusbcfg, dwc2->gotgctl,\n        dwc2->dctl, dwc2->gahbcfg, dwc2->epout[0].doepctl,\n        dwc2->epout[0].doeptsiz, dwc2->epin[0].diepctl, USB1_OTG_HS->GCCFG);",
+            "    handle_bus_reset(rhport);\n    // Post-reset snapshot: TinyUSB has now configured GRXFSIZ and EP0.\n    stm32_usb_device_core_diag(dwc2->gintsts, dwc2->gintmsk, dwc2->dsts,\n        dwc2->grxfsiz, dwc2->gusbcfg, dwc2->gotgctl,\n        dwc2->dctl, dwc2->gahbcfg, dwc2->epout[0].doepctl,\n        dwc2->epout[0].doeptsiz, dwc2->epin[0].diepctl, USB2_OTG_FS->GCCFG);",
             1,
         );
     }
