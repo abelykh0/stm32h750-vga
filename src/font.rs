@@ -215,48 +215,6 @@ pub fn init() {
 }
 
 
-/// Display RTC source, LSE readiness, prescalers, and measured DWT
-/// cycles per RTC calendar second on row 3.
-pub fn set_rtc_diagnostics(
-    source: u8,
-    lse_ready: bool,
-    prediv_a: u16,
-    prediv_s: u16,
-    cycles_per_rtc_second: u32,
-) {
-    let mut text = [b' '; 48];
-    text[..8].copy_from_slice(b"RTC SRC=");
-    text[8] = b'0' + source.min(9);
-    text[9..14].copy_from_slice(b" LSE=");
-    text[14] = if lse_ready { b'1' } else { b'0' };
-    text[15..18].copy_from_slice(b" A=");
-    write_decimal(&mut text, 18, prediv_a as u32, 3);
-    text[21..24].copy_from_slice(b" S=");
-    write_decimal(&mut text, 24, prediv_s as u32, 3);
-    text[27..32].copy_from_slice(b" CPS=");
-    write_decimal(&mut text, 32, cycles_per_rtc_second, 9);
-
-    let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
-    let start = 3 * TEXT_COLUMNS;
-    for (offset, character) in text.into_iter().enumerate() {
-        let cell = &mut cells[start + offset];
-        cell.character = character;
-        cell.foreground = 0xFFFF;
-        cell.background = 0x0000;
-    }
-}
-
-fn write_decimal(buffer: &mut [u8], start: usize, value: u32, width: usize) {
-    let mut divisor = 1u32;
-    for _ in 1..width {
-        divisor *= 10;
-    }
-    for offset in 0..width {
-        buffer[start + offset] = b'0' + ((value / divisor) % 10) as u8;
-        divisor /= 10;
-    }
-}
-
 /// Display the sampled CPU-free percentage in white on black at the start of row 4.
 #[cfg(feature = "cpu-measurement")]
 pub fn set_cpu_free_percent(percent: u8) {
