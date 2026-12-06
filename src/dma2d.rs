@@ -67,6 +67,18 @@ pub fn init(_peripheral: pac::DMA2D, nvic: &mut cortex_m::peripheral::NVIC) {
     unsafe { cortex_m::peripheral::NVIC::unmask(pac::Interrupt::DMA2D) }
 }
 
+/// Convert an RGB565 color to the RGB888 format used by DMA2D color registers.
+#[inline]
+fn rgb565_to_rgb888(color: u16) -> u32 {
+    let red5 = ((color >> 11) & 0x1F) as u32;
+    let green6 = ((color >> 5) & 0x3F) as u32;
+    let blue5 = (color & 0x1F) as u32;
+    let red = (red5 << 3) | (red5 >> 2);
+    let green = (green6 << 2) | (green6 >> 4);
+    let blue = (blue5 << 3) | (blue5 >> 2);
+    (red << 16) | (green << 8) | blue
+}
+
 /// Build the 18-word DMA2D register image used by the MDMA handoff.
 ///
 /// Words are ordered from NLR (0x44) down to CR (0x00), so a decrementing
@@ -81,16 +93,6 @@ pub fn build_async_a4_glyph_command(
     background: u16,
     complete_interrupt: bool,
 ) -> [u32; 18] {
-    let rgb888 = |color: u16| -> u32 {
-        let red5 = ((color >> 11) & 0x1F) as u32;
-        let green6 = ((color >> 5) & 0x3F) as u32;
-        let blue5 = (color & 0x1F) as u32;
-        let red = (red5 << 3) | (red5 >> 2);
-        let green = (green6 << 2) | (green6 >> 4);
-        let blue = (blue5 << 3) | (blue5 >> 2);
-        (red << 16) | (green << 8) | blue
-    };
-
     const CR_TRANSFER_COMPLETE_INTERRUPT: u32 = 1 << 9;
     let mut control = CR_MODE_MEMORY_TO_MEMORY_BLEND_FIXED_BG
         | CR_TRANSFER_ERROR_INTERRUPT
@@ -107,9 +109,9 @@ pub fn build_async_a4_glyph_command(
         OUTPUT_FORMAT_RGB565,                   // OPFCCR
         0,                                      // BGCMAR
         0,                                      // FGCMAR
-        rgb888(background),                     // BGCOLR
+        rgb565_to_rgb888(background),                     // BGCOLR
         INPUT_FORMAT_RGB888,                    // BGPFCCR
-        rgb888(foreground),                     // FGCOLR
+        rgb565_to_rgb888(foreground),                     // FGCOLR
         INPUT_FORMAT_A4,                        // FGPFCCR
         0,                                      // BGOR
         0,                                      // BGMAR
