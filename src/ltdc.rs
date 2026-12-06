@@ -32,7 +32,7 @@ const STRIPE_COUNT: u16 = crate::text::TEXT_ROWS as u16;
 const TIM2_COMPARE_TICKS: u32 = 6_390;
 
 // Keep the text grid, glyph geometry, and LTDC active area in lockstep.
-const _: () = assert!(crate::font::TEXT_COLUMNS * crate::font::CELL_WIDTH == H_ACTIVE as usize);
+const _: () = assert!(crate::text::TEXT_COLUMNS * crate::text::CELL_WIDTH == H_ACTIVE as usize);
 const _: () = assert!(crate::font::TEXT_ROWS * STRIPE_HEIGHT == V_ACTIVE as usize);
 const V_ACTIVE_START: u16 = V_SYNC + V_BACK_PORCH + 1;
 // Two contiguous stripe buffers; the line-23 timer event switches at the boundary.
