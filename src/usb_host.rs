@@ -90,7 +90,7 @@ fn configure_usb_fs_host_pins() {
     gpioa.pupdr.modify(|r, w| unsafe { w.bits(r.bits() & !((0b11 << 22) | (0b11 << 24))) });
     gpioa.afrh.modify(|r, w| unsafe { w.bits((r.bits() & !((0xF << 12) | (0xF << 16))) | (0xA << 12) | (0xA << 16)) });
 }
-/// Enable the USB supply detector, OTG_HS1/OTG_HS clock, and host stack.
+/// Enable the USB supply detector, OTG_FS clock/reset, and TinyUSB host stack.
 pub(crate) fn init(nvic: &mut NVIC) -> bool {
     crate::sdcard::show_usb_host_stage(0);
     let pwr = unsafe { &*pac::PWR::ptr() };
@@ -286,6 +286,6 @@ pub extern "C" fn tuh_hid_report_received_cb(
 
 #[allow(non_snake_case)]
 #[interrupt]
-fn OTG_HS() {
+fn OTG_FS() {
     unsafe { stm32_usb_host_irq() };
 }
