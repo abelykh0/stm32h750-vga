@@ -69,7 +69,7 @@ static mut NODES: [LinkNode; GLYPHS_PER_STRIPE - 1] =
     [EMPTY_NODE; GLYPHS_PER_STRIPE - 1];
 
 fn mdma_register(offset: usize) -> *mut u32 {
-    unsafe { (pac::MDMA::ptr() as *mut u8).add(offset).cast::<u32>() }
+    (pac::MDMA::ptr() as *mut u8).wrapping_add(offset).cast::<u32>()
 }
 
 #[inline]
@@ -114,13 +114,13 @@ pub fn arm_glyph_chain() -> bool {
 
     // Each node loads the next command and switches MDMA to DMA2D_TC requests.
     for glyph in 1..GLYPHS_PER_STRIPE {
-        let node = unsafe { nodes.add(glyph - 1) };
+        let node = unsafe { nodes.wrapping_add(glyph - 1) };
         let next = if glyph + 1 < GLYPHS_PER_STRIPE {
-            unsafe { nodes.add(glyph) as u32 }
+            unsafe { nodes.wrapping_add(glyph) as u32 }
         } else {
             0
         };
-        let command = unsafe { commands.add(glyph * COMMAND_WORDS) };
+        let command = unsafe { commands.wrapping_add(glyph * COMMAND_WORDS) };
         let words = [
             MDMA_TCR_HARDWARE,                 // CTCR
             COMMAND_BYTES as u32,              // CBNDTR
