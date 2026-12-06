@@ -32,6 +32,19 @@ pub fn init() {
     }
 }
 
+/// Initialize a blank text screen with every cell using a solid RGB565 blue background.
+/// The demo and file-browser implementations remain available but are not drawn.
+pub(crate) fn init_blue_background() {
+    let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
+    for cell in cells.iter_mut() {
+        *cell = TextCell {
+            character: b' ',
+            foreground: 0xFFFF,
+            background: 0x001F,
+        };
+    }
+}
+
 /// Set one text cell. Intended for startup/demo setup and individual status fields.
 #[inline]
 pub(crate) fn set_cell(index: usize, character: u8, foreground: u16, background: u16) {

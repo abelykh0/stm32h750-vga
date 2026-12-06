@@ -242,9 +242,14 @@ pub fn init(
         ccdr.peripheral.SDMMC1,
         &ccdr.clocks,
     );
-    match sdmmc.init(2.MHz()) {
-        Ok(_) => crate::sdcard::show_root(sdmmc.sdmmc_block_device()),
-        Err(_) => crate::sdcard::show_mount_error(),
+    // Keep the SDMMC and file-browser implementation intact, but skip card
+    // initialization and directory rendering during USB/video bring-up.
+    const SHOW_SD_CARD_FILES: bool = false;
+    if SHOW_SD_CARD_FILES {
+        match sdmmc.init(2.MHz()) {
+            Ok(_) => crate::sdcard::show_root(sdmmc.sdmmc_block_device()),
+            Err(_) => crate::sdcard::show_mount_error(),
+        }
     }
 
     // PE3 is the board LED

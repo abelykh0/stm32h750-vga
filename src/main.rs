@@ -21,6 +21,7 @@ use stm32h7xx_hal::pac;
 
 // Temporarily disable USB host startup while validating VGA output.
 const ENABLE_USB_KEYBOARD: bool = true;
+const ENABLE_DEMO_SCREEN: bool = false;
 
 #[entry]
 fn main() -> ! {
@@ -46,12 +47,12 @@ fn main() -> ! {
 
     // Populate the text grid before LTDC starts rendering.
     text::init();
-    demo::init();
-    if rtc_ready {
-        if let Some((hours, minutes, seconds)) = rtc::read_time() {
-            text::set_clock_time(hours, minutes, seconds);
-        }
+    text::init_blue_background();
+    if ENABLE_DEMO_SCREEN {
+        demo::init();
     }
+    // Keep RTC initialization, but omit its text overlay during the plain-screen test.
+
 
     // Calibrate only when the optional foreground-throughput measurement is enabled.
     #[cfg(feature = "cpu-measurement")]
