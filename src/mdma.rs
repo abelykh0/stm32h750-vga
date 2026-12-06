@@ -82,25 +82,37 @@ fn read_mdma(offset: usize) -> u32 {
     unsafe { read_volatile(mdma_register(offset)) }
 }
 
-/// Patch the four per-glyph values in a preinitialized command template.
-pub fn prepare_glyph(
-    index: usize,
-    source: *const u8,
-    destination: *mut u16,
-    foreground_rgb888: u32,
-    background_rgb888: u32,
-) -> bool {
-    if index >= GLYPHS_PER_STRIPE {
+/// Values needed to patch one glyph's preinitialized DMA2D command.
+pub(crate) struct GlyphCommand {
+    pub(crate) source: *const u8,
+    pub(crate) destination: *mut u16,
+    pub(crate) foreground_rgb888: u32,
+    pub(crate) background_rgb888: u32,
+}
+
+/// Prepare all glyph commands while the MDMA channel is idle.
+///
+/// The command buffer is never exposed to callers. Checking the channel once
+/// before the batch avoids per-glyph register reads while preventing updates
+/// to a command list that MDMA is currently consuming.
+pub(crate) fn prepare_glyphs<F>(mut glyph: F) -> bool
+where
+    F: FnMut(usize) -> GlyphCommand,
+{
+    if read_mdma(CCR) & CCR_ENABLE != 0 {
         return false;
     }
 
     let commands = unsafe { core::ptr::addr_of_mut!(COMMANDS.0).cast::<u32>() };
-    let command = commands.wrapping_add(index * COMMAND_WORDS);
-    unsafe {
-        command.add(2).write(destination as u32);       // OMAR
-        command.add(7).write(background_rgb888);       // BGCOLR
-        command.add(9).write(foreground_rgb888);       // FGCOLR
-        command.add(14).write(source as u32);          // FGMAR
+    for index in 0..GLYPHS_PER_STRIPE {
+        let values = glyph(index);
+        let command = commands.wrapping_add(index * COMMAND_WORDS);
+        unsafe {
+            command.add(2).write(values.destination as u32); // OMAR
+            command.add(7).write(values.background_rgb888); // BGCOLR
+            command.add(9).write(values.foreground_rgb888); // FGCOLR
+            command.add(14).write(values.source as u32); // FGMAR
+        }
     }
     true
 }
@@ -109,7 +121,7 @@ pub fn prepare_glyph(
 ///
 /// Node addresses and transfer settings do not change between stripes; only
 /// the per-glyph DMA2D command images are refreshed by the renderer.
-pub fn init() {
+pub(crate) fn init() {
     let commands = unsafe { core::ptr::addr_of_mut!(COMMANDS.0).cast::<u32>() };
     let nodes = core::ptr::addr_of_mut!(NODES).cast::<LinkNode>();
 
@@ -153,7 +165,7 @@ pub fn init() {
 
 /// Arm a 160-glyph MDMA linked list. Glyph zero starts by software request;
 /// each following glyph is launched by the preceding DMA2D transfer-complete request.
-pub fn arm_glyph_chain() -> bool {
+pub(crate) fn arm_glyph_chain() -> bool {
     let rcc = unsafe { &*pac::RCC::ptr() };
     rcc.ahb3enr.modify(|_, w| w.mdmaen().set_bit());
     let _ = rcc.ahb3enr.read();
@@ -185,7 +197,7 @@ pub fn arm_glyph_chain() -> bool {
 }
 
 /// Return and clear an MDMA channel-0 transfer error, if one occurred.
-pub fn take_error() -> bool {
+pub(crate) fn take_error() -> bool {
     let status = read_mdma(CISR);
     if status & CISR_TRANSFER_ERROR == 0 {
         return false;
@@ -197,7 +209,7 @@ pub fn take_error() -> bool {
 }
 
 /// Return true when the single MDMA command completed.
-pub fn take_complete() -> bool {
+pub(crate) fn take_complete() -> bool {
     let status = read_mdma(CISR);
     if status & CISR_CHANNEL_TRANSFER_COMPLETE == 0 {
         return false;
@@ -209,7 +221,7 @@ pub fn take_complete() -> bool {
 }
 
 /// Abort a waiting or failed linked-list transfer.
-pub fn abort() {
+pub(crate) fn abort() {
     let control = read_mdma(CCR);
     if control & CCR_ENABLE != 0 {
         write_mdma(CCR, control & !CCR_ENABLE);
@@ -221,6 +233,6 @@ pub fn abort() {
 }
 
 /// True while MDMA is waiting for or executing a glyph command.
-pub fn is_enabled() -> bool {
+pub(crate) fn is_enabled() -> bool {
     read_mdma(CCR) & CCR_ENABLE != 0
 }
