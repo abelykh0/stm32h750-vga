@@ -22,7 +22,7 @@ Timing is equally demanding: 1920×1080 at 60 Hz requires a 148.5 MHz pixel cloc
 - **Clocks:** 25 MHz HSE; 480 MHz SYSCLK, 240 MHz AHB/HCLK; 32.768 kHz LSE for RTC.
 - **Display:** STM32H750 LTDC parallel RGB interface, RGB565, 1920×1080 at 60 Hz (148.5 MHz pixel clock).
 - **TF card:** on-board microSD socket wired to SDMMC1 in four-bit mode: PC12 (CLK), PD2 (CMD), PC8–PC11 (DAT0–DAT3). Card-detect is not connected.
-- **USB keyboard:** PB14 (OTG_HS1_DM) and PB15 (OTG_HS1_DP), using OTG_HS1 in host mode with its integrated Full-Speed PHY. Connect a keyboard directly; hubs are intentionally not supported. The host connector must also provide switched 5 V VBUS—OTG_HS1 does not generate 5 V.
+- **USB keyboard:** PB14 (OTG_HS1_DM) and PB15 (OTG_HS1_DP), using OTG_HS1 in host mode with its integrated Full-Speed PHY (TinyUSB root port 1). Connect a keyboard directly; hubs are intentionally not supported. The host connector must also provide switched 5 V VBUS—OTG_HS1 does not generate 5 V.
 
 The `files` branch mounts the first FAT volume read-only and displays up to eleven root-directory entries. TinyUSB 0.21.0 and the required CMSIS headers are fetched at pinned revisions into Cargo's build output directory; third-party source is not checked into the repository. The build therefore requires Git and network access the first time it compiles the USB host support.
 

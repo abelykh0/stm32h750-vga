@@ -1,6 +1,6 @@
-//! TinyUSB Full-Speed host on OTG_HS1's integrated PHY.
+//! TinyUSB Full-Speed host on OTG_HS1's integrated Full-Speed PHY (TinyUSB root port 1).
 
-use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 
 use cortex_m::peripheral::NVIC;
 use stm32h7xx_hal::{interrupt, pac};
@@ -38,32 +38,9 @@ static KEY_QUEUE_TAIL: AtomicU8 = AtomicU8::new(0);
 
 // TinyUSB's no-RTOS time source. DWT runs at 480 MHz and is already enabled
 // by main(); accumulating deltas avoids the 8.9-second wrap of CYCCNT.
-static LAST_CYCLE: AtomicU8 = AtomicU8::new(0);
-static LAST_CYCLE_WORD: AtomicU32Compat = AtomicU32Compat::new(0);
-static ELAPSED_MILLISECONDS: AtomicU32Compat = AtomicU32Compat::new(0);
-static REMAINDER_CYCLES: AtomicU32Compat = AtomicU32Compat::new(0);
-
-// A small wrapper keeps the declarations above independent of target-specific
-// 64-bit atomics; all updates are 32-bit and TinyUSB calls this from task context.
-struct AtomicU32Compat(core::sync::atomic::AtomicU32);
-
-impl AtomicU32Compat {
-    const fn new(value: u32) -> Self {
-        Self(core::sync::atomic::AtomicU32::new(value))
-    }
-
-    fn load(&self, order: Ordering) -> u32 {
-        self.0.load(order)
-    }
-
-    fn store(&self, value: u32, order: Ordering) {
-        self.0.store(value, order);
-    }
-
-    fn fetch_add(&self, value: u32, order: Ordering) -> u32 {
-        self.0.fetch_add(value, order)
-    }
-}
+static LAST_CYCLE: AtomicU32 = AtomicU32::new(0);
+static ELAPSED_MILLISECONDS: AtomicU32 = AtomicU32::new(0);
+static REMAINDER_CYCLES: AtomicU32 = AtomicU32::new(0);
 
 fn queue_clear() {
     let head = KEY_QUEUE_HEAD.load(Ordering::Acquire);
@@ -118,7 +95,7 @@ pub(crate) fn init(nvic: &mut NVIC) -> bool {
     }
     rcc.ahb1rstr.modify(|_, w| w.usb1otghsrst().clear_bit());
 
-    LAST_CYCLE_WORD.store(cortex_m::peripheral::DWT::cycle_count(), Ordering::Relaxed);
+    LAST_CYCLE.store(cortex_m::peripheral::DWT::cycle_count(), Ordering::Relaxed);
     ELAPSED_MILLISECONDS.store(0, Ordering::Relaxed);
     REMAINDER_CYCLES.store(0, Ordering::Relaxed);
 
@@ -147,7 +124,7 @@ pub(crate) fn task() {
 #[unsafe(no_mangle)]
 pub extern "C" fn tusb_time_millis_api() -> u32 {
     let now = cortex_m::peripheral::DWT::cycle_count();
-    let previous = LAST_CYCLE_WORD.0.swap(now, Ordering::AcqRel);
+    let previous = LAST_CYCLE.swap(now, Ordering::AcqRel);
     let elapsed = now.wrapping_sub(previous) as u64
         + REMAINDER_CYCLES.load(Ordering::Relaxed) as u64;
 

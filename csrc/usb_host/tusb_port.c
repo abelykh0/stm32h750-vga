@@ -10,7 +10,7 @@ bool stm32_usb_host_init(void) {
     .use_hs_phy = false
   };
 
-  if (!tuh_configure(0, TUH_CFGID_DWC2, &dwc2_config)) {
+  if (!tuh_configure(1, TUH_CFGID_DWC2, &dwc2_config)) {
     return false;
   }
 
@@ -19,7 +19,7 @@ bool stm32_usb_host_init(void) {
     .speed = TUSB_SPEED_FULL
   };
 
-  return tuh_rhport_init(0, &rh_init);
+  return tuh_rhport_init(1, &rh_init);
 }
 
 void stm32_usb_host_task(void) {
@@ -27,7 +27,7 @@ void stm32_usb_host_task(void) {
 }
 
 void stm32_usb_host_irq(void) {
-  hcd_int_handler(0, true);
+  hcd_int_handler(1, true);
 }
 
 uint8_t stm32_usb_hid_interface_protocol(uint8_t dev_addr, uint8_t instance) {
