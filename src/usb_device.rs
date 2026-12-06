@@ -112,7 +112,14 @@ pub(crate) fn task() {
             &mut iepint_irq_count, &mut oepint_irq_count,
         )
     };
-    static mut LAST_IRQ_DIAG: [u32; 8] = [u32::MAX; 8];
+    static mut LAST_IRQ_RAW: u32 = u32::MAX;
+    static mut LAST_IRQ_PENDING: u32 = u32::MAX;
+    static mut LAST_DCD_IRQ_COUNT: u32 = u32::MAX;
+    static mut LAST_RXFLVL_IRQ_COUNT: u32 = u32::MAX;
+    static mut LAST_USBRST_IRQ_COUNT: u32 = u32::MAX;
+    static mut LAST_ENUMDNE_IRQ_COUNT: u32 = u32::MAX;
+    static mut LAST_IEPINT_IRQ_COUNT: u32 = u32::MAX;
+    static mut LAST_OEPINT_IRQ_COUNT: u32 = u32::MAX;
     let irq_diag = [irq_last_raw, irq_last_pending, dcd_irq_count, rxflvl_irq_count,
         usbrst_irq_count, enumdne_irq_count, iepint_irq_count, oepint_irq_count];
     let mut raw_status = 0u32;
@@ -149,8 +156,19 @@ pub(crate) fn task() {
             LAST_RX_STATUS = rx_last_status;
             crate::sdcard::show_usb_device_rx_diag(rx_count, rx_last_status);
         }
-        if LAST_IRQ_DIAG != irq_diag {
-            LAST_IRQ_DIAG = irq_diag;
+        if LAST_IRQ_RAW != irq_last_raw || LAST_IRQ_PENDING != irq_last_pending
+            || LAST_DCD_IRQ_COUNT != dcd_irq_count || LAST_RXFLVL_IRQ_COUNT != rxflvl_irq_count
+            || LAST_USBRST_IRQ_COUNT != usbrst_irq_count || LAST_ENUMDNE_IRQ_COUNT != enumdne_irq_count
+            || LAST_IEPINT_IRQ_COUNT != iepint_irq_count || LAST_OEPINT_IRQ_COUNT != oepint_irq_count
+        {
+            LAST_IRQ_RAW = irq_last_raw;
+            LAST_IRQ_PENDING = irq_last_pending;
+            LAST_DCD_IRQ_COUNT = dcd_irq_count;
+            LAST_RXFLVL_IRQ_COUNT = rxflvl_irq_count;
+            LAST_USBRST_IRQ_COUNT = usbrst_irq_count;
+            LAST_ENUMDNE_IRQ_COUNT = enumdne_irq_count;
+            LAST_IEPINT_IRQ_COUNT = iepint_irq_count;
+            LAST_OEPINT_IRQ_COUNT = oepint_irq_count;
             crate::sdcard::show_usb_device_irq_diag(irq_diag);
         }
         if LAST_CORE_RAW != raw_status || LAST_CORE_MASK != mask || LAST_CORE_DSTS != dsts
