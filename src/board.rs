@@ -32,6 +32,7 @@ pub fn init(rcc: pac::RCC, pwr: pac::PWR, syscfg: &pac::SYSCFG) -> Ccdr {
         .pclk4(120.MHz());
 
     let ccdr = rcc.freeze(pwrcfg, syscfg);
+    configure_usb_clock();
     configure_pixel_pll();
 
     assert_eq!(ccdr.clocks.sys_ck().raw(), 480_000_000);
@@ -42,6 +43,13 @@ pub fn init(rcc: pac::RCC, pwr: pac::PWR, syscfg: &pac::SYSCFG) -> Ccdr {
     assert_eq!(ccdr.clocks.pclk4().raw(), 120_000_000);
 
     ccdr
+}
+
+/// Select the already-configured 48 MHz PLL1 Q output as the USB kernel clock.
+fn configure_usb_clock() {
+    let rcc = unsafe { &*pac::RCC::ptr() };
+    rcc.d2ccip2r.modify(|_, w| w.usbsel().pll1_q());
+    assert!(rcc.d2ccip2r.read().usbsel().is_pll1_q());
 }
 
 /// Program PLL3 R: 25 MHz / 10 * 297 / 5 = 148.5 MHz.
