@@ -85,10 +85,6 @@ fn main() -> ! {
         if usb_host_ready {
             usb_host::task();
 
-            if let Some(connected) = usb_host::take_keyboard_status() {
-                sdcard::show_keyboard_status(connected);
-            }
-
             while let Some(key) = usb_host::take_key_event() {
                 sdcard::show_keyboard_key(key);
             }

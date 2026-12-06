@@ -27,7 +27,6 @@ unsafe extern "C" {
 }
 
 static KEYBOARD_CONNECTED: AtomicBool = AtomicBool::new(false);
-static KEYBOARD_STATUS_PENDING: AtomicBool = AtomicBool::new(false);
 static KEYBOARD_DEVICE: AtomicU8 = AtomicU8::new(0);
 static KEYBOARD_INSTANCE: AtomicU8 = AtomicU8::new(0);
 static PREVIOUS_KEYS: [AtomicU8; 6] = [const { AtomicU8::new(0) }; 6];
@@ -71,13 +70,6 @@ pub(crate) fn take_key_event() -> Option<u8> {
     Some(key)
 }
 
-pub(crate) fn take_keyboard_status() -> Option<bool> {
-    if KEYBOARD_STATUS_PENDING.swap(false, Ordering::AcqRel) {
-        Some(KEYBOARD_CONNECTED.load(Ordering::Acquire))
-    } else {
-        None
-    }
-}
 
 /// C-side TinyUSB initialization progress callback.
 #[unsafe(no_mangle)]
@@ -204,7 +196,6 @@ pub extern "C" fn tuh_hid_mount_cb(
     }
 
     KEYBOARD_CONNECTED.store(true, Ordering::Release);
-    KEYBOARD_STATUS_PENDING.store(true, Ordering::Release);
 
     let current_protocol = unsafe { stm32_usb_hid_get_protocol(dev_addr, instance) };
     if current_protocol != 0 {
