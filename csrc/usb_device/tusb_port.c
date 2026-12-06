@@ -156,7 +156,7 @@ void stm32_usb_device_rx_status(uint32_t *count, uint32_t *last_status) {
 }
 
 void stm32_usb_device_core_diag(uint32_t raw_status, uint32_t mask, uint32_t dsts) {
-  diag_core_raw_status = raw_status;
+  diag_core_raw_status |= raw_status;
   diag_core_mask = mask;
   diag_core_dsts = dsts;
 }
