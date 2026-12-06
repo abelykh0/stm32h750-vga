@@ -98,17 +98,11 @@ pub fn prepare_command(index: usize, command: &[u32; COMMAND_WORDS]) -> bool {
     true
 }
 
-/// Arm a 160-glyph MDMA linked list. Glyph zero starts by software request;
-/// each following glyph is launched by the preceding DMA2D transfer-complete request.
-pub fn arm_glyph_chain() -> bool {
-    let rcc = unsafe { &*pac::RCC::ptr() };
-    rcc.ahb3enr.modify(|_, w| w.mdmaen().set_bit());
-    let _ = rcc.ahb3enr.read();
-
-    if read_mdma(CCR) & CCR_ENABLE != 0 {
-        return false;
-    }
-
+/// Build the fixed MDMA linked-list nodes once during startup.
+///
+/// Node addresses and transfer settings do not change between stripes; only
+/// the per-glyph DMA2D command images are refreshed by the renderer.
+pub fn init() {
     let commands = unsafe { core::ptr::addr_of_mut!(COMMANDS.0).cast::<u32>() };
     let nodes = core::ptr::addr_of_mut!(NODES).cast::<LinkNode>();
 
@@ -135,6 +129,24 @@ pub fn arm_glyph_chain() -> bool {
         ];
         unsafe { copy_nonoverlapping(words.as_ptr(), (*node).0.as_mut_ptr(), NODE_WORDS) };
     }
+
+    // Ensure the linked-list contents reach AXI SRAM before the first transfer.
+    cortex_m::asm::dsb();
+}
+
+/// Arm a 160-glyph MDMA linked list. Glyph zero starts by software request;
+/// each following glyph is launched by the preceding DMA2D transfer-complete request.
+pub fn arm_glyph_chain() -> bool {
+    let rcc = unsafe { &*pac::RCC::ptr() };
+    rcc.ahb3enr.modify(|_, w| w.mdmaen().set_bit());
+    let _ = rcc.ahb3enr.read();
+
+    if read_mdma(CCR) & CCR_ENABLE != 0 {
+        return false;
+    }
+
+    let commands = unsafe { core::ptr::addr_of_mut!(COMMANDS.0).cast::<u32>() };
+    let nodes = core::ptr::addr_of_mut!(NODES).cast::<LinkNode>();
 
     cortex_m::asm::dsb();
 

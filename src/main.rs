@@ -35,6 +35,9 @@ fn main() -> ! {
     // Initialize DMA2D before the LTDC renderer starts using it.
     dma2d::init(dp.DMA2D, &mut core.NVIC);
 
+    // Build the fixed MDMA linked-list nodes once, before video interrupts start.
+    mdma::init();
+
     // Populate the text grid before LTDC starts rendering.
     font::init();
     demo::init();
