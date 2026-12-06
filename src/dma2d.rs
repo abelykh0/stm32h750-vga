@@ -855,7 +855,6 @@ pub fn take_async_glyph_result() -> Option<bool> {
 #[allow(non_snake_case)]
 #[interrupt]
 fn DMA2D() {
-    let irq_start = cortex_m::peripheral::DWT::cycle_count();
     let status = read_register(ISR);
     if status & (ISR_TRANSFER_ERROR | ISR_CONFIGURATION_ERROR) != 0 {
         write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
@@ -867,5 +866,4 @@ fn DMA2D() {
     } else {
         write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
     }
-    crate::cpu::record_interrupt(irq_start);
 }
