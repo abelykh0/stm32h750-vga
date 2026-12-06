@@ -10,7 +10,7 @@ unsafe extern "C" {
     fn stm32_usb_device_status() -> u32;
     fn stm32_usb_device_rx_status(count: *mut u32, last_status: *mut u32);
     fn stm32_usb_device_core_status(raw_status: *mut u32, mask: *mut u32, dsts: *mut u32,
-        rxfsiz: *mut u32, gusbcfg: *mut u32, gccfg: *mut u32, gotgctl: *mut u32,
+        rxfsiz: *mut u32, gusbcfg: *mut u32, gotgctl: *mut u32,
         dctl: *mut u32, gahbcfg: *mut u32);
 }
 
@@ -99,14 +99,13 @@ pub(crate) fn task() {
     let mut dsts = 0u32;
     let mut rxfsiz = 0u32;
     let mut gusbcfg = 0u32;
-    let mut gccfg = 0u32;
     let mut gotgctl = 0u32;
     let mut dctl = 0u32;
     let mut gahbcfg = 0u32;
     unsafe {
         stm32_usb_device_core_status(
             &mut raw_status, &mut mask, &mut dsts, &mut rxfsiz, &mut gusbcfg,
-            &mut gccfg, &mut gotgctl, &mut dctl, &mut gahbcfg,
+            &mut gotgctl, &mut dctl, &mut gahbcfg,
         )
     };
     static mut LAST_RX_STATUS: u32 = u32::MAX;
@@ -115,7 +114,6 @@ pub(crate) fn task() {
     static mut LAST_CORE_DSTS: u32 = u32::MAX;
     static mut LAST_RXFSIZ: u32 = u32::MAX;
     static mut LAST_GUSBCFG: u32 = u32::MAX;
-    static mut LAST_GCCFG: u32 = u32::MAX;
     static mut LAST_GOTGCTL: u32 = u32::MAX;
     static mut LAST_DCTL: u32 = u32::MAX;
     static mut LAST_GAHBCFG: u32 = u32::MAX;
@@ -131,7 +129,7 @@ pub(crate) fn task() {
             crate::sdcard::show_usb_device_rx_diag(rx_count, rx_last_status);
         }
         if LAST_CORE_RAW != raw_status || LAST_CORE_MASK != mask || LAST_CORE_DSTS != dsts
-            || LAST_RXFSIZ != rxfsiz || LAST_GUSBCFG != gusbcfg || LAST_GCCFG != gccfg
+            || LAST_RXFSIZ != rxfsiz || LAST_GUSBCFG != gusbcfg
             || LAST_GOTGCTL != gotgctl || LAST_DCTL != dctl || LAST_GAHBCFG != gahbcfg
         {
             LAST_CORE_RAW = raw_status;
@@ -139,12 +137,11 @@ pub(crate) fn task() {
             LAST_CORE_DSTS = dsts;
             LAST_RXFSIZ = rxfsiz;
             LAST_GUSBCFG = gusbcfg;
-            LAST_GCCFG = gccfg;
             LAST_GOTGCTL = gotgctl;
             LAST_DCTL = dctl;
             LAST_GAHBCFG = gahbcfg;
             crate::sdcard::show_usb_device_core_diag(
-                raw_status, mask, dsts, rxfsiz, gusbcfg, gccfg, gotgctl, dctl, gahbcfg,
+                raw_status, mask, dsts, rxfsiz, gusbcfg, gotgctl, dctl, gahbcfg,
             );
         }
     }
