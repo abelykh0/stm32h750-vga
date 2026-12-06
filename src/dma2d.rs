@@ -1,7 +1,7 @@
-//! Synchronous DMA2D operations for the RGB565 stripe buffers.
+//! DMA2D setup and completion handling for MDMA-driven RGB565 glyph rendering.
 //!
-//! This module provides synchronous solid fills and A4 glyph compositing.
-//! It does not alter LTDC configuration or own any framebuffer memory.
+//! The CPU prepares register images; MDMA launches each glyph transfer, and
+//! the DMA2D interrupt publishes completion or error state.
 
 use core::ptr::{read_volatile, write_volatile};
 use core::sync::atomic::Ordering;
