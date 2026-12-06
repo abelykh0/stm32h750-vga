@@ -3,29 +3,15 @@
 //! The CPU prepares register images; MDMA launches each glyph transfer, and
 //! the DMA2D interrupt publishes completion or error state.
 
-use core::ptr::{read_volatile, write_volatile};
 use core::sync::atomic::Ordering;
 use stm32h7xx_hal::{interrupt, pac};
 
-const CR: usize = 0x00;
-const ISR: usize = 0x04;
-const IFCR: usize = 0x08;
-const FGOR: usize = 0x10;
-const FGPFCCR: usize = 0x1C;
-const FGCOLR: usize = 0x20;
-const BGPFCCR: usize = 0x24;
-const BGCOLR: usize = 0x28;
-
-// RM0433 DMA2D_CR.MODE = 101: memory-to-memory blend with fixed BG.
+// These encodings are retained only for the MDMA register-image template.
+// The runtime setup and interrupt handler below use PAC register fields.
 const CR_MODE_MEMORY_TO_MEMORY_BLEND_FIXED_BG: u32 = 0b101 << 16;
 const INPUT_FORMAT_A4: u32 = 0b1010;
 const INPUT_FORMAT_RGB888: u32 = 0b0001;
-const OPFCCR: usize = 0x34;
-const OOR: usize = 0x40;
-const NLR: usize = 0x44;
-
 const CR_START: u32 = 1 << 0;
-const CR_MODE_REGISTER_TO_MEMORY: u32 = 0b011 << 16;
 const ISR_TRANSFER_COMPLETE: u32 = 1 << 1;
 const ISR_TRANSFER_ERROR: u32 = 1 << 0;
 const ISR_CONFIGURATION_ERROR: u32 = 1 << 5;
@@ -34,18 +20,20 @@ const IFCR_CLEAR_GLYPH_FLAGS: u32 = IFCR_CLEAR_TRANSFER_FLAGS | ISR_CONFIGURATIO
 const OUTPUT_FORMAT_RGB565: u32 = 0b0010;
 
 #[inline]
-fn register(offset: usize) -> *mut u32 {
-    (pac::DMA2D::ptr() as *mut u8).wrapping_add(offset).cast::<u32>()
+fn registers() -> &'static pac::dma2d::RegisterBlock {
+    unsafe { &*pac::DMA2D::ptr() }
 }
 
 #[inline]
-fn write_register(offset: usize, value: u32) {
-    unsafe { write_volatile(register(offset), value) };
-}
-
-#[inline]
-fn read_register(offset: usize) -> u32 {
-    unsafe { read_volatile(register(offset)) }
+fn clear_glyph_flags(dma2d: &pac::dma2d::RegisterBlock) {
+    dma2d.ifcr.write(|w| {
+        w.cteif()
+            .set_bit()
+            .ctcif()
+            .set_bit()
+            .cceif()
+            .set_bit()
+    });
 }
 
 /// Enable the DMA2D bus clock and select RGB565 as its output format.
@@ -54,12 +42,18 @@ pub fn init(_peripheral: pac::DMA2D, nvic: &mut cortex_m::peripheral::NVIC) {
     rcc.ahb3enr.modify(|_, w| w.dma2den().set_bit());
     let _ = rcc.ahb3enr.read();
 
-    while read_register(CR) & CR_START != 0 {
+    let dma2d = registers();
+    while dma2d.cr.read().start().bit_is_set() {
         core::hint::spin_loop();
     }
-    write_register(CR, CR_MODE_REGISTER_TO_MEMORY);
-    write_register(OPFCCR, OUTPUT_FORMAT_RGB565);
-    write_register(IFCR, IFCR_CLEAR_TRANSFER_FLAGS);
+    dma2d.cr.write(|w| {
+        w.mode()
+            .variant(pac::dma2d::cr::MODE_A::RegisterToMemory)
+    });
+    dma2d.opfccr.write(|w| {
+        w.cm().variant(pac::dma2d::opfccr::CM_A::Rgb565)
+    });
+    dma2d.ifcr.write(|w| w.cteif().set_bit().ctcif().set_bit());
 
     // DMA2D glyph transfers complete asynchronously; keep its IRQ below the
     // raster-switch interrupts and enable it only after the peripheral is ready.
@@ -135,31 +129,51 @@ pub fn configure_async_a4_glyph_pitched(
     {
         return false;
     }
+    let dma2d = registers();
     if ASYNC_GLYPH_STATE.load(Ordering::Acquire) != 0
-        || read_register(CR) & CR_START != 0
+        || dma2d.cr.read().start().bit_is_set()
     {
         return false;
     }
 
-    write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
-    write_register(CR, 0);
-    write_register(FGOR, 0);
-    write_register(FGPFCCR, INPUT_FORMAT_A4);
-    write_register(FGCOLR, rgb565_to_rgb888(foreground));
-    write_register(0x14, 0); // BGMAR: fixed-color background does not fetch memory.
-    write_register(0x18, 0); // BGOR
-    write_register(BGPFCCR, INPUT_FORMAT_RGB888);
-    write_register(BGCOLR, rgb565_to_rgb888(background));
-    write_register(OPFCCR, OUTPUT_FORMAT_RGB565);
-    write_register(OOR, (destination_pitch - width) as u32);
-    write_register(NLR, ((width as u32) << 16) | height as u32);
+    clear_glyph_flags(dma2d);
+    dma2d.cr.write(|w| w);
+    dma2d.fgor.write(|w| w.lo().bits(0));
+    dma2d.fgpfccr.write(|w| {
+        w.cm().variant(pac::dma2d::fgpfccr::CM_A::A4)
+    });
+    let foreground = rgb565_to_rgb888(foreground);
+    dma2d.fgcolr.write(|w| {
+        w.red().bits(((foreground >> 16) & 0xFF) as u8)
+            .green().bits(((foreground >> 8) & 0xFF) as u8)
+            .blue().bits((foreground & 0xFF) as u8)
+    });
+    // Fixed-color background does not fetch memory; keep its address/offset zero.
+    dma2d.bgmar.write(|w| unsafe { w.bits(0) });
+    dma2d.bgor.write(|w| w.lo().bits(0));
+    dma2d.bgpfccr.write(|w| {
+        w.cm().variant(pac::dma2d::bgpfccr::CM_A::Rgb888)
+    });
+    let background = rgb565_to_rgb888(background);
+    dma2d.bgcolr.write(|w| {
+        w.red().bits(((background >> 16) & 0xFF) as u8)
+            .green().bits(((background >> 8) & 0xFF) as u8)
+            .blue().bits((background & 0xFF) as u8)
+    });
+    dma2d.opfccr.write(|w| {
+        w.cm().variant(pac::dma2d::opfccr::CM_A::Rgb565)
+    });
+    dma2d.oor.write(|w| w.lo().bits(destination_pitch - width));
+    dma2d.nlr.write(|w| {
+        w.pl().bits(width).nl().bits(height)
+    });
     cortex_m::asm::dsb();
-    write_register(
-        CR,
-        CR_MODE_MEMORY_TO_MEMORY_BLEND_FIXED_BG
-            | CR_TRANSFER_ERROR_INTERRUPT
-            | CR_TRANSFER_COMPLETE_INTERRUPT,
-    );
+    // MODE=0b101 is the H750 fixed-background blend mode. The PAC does not
+    // expose this encoding as a named MODE_A variant, so only this field uses
+    // the raw PAC field writer.
+    dma2d.cr.write(|w| unsafe { w.mode().bits(0b101) }
+        .teie().set_bit()
+        .tcie().set_bit());
     true
 }
 
@@ -196,15 +210,16 @@ pub fn take_async_glyph_result() -> Option<bool> {
 #[allow(non_snake_case)]
 #[interrupt]
 fn DMA2D() {
-    let status = read_register(ISR);
-    if status & (ISR_TRANSFER_ERROR | ISR_CONFIGURATION_ERROR) != 0 {
-        write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
+    let dma2d = registers();
+    let status = dma2d.isr.read();
+    if status.teif().bit_is_set() || status.ceif().bit_is_set() {
+        clear_glyph_flags(dma2d);
         ASYNC_GLYPH_STATE.store(3, Ordering::Release);
-    } else if status & ISR_TRANSFER_COMPLETE != 0 {
-        write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
+    } else if status.tcif().bit_is_set() {
+        clear_glyph_flags(dma2d);
         cortex_m::asm::dsb();
         ASYNC_GLYPH_STATE.store(2, Ordering::Release);
     } else {
-        write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
+        clear_glyph_flags(dma2d);
     }
 }
