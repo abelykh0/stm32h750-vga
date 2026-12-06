@@ -2,7 +2,7 @@
 
 The goal is stable, readable **1920×1080 text at 60 Hz** on an STM32H750, using character cells rather than a full-screen bitmap.
 
-The layout is 160 columns × 45 rows, with 12×24-pixel glyphs. The 256-slot font uses Windows-1251, including Cyrillic and box-drawing characters.
+The layout is 160 columns × 45 rows, with 12×24-pixel glyphs. The 256-slot font uses Windows-1251.
 
 ## Why this is interesting
 
@@ -41,10 +41,6 @@ cargo build --release
 ```
 
 The target is configured in `.cargo/config.toml`.
-
-## Status
-
-This is an active hardware bring-up and optimization project. Confirm builds and stable operation on the target board and display.
 
 ## Reference
 
