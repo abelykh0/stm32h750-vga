@@ -94,6 +94,7 @@ fn gradient_color(band: usize, column: usize) -> u16 {
 
 /// Alternative diagnostic: display all 256 RGB332 palette entries as RGB565 bars.
 /// This is intentionally not called by `init()`; select it when testing color conversion.
+#[allow(dead_code)]
 pub fn init_palette_test() {
     const GROUP_CELLS: usize = 19;
     const LABEL_CELLS: usize = 8;
