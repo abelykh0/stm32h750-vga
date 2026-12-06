@@ -92,24 +92,49 @@ fn gradient_color(band: usize, column: usize) -> u16 {
     ((red << 11) | (green << 5) | blue) as u16
 }
 
+/// Alternative diagnostic: display all 256 RGB332 palette entries as RGB565 bars.
+/// This is intentionally not called by `init()`; select it when testing color conversion.
+pub fn init_palette_test() {
+    const GROUP_CELLS: usize = 19;
+    const LABEL_CELLS: usize = 8;
+    const BAR_CELLS: usize = 8;
+    const LEFT_MARGIN: usize = 1;
+    const TEXT_BG: u16 = 0x0010;
+
+    for index in 0..256usize {
+        let row = index / 8;
+        let group = index % 8;
+        let first = row * TEXT_COLUMNS + LEFT_MARGIN + group * GROUP_CELLS;
+
+        // Expand RGB332 channels to the native RGB565 channel widths.
+        let red3 = ((index >> 5) & 0x07) as u32;
+        let green3 = ((index >> 2) & 0x07) as u32;
+        let blue2 = (index & 0x03) as u32;
+        let red5 = red3 * 31 / 7;
+        let green6 = green3 * 63 / 7;
+        let blue5 = blue2 * 31 / 3;
+        let color = ((red5 << 11) | (green6 << 5) | blue5) as u16;
+
+        // Each 19-character field is: |, eight binary digits, |,
+        // eight lower-half block characters, |.
+        for border in [0, 9, 18] {
+            font::set_cell(first + border, b'|', 0x7BEF, TEXT_BG);
+        }
+
+        for bit in 0..LABEL_CELLS {
+            let character = if index & (1 << (7 - bit)) != 0 { b'1' } else { b'0' };
+            font::set_cell(first + 1 + bit, character, 0xFFFF, TEXT_BG);
+        }
+
+        for offset in 0..BAR_CELLS {
+            font::set_cell(first + 10 + offset, 127, color, TEXT_BG);
+        }
+    }
+}
+
 /*
- * Retained palette-test implementation notes:
- *
- * Original 256-color RGB332 palette test:
- * - 8 columns × 32 rows.
- * - Each entry displayed its 8-bit binary index and a color bar.
- * - RGB332 channels were expanded to RGB565:
- *     red5 = red3 * 31 / 7
- *     green6 = green3 * 63 / 7
- *     blue5 = blue2 * 31 / 3
- * - Each 19-cell field used vertical bars, eight binary digits, and eight
- *   lower-half block glyphs (character 127).
- *
- * Previous font/line-number demo:
+ * Previous font/line-number demo, retained for reference:
  * - Filled each row with sequential character codes.
  * - Replaced the first four cells with a decimal row number.
  * - Displayed "RTC --:--:--" on row zero.
- *
- * These test layouts are kept here as reference; the active screen remains
- * the seven RGB565 gradients and the 256-glyph coverage strip.
  */
