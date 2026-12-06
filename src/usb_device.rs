@@ -14,7 +14,8 @@ unsafe extern "C" {
         enum_count: *mut u32, iep_count: *mut u32, oep_count: *mut u32);
     fn stm32_usb_device_core_status(raw_status: *mut u32, mask: *mut u32, dsts: *mut u32,
         rxfsiz: *mut u32, gusbcfg: *mut u32, gotgctl: *mut u32,
-        dctl: *mut u32, gahbcfg: *mut u32);
+        dctl: *mut u32, gahbcfg: *mut u32, doepctl0: *mut u32,
+        doeptsiz0: *mut u32, diepctl0: *mut u32, gccfg: *mut u32);
 }
 
 /// Configure the same PB14/PB15 AF12 pins used by the USB host implementation.
@@ -130,10 +131,15 @@ pub(crate) fn task() {
     let mut gotgctl = 0u32;
     let mut dctl = 0u32;
     let mut gahbcfg = 0u32;
+    let mut doepctl0 = 0u32;
+    let mut doeptsiz0 = 0u32;
+    let mut diepctl0 = 0u32;
+    let mut gccfg = 0u32;
     unsafe {
         stm32_usb_device_core_status(
             &mut raw_status, &mut mask, &mut dsts, &mut rxfsiz, &mut gusbcfg,
-            &mut gotgctl, &mut dctl, &mut gahbcfg,
+            &mut gotgctl, &mut dctl, &mut gahbcfg, &mut doepctl0,
+            &mut doeptsiz0, &mut diepctl0, &mut gccfg,
         )
     };
     static mut LAST_RX_STATUS: u32 = u32::MAX;
@@ -145,6 +151,10 @@ pub(crate) fn task() {
     static mut LAST_GOTGCTL: u32 = u32::MAX;
     static mut LAST_DCTL: u32 = u32::MAX;
     static mut LAST_GAHBCFG: u32 = u32::MAX;
+    static mut LAST_DOEPCTL0: u32 = u32::MAX;
+    static mut LAST_DOEPTSIZ0: u32 = u32::MAX;
+    static mut LAST_DIEPCTL0: u32 = u32::MAX;
+    static mut LAST_GCCFG: u32 = u32::MAX;
     // The foreground loop is the sole writer; update only changed diagnostics.
     unsafe {
         if LAST_STATUS != status {
@@ -174,6 +184,8 @@ pub(crate) fn task() {
         if LAST_CORE_RAW != raw_status || LAST_CORE_MASK != mask || LAST_CORE_DSTS != dsts
             || LAST_RXFSIZ != rxfsiz || LAST_GUSBCFG != gusbcfg
             || LAST_GOTGCTL != gotgctl || LAST_DCTL != dctl || LAST_GAHBCFG != gahbcfg
+            || LAST_DOEPCTL0 != doepctl0 || LAST_DOEPTSIZ0 != doeptsiz0
+            || LAST_DIEPCTL0 != diepctl0 || LAST_GCCFG != gccfg
         {
             LAST_CORE_RAW = raw_status;
             LAST_CORE_MASK = mask;
@@ -183,8 +195,13 @@ pub(crate) fn task() {
             LAST_GOTGCTL = gotgctl;
             LAST_DCTL = dctl;
             LAST_GAHBCFG = gahbcfg;
+            LAST_DOEPCTL0 = doepctl0;
+            LAST_DOEPTSIZ0 = doeptsiz0;
+            LAST_DIEPCTL0 = diepctl0;
+            LAST_GCCFG = gccfg;
             crate::sdcard::show_usb_device_core_diag(
                 raw_status, mask, dsts, rxfsiz, gusbcfg, gotgctl, dctl, gahbcfg,
+                doepctl0, doeptsiz0, diepctl0, gccfg,
             );
         }
     }
