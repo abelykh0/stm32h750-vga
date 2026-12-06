@@ -20,6 +20,8 @@ unsafe extern "C" {
     fn stm32_usb_host_task();
     fn stm32_usb_host_irq();
     fn stm32_usb_host_port_state() -> u8;
+    fn stm32_usb_host_hprt() -> u32;
+    fn stm32_usb_host_gotgctl() -> u32;
     fn stm32_usb_hid_interface_protocol(dev_addr: u8, instance: u8) -> u8;
     fn stm32_usb_hid_get_protocol(dev_addr: u8, instance: u8) -> u8;
     fn stm32_usb_hid_set_protocol(dev_addr: u8, instance: u8, protocol: u8) -> bool;
@@ -42,6 +44,8 @@ static LAST_CYCLE: AtomicU32 = AtomicU32::new(0);
 static ELAPSED_MILLISECONDS: AtomicU32 = AtomicU32::new(0);
 static REMAINDER_CYCLES: AtomicU32 = AtomicU32::new(0);
 static LAST_RUNTIME_STATE: AtomicU8 = AtomicU8::new(0xFF);
+static LAST_HPRT: AtomicU32 = AtomicU32::new(u32::MAX);
+static LAST_GOTGCTL: AtomicU32 = AtomicU32::new(u32::MAX);
 
 fn queue_clear() {
     let head = KEY_QUEUE_HEAD.load(Ordering::Acquire);
@@ -149,6 +153,13 @@ pub(crate) fn task() {
     unsafe { stm32_usb_host_task() };
     // Read physical port connection and TinyUSB default-address enumeration state.
     let port_state = unsafe { stm32_usb_host_port_state() };
+    let hprt = unsafe { stm32_usb_host_hprt() };
+    let gotgctl = unsafe { stm32_usb_host_gotgctl() };
+    if LAST_HPRT.swap(hprt, Ordering::AcqRel) != hprt
+        || LAST_GOTGCTL.swap(gotgctl, Ordering::AcqRel) != gotgctl
+    {
+        crate::sdcard::show_usb_host_registers(hprt, gotgctl);
+    }
     let state = if KEYBOARD_CONNECTED.load(Ordering::Acquire) { 3 }
         else if port_state & 0x02 != 0 { 2 }
         else if port_state & 0x01 != 0 { 1 }
