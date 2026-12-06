@@ -276,29 +276,6 @@ pub fn set_cpu_free_percent(percent: u8) {
     }
 }
 
-/// Display measured DWT cycles between RTC one-second boundaries.
-pub fn set_cycles_per_second(cycles: u32) {
-    let digits = [
-        b'0' + ((cycles / 100_000_000) % 10) as u8,
-        b'0' + ((cycles / 10_000_000) % 10) as u8,
-        b'0' + ((cycles / 1_000_000) % 10) as u8,
-        b'0' + ((cycles / 100_000) % 10) as u8,
-        b'0' + ((cycles / 10_000) % 10) as u8,
-        b'0' + ((cycles / 1_000) % 10) as u8,
-        b'0' + ((cycles / 100) % 10) as u8,
-        b'0' + ((cycles / 10) % 10) as u8,
-        b'0' + (cycles % 10) as u8,
-    ];
-    let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
-    let start = 4 * TEXT_COLUMNS + 124;
-    for (offset, character) in b"CPS ".iter().copied().chain(digits).enumerate() {
-        let cell = &mut cells[start + offset];
-        cell.character = character;
-        cell.foreground = 0xFFFF;
-        cell.background = 0x0000;
-    }
-}
-
 /// Update the eight-character HH:MM:SS field in row two.
 pub fn set_clock_time(hours: u8, minutes: u8, seconds: u8) {
     let time = [
@@ -319,36 +296,6 @@ pub fn set_clock_time(hours: u8, minutes: u8, seconds: u8) {
         cell.foreground = 0xFFFF;
         cell.background = 0x001F;
     }
-}
-
-/// Render a complete stripe using the CPU-orchestrated DMA2D path.
-pub fn draw_stripe(buffer: *mut u16, stripe_index: u16) -> u32 {
-    const FRAMEBUFFER_PITCH: usize = 1920;
-
-    let row = stripe_index as usize;
-    if buffer.is_null() || row >= TEXT_ROWS {
-        return 0;
-    }
-
-
-    let cells = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) };
-    for column in 0..154 {
-        let cell = cells[row * TEXT_COLUMNS + column];
-        let source = GLYPHS_A4[cell.character as usize].as_ptr();
-        let destination = unsafe { buffer.add(column * CELL_WIDTH) };
-
-        let _ = crate::dma2d::blend_a4_glyph_pitched(
-            source,
-            destination,
-            CELL_WIDTH as u16,
-            CELL_HEIGHT as u16,
-            FRAMEBUFFER_PITCH as u16,
-            cell.foreground,
-            cell.background,
-        );
-    }
-
-    0
 }
 
 static ASYNC_STRIPE_ACTIVE: core::sync::atomic::AtomicU32 =
@@ -372,36 +319,6 @@ pub fn configure_async_renderer() -> bool {
         first.foreground,
         first.background,
     )
-}
-
-/// Start one A4 glyph directly with DMA2D. MDMA is not involved.
-pub fn begin_async_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
-    use core::sync::atomic::Ordering;
-    if buffer.is_null() || stripe_index as usize >= TEXT_ROWS
-        || ASYNC_STRIPE_ACTIVE
-            .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
-            .is_err()
-    {
-        return false;
-    }
-
-    let row = stripe_index as usize;
-    let cell = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) }[row * TEXT_COLUMNS];
-    let source = GLYPHS_A4[cell.character as usize].as_ptr();
-    ASYNC_DMA2D_DONE.store(0, Ordering::Relaxed);
-    ASYNC_MDMA_PHASE.store(0, Ordering::Relaxed);
-    ASYNC_STRIPE_START_CYCLE.store(
-        cortex_m::peripheral::DWT::cycle_count(),
-        Ordering::Relaxed,
-    );
-
-    if !crate::dma2d::start_async_a4_glyph(
-        source, buffer, cell.foreground, cell.background,
-    ) {
-        ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
-        return false;
-    }
-    true
 }
 
 /// Prepare and launch all 160 glyphs through one MDMA channel.
