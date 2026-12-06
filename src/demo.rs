@@ -1,7 +1,7 @@
 //! Diagnostic screen content: RGB565 gradients, palette test, and glyph coverage.
 //! This module is separate from the text storage and DMA rendering engine.
 
-use crate::font::{self, TEXT_COLUMNS, TEXT_ROWS};
+use crate::text::{self, TEXT_COLUMNS, TEXT_ROWS};
 
 /// Initialize the demonstration screen while preserving the renderer's normal
 /// text-cell format and per-cell foreground/background colors.
@@ -36,7 +36,7 @@ pub fn init() {
             let green = if matches!(band, 1 | 3 | 4 | 6) { level * 63 / maximum } else { 0 };
             let blue = if matches!(band, 2 | 4 | 5 | 6) { level * 31 / maximum } else { 0 };
             let background = ((red << 11) | (green << 5) | blue) as u16;
-            font::set_cell(row * TEXT_COLUMNS + column, b' ', 0xFFFF, background);
+            text::set_cell(row * TEXT_COLUMNS + column, b' ', 0xFFFF, background);
         }
     }
 
@@ -48,7 +48,7 @@ pub fn init() {
         let label_row = (first_row + end_row - 1) / 2;
         let start_column = (TEXT_COLUMNS - label.len()) / 2;
         for (offset, character) in label.iter().copied().enumerate() {
-            font::set_cell(
+            text::set_cell(
                 label_row * TEXT_COLUMNS + start_column + offset,
                 character,
                 LABEL_FOREGROUNDS[band],
@@ -62,10 +62,10 @@ pub fn init() {
     // Center the glyph run in the 160-column display; use white on RGB565 blue.
     for row in 0..2 {
         for column in 0..TEXT_COLUMNS {
-            font::set_cell(row * TEXT_COLUMNS + column, b' ', 0xFFFF, 0x001F);
+            text::set_cell(row * TEXT_COLUMNS + column, b' ', 0xFFFF, 0x001F);
         }
         for index in 0..128 {
-            font::set_cell(
+            text::set_cell(
                 row * TEXT_COLUMNS + 16 + index,
                 (row * 128 + index) as u8,
                 0xFFFF,
@@ -77,7 +77,7 @@ pub fn init() {
     // Show a placeholder only when the optional CPU measurement is enabled.
     #[cfg(feature = "cpu-measurement")]
     for (offset, character) in b"CPU ---%".iter().copied().enumerate() {
-        font::set_cell(4 * TEXT_COLUMNS + offset, character, 0xFFFF, 0x0000);
+        text::set_cell(4 * TEXT_COLUMNS + offset, character, 0xFFFF, 0x0000);
     }
 }
 
@@ -119,16 +119,16 @@ pub fn init_palette_test() {
         // Each 19-character field is: |, eight binary digits, |,
         // eight lower-half block characters, |.
         for border in [0, 9, 18] {
-            font::set_cell(first + border, b'|', 0x7BEF, TEXT_BG);
+            text::set_cell(first + border, b'|', 0x7BEF, TEXT_BG);
         }
 
         for bit in 0..LABEL_CELLS {
             let character = if index & (1 << (7 - bit)) != 0 { b'1' } else { b'0' };
-            font::set_cell(first + 1 + bit, character, 0xFFFF, TEXT_BG);
+            text::set_cell(first + 1 + bit, character, 0xFFFF, TEXT_BG);
         }
 
         for offset in 0..BAR_CELLS {
-            font::set_cell(first + 10 + offset, 127, color, TEXT_BG);
+            text::set_cell(first + 10 + offset, 127, color, TEXT_BG);
         }
     }
 }
