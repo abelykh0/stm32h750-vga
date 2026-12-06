@@ -27,8 +27,6 @@ const BYTES_PER_PIXEL: usize = 2;
 const FRAMEBUFFER_WIDTH: usize = H_ACTIVE as usize;
 const STRIPE_HEIGHT: usize = crate::font::CELL_HEIGHT;
 const STRIPE_COUNT: u16 = crate::font::TEXT_ROWS as u16;
-// APB1 is 120 MHz with its timer clock doubled to 240 MHz.
-const TIM2_CLOCK_HZ: u32 = 240_000_000;
 // 26.625 us from the LTDC event: 26.625 us * 240 MHz = 6,390 timer clocks.
 // Midpoint between the small right-side artifact at 26.25 us and left-side artifact at 27 us.
 const TIM2_COMPARE_TICKS: u32 = 6_390;
@@ -53,12 +51,6 @@ static RED_BUFFER_ADDRESS: AtomicU32 = AtomicU32::new(0);
 // Monotonic stripe number: do not reset the color sequence at frame boundaries.
 static TOTAL_STRIPES: AtomicU32 = AtomicU32::new(0);
 static PENDING_REFILL: AtomicU32 = AtomicU32::new(0);
-static REFILL_REQUEST_DROPPED: AtomicU32 = AtomicU32::new(0);
-
-/// Number of LTDC refill requests rejected because the single request slot was occupied.
-pub fn refill_request_dropped() -> u32 {
-    REFILL_REQUEST_DROPPED.load(Ordering::Relaxed)
-}
 // Framebuffer address staged by LTDC and committed by the timed compare ISR.
 static PENDING_CFBAR: AtomicU32 = AtomicU32::new(0);
 static RTC_READY: AtomicU32 = AtomicU32::new(0);
@@ -125,7 +117,6 @@ pub fn service_buffer_updates() {
     let request_sequence = request >> 1;
     let current_sequence = TOTAL_STRIPES.load(Ordering::Acquire) & 0x7FFF_FFFF;
     if request_sequence != current_sequence {
-        REFILL_REQUEST_DROPPED.fetch_add(1, Ordering::Relaxed);
         return;
     }
 
