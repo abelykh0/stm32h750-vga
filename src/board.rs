@@ -20,6 +20,8 @@ pub fn init(rcc: pac::RCC, pwr: pac::PWR, syscfg: &pac::SYSCFG) -> Ccdr {
     let rcc = rcc
         .use_hse(25.MHz())
         .sys_ck(480.MHz())
+        // PLL1 Q supplies the SDMMC1 kernel clock; keep it independent of HCLK.
+        .pll1_q_ck(48.MHz())
         .pll1_strategy(PllConfigStrategy::Iterative)
         .pll3_strategy(PllConfigStrategy::Iterative)
         .pll3_r_ck(PIXEL_CLOCK_HZ.Hz())
