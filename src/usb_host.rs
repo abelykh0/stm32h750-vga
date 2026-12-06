@@ -161,7 +161,7 @@ pub(crate) fn init(nvic: &mut NVIC) -> bool {
     if initialized {
         unsafe {
             NVIC::unpend(pac::Interrupt::OTG_FS);
-            NVIC::unmask(pac::Interrupt::OTG_HS);
+            NVIC::unmask(pac::Interrupt::OTG_FS);
         }
     }
     initialized
