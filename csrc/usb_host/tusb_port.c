@@ -47,7 +47,7 @@ uint32_t stm32_usb_host_gotgctl(void) {
 }
 
 uint32_t stm32_usb_host_gccfg(void) {
-  return DWC2_REG(0)->gccfg;
+  return DWC2_REG(0)->stm32_gccfg;
 }
 
 uint32_t stm32_usb_host_gusbcfg(void) {
