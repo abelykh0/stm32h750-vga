@@ -264,6 +264,15 @@ pub(crate) fn show_usb_runtime_status(state: u8) {
         _ => write(9, 23, b"USB STATE UNKNOWN", RED, HEADER),
     }
 }
+/// Show the raw DWC2 host-port and OTG-session registers when they change.
+pub(crate) fn show_usb_host_registers(hprt: u32, gotgctl: u32) {
+    fill_row(11, 18, 110, HEADER);
+    write(11, 18, b"HPRT", MUTED, HEADER);
+    write_hex(11, 23, hprt, WHITE, HEADER);
+    write(11, 34, b"GOTGCTL", MUTED, HEADER);
+    write_hex(11, 42, gotgctl, WHITE, HEADER);
+}
+
 /// Show USB host initialization or keyboard connection state in the spare header row.
 pub(crate) fn show_usb_host_status(initialized: bool, connected: bool) {
     write(9, 18, b"USB HOST:", MUTED, HEADER);
