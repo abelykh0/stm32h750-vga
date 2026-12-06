@@ -10,6 +10,7 @@ mod demo;
 mod dma2d;
 mod mdma;
 mod rtc;
+mod sdcard;
 #[cfg(feature = "cpu-measurement")]
 mod cpu;
 
@@ -52,13 +53,14 @@ fn main() -> ! {
     #[cfg(feature = "cpu-measurement")]
     cpu::calibrate();
 
-    // VGA scheduling and text updates remain entirely interrupt-driven.
+    // SDMMC1 mounts the read-only TF-card filesystem before display interrupts start.
     let _led = ltdc::init(
         dp.GPIOA,
         dp.GPIOB,
         dp.GPIOC,
         dp.GPIOD,
         dp.GPIOE,
+        dp.SDMMC1,
         dp.LTDC,
         ccdr,
         rtc_ready,
