@@ -84,11 +84,12 @@ pub fn initialize() -> bool {
         rtc.dr.write(|w| {
             w.yt().bits(0)
                 .yu().bits(0)
-                .wdu().bits(1)
                 .mt().clear_bit()
                 .mu().bits(1)
                 .dt().bits(0)
-                .du().bits(1)
+                .du().bits(1);
+            // WDU has no safe enum writer in this PAC version.
+            unsafe { w.wdu().bits(1) }
         });
     }
 
