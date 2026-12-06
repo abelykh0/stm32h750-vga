@@ -4,11 +4,16 @@ version = "0.1.0"
 edition = "2024"
 build = "build.rs"
 
+[features]
+default = []
+cpu-measurement = []
+
 [dependencies]
 cortex-m = "0.7.7"
 cortex-m-rt = "0.7.5"
-stm32h7xx-hal = { version = "0.16.0", features = ["stm32h750v", "rt"] }
+stm32h7xx-hal = { version = "0.16.0", features = ["stm32h750v", "rt", "ltdc"] }
 panic-halt = "1.0.0"
+embedded-display-controller = "0.2.0"
 
 [profile.release]
 codegen-units = 1
@@ -19,5 +24,6 @@ panic = "abort"
 
 [profile.dev]
 debug = 2
-opt-level = 1
+opt-level = 0
+incremental = false
 panic = "abort"

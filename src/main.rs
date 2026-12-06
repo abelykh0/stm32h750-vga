@@ -1,54 +1,68 @@
 #![no_std]
 #![no_main]
 
+mod board;
+mod ltdc;
+mod font;
+mod font_data;
+mod dma2d;
+mod mdma;
+mod rtc;
+#[cfg(feature = "cpu-measurement")]
+mod cpu;
+
 use cortex_m_rt::entry;
 use panic_halt as _;
-use stm32h7xx_hal::{pac, prelude::*, rcc::PllConfigStrategy};
+use stm32h7xx_hal::pac;
 
 #[entry]
 fn main() -> ! {
-    let cp = cortex_m::Peripherals::take().unwrap();
     let dp = pac::Peripherals::take().unwrap();
 
-    // The STM32H750 Revision V supports 480 MHz only in VOS0 boost mode.
-    let pwr = dp.PWR.constrain();
-    let pwrcfg = pwr.vos0(&dp.SYSCFG).freeze();
+    // Enable the Cortex-M7 cycle counter for startup benchmark calibration.
+    let mut core = cortex_m::Peripherals::take().unwrap();
+    // Keep instruction caching enabled, but disable D-cache for the framebuffer test.
+    core.SCB.disable_dcache(&mut core.CPUID);
+    core.SCB.enable_icache();
+    core.DCB.enable_trace();
+    core.DWT.enable_cycle_counter();
 
-    // 25 MHz HSE -> 5 MHz PLL input (DIVM1 = 5)
-    // -> 960 MHz VCO (DIVN1 = 192) -> 480 MHz PLL1 P output (DIVP1 = 2).
-    //
-    // D1CPRE = /1 (HAL fixed setting)
-    // HPRE   = /2: 240 MHz HCLK
-    // PPRE1-4 = /2: 120 MHz APB clocks
-    let rcc = dp.RCC.constrain();
-    let ccdr = rcc
-        .use_hse(25.MHz())
-        .sys_ck(480.MHz())
-        .pll1_strategy(PllConfigStrategy::Iterative)
-        .hclk(240.MHz())
-        .pclk1(120.MHz())
-        .pclk2(120.MHz())
-        .pclk3(120.MHz())
-        .pclk4(120.MHz())
-        .freeze(pwrcfg, &dp.SYSCFG);
+    // Board power, PLLs, and system/peripheral clocks.
+    let ccdr = board::init(dp.RCC, dp.PWR, &dp.SYSCFG);
+    let rtc_ready = rtc::initialize();
 
-    // Verify that the requested core and bus clocks were achieved.
-    assert_eq!(ccdr.clocks.sys_ck().raw(), 480_000_000);
-    assert_eq!(ccdr.clocks.hclk().raw(), 240_000_000);
-    assert_eq!(ccdr.clocks.pclk1().raw(), 120_000_000);
-    assert_eq!(ccdr.clocks.pclk2().raw(), 120_000_000);
-    assert_eq!(ccdr.clocks.pclk3().raw(), 120_000_000);
-    assert_eq!(ccdr.clocks.pclk4().raw(), 120_000_000);
+    // Initialize DMA2D before the LTDC renderer starts using it.
+    dma2d::init(dp.DMA2D);
 
-    let gpioe = dp.GPIOE.split(ccdr.peripheral.GPIOE);
-    let mut led = gpioe.pe3.into_push_pull_output();
-    let mut delay = cp.SYST.delay(ccdr.clocks);
-
-    loop {
-        led.set_high();
-        delay.delay_ms(500_u16);
-
-        led.set_low();
-        delay.delay_ms(500_u16);
+    // Populate the text grid before LTDC starts rendering.
+    font::init();
+    if rtc_ready {
+        if let Some((hours, minutes, seconds)) = rtc::read_time() {
+            font::set_clock_time(hours, minutes, seconds);
+        }
     }
+
+    // Calibrate only when the optional foreground-throughput measurement is enabled.
+    #[cfg(feature = "cpu-measurement")]
+    cpu::calibrate();
+
+    // VGA scheduling and text updates remain entirely interrupt-driven.
+    let _led = ltdc::init(
+        dp.GPIOA,
+        dp.GPIOB,
+        dp.GPIOC,
+        dp.GPIOD,
+        dp.GPIOE,
+        dp.LTDC,
+        ccdr,
+        rtc_ready,
+    );
+
+    // The default foreground loop is intentionally empty.
+    #[cfg(not(feature = "cpu-measurement"))]
+    loop {}
+
+    // Optional benchmark occupies the foreground only when explicitly enabled.
+    #[cfg(feature = "cpu-measurement")]
+    cpu::run_benchmark()
 }
