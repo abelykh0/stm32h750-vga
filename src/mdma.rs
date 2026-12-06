@@ -110,7 +110,7 @@ pub fn arm_glyph_chain() -> bool {
     }
 
     let commands = unsafe { core::ptr::addr_of_mut!(COMMANDS.0).cast::<u32>() };
-    let nodes = unsafe { core::ptr::addr_of_mut!(NODES).cast::<LinkNode>() };
+    let nodes = core::ptr::addr_of_mut!(NODES).cast::<LinkNode>();
 
     // Each node loads the next command and switches MDMA to DMA2D_TC requests.
     for glyph in 1..GLYPHS_PER_STRIPE {
