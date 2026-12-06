@@ -225,3 +225,39 @@ fn write(row: usize, column: usize, bytes: &[u8], foreground: u16, background: u
         );
     }
 }
+
+
+/// Show USB host initialization or keyboard connection state in the spare header row.
+pub(crate) fn show_usb_host_status(initialized: bool, connected: bool) {
+    write(9, 18, b"USB HOST:", MUTED, HEADER);
+    if !initialized {
+        write(9, 28, b"INIT FAILED", RED, HEADER);
+    } else if connected {
+        write(9, 28, b"KEYBOARD CONNECTED", GREEN, HEADER);
+    } else {
+        write(9, 28, b"WAITING FOR KEYBOARD", MUTED, HEADER);
+    }
+}
+
+/// Update the keyboard state after a mount or unmount callback.
+pub(crate) fn show_keyboard_status(connected: bool) {
+    write(9, 18, b"USB HOST:", MUTED, HEADER);
+    if connected {
+        write(9, 28, b"KEYBOARD CONNECTED", GREEN, HEADER);
+    } else {
+        write(9, 28, b"WAITING FOR KEYBOARD", MUTED, HEADER);
+    }
+}
+
+/// Display the last navigation key received from the boot-keyboard interface.
+pub(crate) fn show_keyboard_key(key: u8) {
+    write(9, 92, b"KEY:", MUTED, HEADER);
+    match key {
+        0x52 => write(9, 97, b"UP", CYAN, HEADER),
+        0x51 => write(9, 97, b"DOWN", CYAN, HEADER),
+        0x28 => write(9, 97, b"ENTER", CYAN, HEADER),
+        0x2A => write(9, 97, b"BACKSPACE", CYAN, HEADER),
+        0x29 => write(9, 97, b"ESC", CYAN, HEADER),
+        _ => write(9, 97, b"UNKNOWN", AMBER, HEADER),
+    }
+}

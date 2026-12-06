@@ -1,4 +1,103 @@
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+const TINYUSB_REV: &str = "dae3f9a366bfcddbf9dcf1b48d7500286a849539";
+const CMSIS_DEVICE_REV: &str = "693f8f0a37e7396b234e177f7570b818de0f45bd";
+const CMSIS_CORE_REV: &str = "2b7495b8535bdcb306dac29b9ded4cfb679d7e5c";
+
+fn run(command: &mut Command) {
+    let status = command.status().expect("failed to execute external build command");
+    assert!(status.success(), "external build command failed: {command:?}");
+}
+
+fn checkout_repo(url: &str, revision: &str, destination: &Path) {
+    if !destination.join(".git").exists() {
+        if destination.exists() {
+            fs::remove_dir_all(destination).expect("failed to clear incomplete dependency checkout");
+        }
+        run(Command::new("git")
+            .args(["clone", "--depth", "1", "--filter=blob:none", "--no-checkout", url])
+            .arg(destination));
+    }
+
+    let head = Command::new("git")
+        .current_dir(destination)
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .expect("failed to inspect dependency revision");
+
+    if !head.status.success()
+        || String::from_utf8_lossy(&head.stdout).trim() != revision
+    {
+        run(Command::new("git")
+            .current_dir(destination)
+            .args(["fetch", "--depth", "1", "origin", revision]));
+        run(Command::new("git")
+            .current_dir(destination)
+            .args(["checkout", "--detach", revision]));
+    }
+}
+
 fn main() {
-    println!("cargo:rustc-link-search=.");
-    println!("cargo:rerun-if-changed=memory.x");
+    println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=csrc/usb_host/tusb_config.h");
+    println!("cargo:rerun-if-changed=csrc/usb_host/tusb_port.c");
+
+    let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR not set"));
+    let deps = out_dir.join("usb-deps");
+    fs::create_dir_all(&deps).expect("failed to create USB dependency directory");
+
+    // Keep third-party source outside the repository and pin every checkout.
+    let tinyusb = deps.join("tinyusb");
+    let cmsis_device = deps.join("cmsis-device-h7");
+    let cmsis_core = deps.join("cmsis-core");
+
+    checkout_repo(
+        "https://github.com/hathach/tinyusb.git",
+        TINYUSB_REV,
+        &tinyusb,
+    );
+    checkout_repo(
+        "https://github.com/STMicroelectronics/cmsis-device-h7.git",
+        CMSIS_DEVICE_REV,
+        &cmsis_device,
+    );
+    checkout_repo(
+        "https://github.com/ARM-software/CMSIS_5.git",
+        CMSIS_CORE_REV,
+        &cmsis_core,
+    );
+
+    let target = env::var("TARGET").expect("TARGET not set");
+    let mut build = cc::Build::new();
+    build
+        .target(&target)
+        .include("csrc/usb_host")
+        .include(tinyusb.join("src"))
+        .include(tinyusb.join("src/portable/synopsys/dwc2"))
+        .include(cmsis_device.join("Include"))
+        .include(cmsis_core.join("CMSIS/Core/Include"))
+        .define("STM32H750xx", None)
+        .define("HSE_VALUE", "25000000U")
+        .flag_if_supported("-std=gnu11")
+        .flag_if_supported("-fno-strict-aliasing")
+        .flag_if_supported("-ffunction-sections")
+        .flag_if_supported("-fdata-sections")
+        .warnings(false)
+        .file(tinyusb.join("src/tusb.c"))
+        .file(tinyusb.join("src/common/tusb_fifo.c"))
+        .file(tinyusb.join("src/host/usbh.c"))
+        .file(tinyusb.join("src/host/hub.c"))
+        .file(tinyusb.join("src/class/hid/hid_host.c"))
+        .file(tinyusb.join("src/portable/synopsys/dwc2/dwc2_common.c"))
+        .file(tinyusb.join("src/portable/synopsys/dwc2/hcd_dwc2.c"))
+        .file("csrc/usb_host/tusb_port.c")
+        .compile("tinyusb_host");
+
+    println!("cargo:rerun-if-changed={}", tinyusb.join("src").display());
+    println!("cargo:rerun-if-changed={}", cmsis_device.join("Include").display());
+    println!("cargo:rerun-if-changed={}", cmsis_core.join("CMSIS/Core/Include").display());
 }

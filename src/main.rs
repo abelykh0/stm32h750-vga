@@ -11,6 +11,7 @@ mod dma2d;
 mod mdma;
 mod rtc;
 mod sdcard;
+mod usb_host;
 #[cfg(feature = "cpu-measurement")]
 mod cpu;
 
@@ -69,7 +70,17 @@ fn main() -> ! {
 
     // The default foreground loop is intentionally empty.
     #[cfg(not(feature = "cpu-measurement"))]
-    loop {}
+    loop {
+        usb_host::task();
+
+        if let Some(connected) = usb_host::take_keyboard_status() {
+            sdcard::show_keyboard_status(connected);
+        }
+
+        while let Some(key) = usb_host::take_key_event() {
+            sdcard::show_keyboard_key(key);
+        }
+    }
 
     // Optional benchmark occupies the foreground only when explicitly enabled.
     #[cfg(feature = "cpu-measurement")]

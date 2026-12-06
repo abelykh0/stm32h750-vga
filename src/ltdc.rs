@@ -226,6 +226,10 @@ pub fn init(
     let gpiod = gpiod.split(ccdr.peripheral.GPIOD);
     let gpioe = gpioe.split(ccdr.peripheral.GPIOE);
 
+    // USB keyboard: OTG_HS1 Full-Speed PHY on PB14 (DM) and PB15 (DP).
+    let _usb_dm = gpiob.pb14.into_alternate::<12>().speed(Speed::VeryHigh);
+    let _usb_dp = gpiob.pb15.into_alternate::<12>().speed(Speed::VeryHigh);
+
     // On-board microSD slot: SDMMC1, four-bit bus (PC8-PC12 + PD2).
     let sd_clk = gpioc.pc12.into_alternate().internal_pull_up(false).speed(Speed::VeryHigh);
     let sd_cmd = gpiod.pd2.into_alternate().internal_pull_up(true).speed(Speed::VeryHigh);
@@ -242,6 +246,10 @@ pub fn init(
         Ok(_) => crate::sdcard::show_root(sdmmc.sdmmc_block_device()),
         Err(_) => crate::sdcard::show_mount_error(),
     }
+
+    // Initialize USB after the data pins are configured and before video IRQs.
+    let usb_host_ready = crate::usb_host::init(nvic);
+    crate::sdcard::show_usb_host_status(usb_host_ready, false);
 
     // PE3 is the board LED
     let led = gpioe.pe3.into_push_pull_output();
