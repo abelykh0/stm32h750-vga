@@ -171,7 +171,7 @@ pub fn configure_async_a4_glyph_pitched(
     // MODE=0b101 is the H750 fixed-background blend mode. The PAC does not
     // expose this encoding as a named MODE_A variant, so only this field uses
     // the raw PAC field writer.
-    dma2d.cr.write(|w| unsafe { w.mode().bits(0b101) }
+    dma2d.cr.write(|w| w.mode().bits(0b101)
         .teie().set_bit()
         .tcie().set_bit());
     true
