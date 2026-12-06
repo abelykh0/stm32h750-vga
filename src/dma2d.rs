@@ -49,7 +49,7 @@ fn read_register(offset: usize) -> u32 {
 }
 
 /// Enable the DMA2D bus clock and select RGB565 as its output format.
-pub fn init(_peripheral: pac::DMA2D) {
+pub fn init(_peripheral: pac::DMA2D, nvic: &mut cortex_m::peripheral::NVIC) {
     let rcc = unsafe { &*pac::RCC::ptr() };
     rcc.ahb3enr.modify(|_, w| w.dma2den().set_bit());
     let _ = rcc.ahb3enr.read();
@@ -63,11 +63,8 @@ pub fn init(_peripheral: pac::DMA2D) {
 
     // DMA2D glyph transfers complete asynchronously; keep its IRQ below the
     // raster-switch interrupts and enable it only after the peripheral is ready.
-    unsafe {
-        let mut core_peripherals = cortex_m::Peripherals::steal();
-        core_peripherals.NVIC.set_priority(pac::Interrupt::DMA2D, 2);
-        cortex_m::peripheral::NVIC::unmask(pac::Interrupt::DMA2D);
-    }
+    nvic.set_priority(pac::Interrupt::DMA2D, 2);
+    unsafe { cortex_m::peripheral::NVIC::unmask(pac::Interrupt::DMA2D) }
 }
 
 /// Build the 18-word DMA2D register image used by the MDMA handoff.
