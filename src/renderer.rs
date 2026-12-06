@@ -39,12 +39,8 @@ pub fn begin_mdma_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
         cortex_m::peripheral::DWT::cycle_count(),
         Ordering::Relaxed,
     );
-    let Some(cells) = text::row_snapshot(row) else {
-        ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
-        return false;
-    };
     if !crate::mdma::prepare_glyphs(|column| {
-        let cell = cells[column];
+        let cell = text::cell_at(row * TEXT_COLUMNS + column);
         crate::mdma::GlyphCommand {
             source: GLYPHS_A4[cell.character as usize].as_ptr(),
             destination: buffer.wrapping_add(column * CELL_WIDTH),
