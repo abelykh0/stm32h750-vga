@@ -350,7 +350,7 @@ fn write_hex(row: usize, column: usize, value: u32, foreground: u16, background:
 /// Show raw DWC2 global interrupt and PHY/controller configuration registers.
 pub(crate) fn show_usb_device_core_diag(
     raw_status: u32, mask: u32, dsts: u32, rxfsiz: u32, gusbcfg: u32,
-    gccfg: u32, gotgctl: u32, dctl: u32, gahbcfg: u32,
+    gotgctl: u32, dctl: u32, gahbcfg: u32,
 ) {
     fill_row(13, 18, 110, HEADER);
     write(13, 18, b"GINT", MUTED, HEADER);
@@ -365,8 +365,6 @@ pub(crate) fn show_usb_device_core_diag(
     write_hex(14, 25, rxfsiz, WHITE, HEADER);
     write(14, 36, b"GUSBCFG", MUTED, HEADER);
     write_hex(14, 44, gusbcfg, WHITE, HEADER);
-    write(14, 55, b"GCCFG", MUTED, HEADER);
-    write_hex(14, 61, gccfg, WHITE, HEADER);
 
     fill_row(15, 18, 110, HEADER);
     write(15, 18, b"GOTGCTL", MUTED, HEADER);
