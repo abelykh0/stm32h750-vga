@@ -146,7 +146,6 @@ fn main() {
         build
             .define("USB_DEVICE_TEST", None)
             .file(tinyusb.join("src/device/usbd.c"))
-            .file(tinyusb.join("src/device/usbd_control.c"))
             .file(tinyusb.join("src/class/cdc/cdc_device.c"))
             .file(tinyusb.join("src/portable/synopsys/dwc2/dwc2_common.c"))
             .file(tinyusb.join("src/portable/synopsys/dwc2/dcd_dwc2.c"))
