@@ -251,6 +251,7 @@ pub(crate) fn show_keyboard_status(connected: bool) {
 
 /// Display the last navigation key received from the boot-keyboard interface.
 pub(crate) fn show_keyboard_key(key: u8) {
+    fill_row(9, 92, 18, HEADER);
     write(9, 92, b"KEY:", MUTED, HEADER);
     match key {
         0x52 => write(9, 97, b"UP", CYAN, HEADER),
