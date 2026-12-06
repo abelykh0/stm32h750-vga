@@ -149,7 +149,7 @@ pub fn configure_async_a4_glyph_pitched(
             .blue().bits((foreground & 0xFF) as u8)
     });
     // Fixed-color background does not fetch memory; keep its address/offset zero.
-    dma2d.bgmar.write(|w| unsafe { w.bits(0) });
+    dma2d.bgmar.write(|w| w);
     dma2d.bgor.write(|w| w.lo().bits(0));
     dma2d.bgpfccr.write(|w| {
         w.cm().variant(pac::dma2d::bgpfccr::CM_A::Rgb888)
