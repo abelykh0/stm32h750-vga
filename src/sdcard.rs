@@ -252,6 +252,18 @@ pub(crate) fn show_usb_host_stage(stage: u8) {
     }
 }
 
+/// Show live USB port and enumeration state in the header.
+pub(crate) fn show_usb_runtime_status(state: u8) {
+    fill_row(9, 18, 110, HEADER);
+    write(9, 18, b"USB:", MUTED, HEADER);
+    match state {
+        0 => write(9, 23, b"NO DEVICE - CHECK DATA", AMBER, HEADER),
+        1 => write(9, 23, b"USB DEVICE DETECTED", CYAN, HEADER),
+        2 => write(9, 23, b"ENUMERATION IN PROGRESS", AMBER, HEADER),
+        3 => write(9, 23, b"HID KEYBOARD READY", GREEN, HEADER),
+        _ => write(9, 23, b"USB STATE UNKNOWN", RED, HEADER),
+    }
+}
 /// Show USB host initialization or keyboard connection state in the spare header row.
 pub(crate) fn show_usb_host_status(initialized: bool, connected: bool) {
     write(9, 18, b"USB HOST:", MUTED, HEADER);

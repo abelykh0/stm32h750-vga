@@ -35,6 +35,16 @@ bool stm32_usb_host_init(void) {
   return initialized;
 }
 
+// Bit 0: physical root-port connection; bit 1: enumeration reached
+// TinyUSB's default device address (before configuration/mount).
+uint8_t stm32_usb_host_port_state(void) {
+  uint8_t state = hcd_port_connect_status(1) ? 0x01u : 0u;
+  if (tuh_connected(0)) {
+    state |= 0x02u;
+  }
+  return state;
+}
+
 void stm32_usb_host_task(void) {
   tuh_task_ext(1, false);
 }
