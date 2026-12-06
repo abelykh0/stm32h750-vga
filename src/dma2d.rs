@@ -109,9 +109,9 @@ pub fn build_async_a4_glyph_command(
         OUTPUT_FORMAT_RGB565,                   // OPFCCR
         0,                                      // BGCMAR
         0,                                      // FGCMAR
-        rgb565_to_rgb888(background),                     // BGCOLR
+        rgb565_to_rgb565_to_rgb888(background),                     // BGCOLR
         INPUT_FORMAT_RGB888,                    // BGPFCCR
-        rgb565_to_rgb888(foreground),                     // FGCOLR
+        rgb565_to_rgb565_to_rgb888(foreground),                     // FGCOLR
         INPUT_FORMAT_A4,                        // FGPFCCR
         0,                                      // BGOR
         0,                                      // BGMAR
@@ -150,16 +150,6 @@ pub fn configure_async_a4_glyph_pitched(
     {
         return false;
     }
-
-    let rgb888 = |color: u16| -> u32 {
-        let red5 = ((color >> 11) & 0x1F) as u32;
-        let green6 = ((color >> 5) & 0x3F) as u32;
-        let blue5 = (color & 0x1F) as u32;
-        let red = (red5 << 3) | (red5 >> 2);
-        let green = (green6 << 2) | (green6 >> 4);
-        let blue = (blue5 << 3) | (blue5 >> 2);
-        (red << 16) | (green << 8) | blue
-    };
 
     write_register(IFCR, IFCR_CLEAR_GLYPH_FLAGS);
     write_register(CR, 0);
