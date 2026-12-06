@@ -174,9 +174,6 @@ pub fn take_complete() -> bool {
         return false;
     }
 
-    LAST_CISR.store(status, core::sync::atomic::Ordering::Relaxed);
-    LAST_CESR.store(read_mdma(CESR), core::sync::atomic::Ordering::Relaxed);
-    capture_transfer_registers();
     write_mdma(CIFCR, CISR_CHANNEL_TRANSFER_COMPLETE);
     write_mdma(CCR, read_mdma(CCR) & !CCR_ENABLE);
     true
