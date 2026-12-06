@@ -8,6 +8,7 @@ unsafe extern "C" {
     fn stm32_usb_device_task();
     fn stm32_usb_device_irq();
     fn stm32_usb_device_status() -> u32;
+    fn stm32_usb_device_rx_status(count: *mut u32, last_status: *mut u32);
 }
 
 /// Configure the same PB14/PB15 AF12 pins used by the USB host implementation.
@@ -85,13 +86,22 @@ pub(crate) fn init(nvic: &mut NVIC) -> bool {
 pub(crate) fn task() {
     unsafe { stm32_usb_device_task() };
     let status = unsafe { stm32_usb_device_status() };
+    let mut rx_count = 0u32;
+    let mut rx_last_status = 0u32;
+    unsafe { stm32_usb_device_rx_status(&mut rx_count, &mut rx_last_status) };
     static mut LAST_STATUS: u32 = u32::MAX;
-    // The foreground loop is the sole writer; update the text overlay only
-    // when one of the USB diagnostic counters changes.
+    static mut LAST_RX_COUNT: u32 = u32::MAX;
+    static mut LAST_RX_STATUS: u32 = u32::MAX;
+    // The foreground loop is the sole writer; update only changed diagnostics.
     unsafe {
         if LAST_STATUS != status {
             LAST_STATUS = status;
             crate::sdcard::show_usb_device_diag(status);
+        }
+        if LAST_RX_COUNT != rx_count || LAST_RX_STATUS != rx_last_status {
+            LAST_RX_COUNT = rx_count;
+            LAST_RX_STATUS = rx_last_status;
+            crate::sdcard::show_usb_device_rx_diag(rx_count, rx_last_status);
         }
     }
 }

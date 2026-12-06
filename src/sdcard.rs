@@ -319,3 +319,20 @@ pub(crate) fn show_usb_device_diag(status: u32) {
         write(11, 70, b"NOT MOUNTED", AMBER, HEADER);
     }
 }
+
+/// Display DWC2 RX-FIFO activity and the last GRXSTSP status word.
+pub(crate) fn show_usb_device_rx_diag(count: u32, raw: u32) {
+    let packet_status = (raw >> 17) & 0x0f;
+    let endpoint = raw & 0x0f;
+    let byte_count = (raw >> 4) & 0x07ff;
+    fill_row(12, 18, 110, HEADER);
+    write(12, 18, b"RX FIFO", CYAN, HEADER);
+    write(12, 27, b"COUNT", MUTED, HEADER);
+    write_decimal(12, 33, count as usize, WHITE, HEADER);
+    write(12, 39, b"PKT", MUTED, HEADER);
+    write_decimal(12, 43, packet_status as usize, WHITE, HEADER);
+    write(12, 47, b"EP", MUTED, HEADER);
+    write_decimal(12, 50, endpoint as usize, WHITE, HEADER);
+    write(12, 54, b"BYTES", MUTED, HEADER);
+    write_decimal(12, 60, byte_count as usize, WHITE, HEADER);
+}

@@ -13,6 +13,8 @@ static volatile uint32_t diag_reset_count;
 static volatile uint32_t diag_setup_count;
 static volatile uint32_t diag_xfer_count;
 static volatile bool diag_mounted;
+static volatile uint32_t diag_rx_count;
+static volatile uint32_t diag_rx_last_status;
 
 enum {
   ITF_NUM_CDC = 0,
@@ -136,6 +138,18 @@ void stm32_usb_device_task(void) {
 void stm32_usb_device_irq(void) {
   diag_irq_count++;
   dcd_int_handler(1);
+}
+
+
+// Called from TinyUSB's DWC2 RX-FIFO handler for every popped RX status word.
+void stm32_usb_device_rx_diag(uint32_t status) {
+  diag_rx_count++;
+  diag_rx_last_status = status;
+}
+
+void stm32_usb_device_rx_status(uint32_t *count, uint32_t *last_status) {
+  *count = diag_rx_count;
+  *last_status = diag_rx_last_status;
 }
 
 // TinyUSB calls this when DCD events are queued from interrupt context.

@@ -81,6 +81,29 @@ fn instrument_tinyusb_hcd(tinyusb: &Path) {
     fs::write(path, source).expect("failed to write instrumented TinyUSB DWC2 host source");
 }
 
+
+fn instrument_tinyusb_dcd(tinyusb: &Path) {
+    let path = tinyusb.join("src/portable/synopsys/dwc2/dcd_dwc2.c");
+    let mut source = fs::read_to_string(&path).expect("failed to read TinyUSB DWC2 device source");
+    if source.contains("stm32_usb_device_rx_diag(grxstsp.value);") {
+        return;
+    }
+
+    let declaration = "#include \\"tusb_option.h\\"";
+    let declaration_with_hook = "#include \\"tusb_option.h\\"\\n\\nextern void stm32_usb_device_rx_diag(uint32_t status);";
+    let count = source.matches(declaration).count();
+    assert_eq!(count, 1, "expected one TinyUSB DCD include insertion point, found {count}");
+    source = source.replacen(declaration, declaration_with_hook, 1);
+
+    let target = "  const uint8_t epnum = grxstsp.ep_ch_num;";
+    let replacement = "  const uint8_t epnum = grxstsp.ep_ch_num;\\n  stm32_usb_device_rx_diag(grxstsp.value);";
+    let count = source.matches(target).count();
+    assert_eq!(count, 1, "expected one TinyUSB RX status insertion point, found {count}");
+    source = source.replacen(target, replacement, 1);
+
+    fs::write(path, source).expect("failed to write instrumented TinyUSB DWC2 device source");
+}
+
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=csrc/usb_host/tusb_config.h");
@@ -110,8 +133,10 @@ fn main() {
         &cmsis_device,
     );
 
-    // Host diagnostics are injected only into the host-mode build.
-    if !usb_device_test {
+    // Keep role-specific diagnostics out of the inactive TinyUSB driver.
+    if usb_device_test {
+        instrument_tinyusb_dcd(&tinyusb);
+    } else {
         instrument_tinyusb_hcd(&tinyusb);
     }
 
