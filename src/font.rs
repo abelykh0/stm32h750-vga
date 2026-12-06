@@ -131,20 +131,17 @@ pub fn begin_mdma_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
         Ordering::Relaxed,
     );
     let cells = unsafe { &*core::ptr::addr_of!(TEXT_BUFFER) };
-    for column in 0..TEXT_COLUMNS {
+    if !crate::mdma::prepare_glyphs(|column| {
         let cell = cells[row * TEXT_COLUMNS + column];
-        let source = GLYPHS_A4[cell.character as usize].as_ptr();
-        let destination = buffer.wrapping_add(column * CELL_WIDTH);
-        if !crate::mdma::prepare_glyph(
-            column,
-            source,
-            destination,
-            crate::dma2d::rgb565_to_rgb888(cell.foreground),
-            crate::dma2d::rgb565_to_rgb888(cell.background),
-        ) {
-            ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
-            return false;
+        crate::mdma::GlyphCommand {
+            source: GLYPHS_A4[cell.character as usize].as_ptr(),
+            destination: buffer.wrapping_add(column * CELL_WIDTH),
+            foreground_rgb888: crate::dma2d::rgb565_to_rgb888(cell.foreground),
+            background_rgb888: crate::dma2d::rgb565_to_rgb888(cell.background),
         }
+    }) {
+        ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
+        return false;
     }
 
     ASYNC_DMA2D_DONE.store(0, Ordering::Relaxed);
