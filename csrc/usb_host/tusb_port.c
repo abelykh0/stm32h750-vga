@@ -46,6 +46,22 @@ uint32_t stm32_usb_host_gotgctl(void) {
   return DWC2_REG(0)->gotgctl;
 }
 
+uint32_t stm32_usb_host_gccfg(void) {
+  return DWC2_REG(0)->gccfg;
+}
+
+uint32_t stm32_usb_host_gusbcfg(void) {
+  return DWC2_REG(0)->gusbcfg;
+}
+
+uint32_t stm32_usb_host_hcfg(void) {
+  return DWC2_REG(0)->hcfg;
+}
+
+uint32_t stm32_usb_host_gintsts(void) {
+  return DWC2_REG(0)->gintsts;
+}
+
 uint8_t stm32_usb_host_port_state(void) {
   uint8_t state = hcd_port_connect_status(0) ? 0x01u : 0u;
   if (tuh_connected(0)) {
