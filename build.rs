@@ -67,8 +67,8 @@ fn instrument_tinyusb_hcd(tinyusb: &Path) {
             "DWC2 core initialization",
         ),
         (
-            "  dwc2->gusbcfg = (dwc2->gusbcfg & ~GUSBCFG_FDMOD) | GUSBCFG_FHMOD;\n  while ((dwc2->gintsts & GINTSTS_CMOD) != GINTSTS_CMODE_HOST) {}",
-            "  dwc2->gusbcfg = (dwc2->gusbcfg & ~GUSBCFG_FDMOD) | GUSBCFG_FHMOD;\n  stm32_usb_host_diag(13);\n  while ((dwc2->gintsts & GINTSTS_CMOD) != GINTSTS_CMODE_HOST) {}\n  stm32_usb_host_diag(14);",
+            "while ((dwc2->gintsts & GINTSTS_CMOD) != GINTSTS_CMODE_HOST) {}",
+            "stm32_usb_host_diag(13);\n  while ((dwc2->gintsts & GINTSTS_CMOD) != GINTSTS_CMODE_HOST) {}\n  stm32_usb_host_diag(14);",
             "host-mode transition",
         ),
         (
