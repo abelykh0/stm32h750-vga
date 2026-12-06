@@ -216,7 +216,6 @@ pub extern "C" fn tuh_hid_umount_cb(dev_addr: u8, instance: u8) {
     KEYBOARD_DEVICE.store(0, Ordering::Release);
     KEYBOARD_INSTANCE.store(0, Ordering::Release);
     KEYBOARD_CONNECTED.store(false, Ordering::Release);
-    KEYBOARD_STATUS_PENDING.store(true, Ordering::Release);
     queue_clear();
     for key in &PREVIOUS_KEYS {
         key.store(0, Ordering::Relaxed);
