@@ -108,6 +108,7 @@ fn instrument_tinyusb_dcd(tinyusb: &Path) {
             r#"#include "tusb_option.h"
 
 extern void stm32_usb_device_rx_diag(uint32_t status);
+extern void stm32_usb_device_irq_diag(uint32_t raw_status, uint32_t pending_status);
 extern void stm32_usb_device_core_diag(uint32_t raw_status, uint32_t mask, uint32_t dsts,
     uint32_t rxfsiz, uint32_t gusbcfg, uint32_t gotgctl,
     uint32_t dctl, uint32_t gahbcfg);"#,
@@ -141,7 +142,7 @@ extern void stm32_usb_device_core_diag(uint32_t raw_status, uint32_t mask, uint3
         assert_eq!(count, 1, "expected one TinyUSB DCD IRQ insertion point, found {count}");
         source = source.replacen(
             irq_target,
-            "  const uint32_t gintsts = dwc2->gintsts & gintmask;\n  stm32_usb_device_core_diag(dwc2->gintsts, gintmask, dwc2->dsts,\n      dwc2->grxfsiz, dwc2->gusbcfg, dwc2->gotgctl,\n      dwc2->dctl, dwc2->gahbcfg);",
+            "  const uint32_t gintsts = dwc2->gintsts & gintmask;\n  stm32_usb_device_irq_diag(dwc2->gintsts, gintsts);\n  stm32_usb_device_core_diag(dwc2->gintsts, gintmask, dwc2->dsts,\n      dwc2->grxfsiz, dwc2->gusbcfg, dwc2->gotgctl,\n      dwc2->dctl, dwc2->gahbcfg);",
             1,
         );
     }
