@@ -96,7 +96,7 @@ fn instrument_tinyusb_dcd(tinyusb: &Path) {
     );
     source = source.replace(
         "stm32_usb_device_core_diag(dwc2->gintsts, gintmask, dwc2->dsts);",
-        "stm32_usb_device_core_diag(dwc2->gintsts, gintmask, dwc2->dsts,\\n      dwc2->grxfsiz, dwc2->gusbcfg, dwc2->gotgctl,\\n      dwc2->dctl, dwc2->gahbcfg);",
+        "stm32_usb_device_core_diag(dwc2->gintsts, gintmask, dwc2->dsts,\n      dwc2->grxfsiz, dwc2->gusbcfg, dwc2->gotgctl,\n      dwc2->dctl, dwc2->gahbcfg);",
     );
 
     let declaration = r#"#include "tusb_option.h""#;
