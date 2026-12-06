@@ -6,6 +6,9 @@
 #include "host/hcd.h"
 #include "class/hid/hid_host.h"
 
+// TinyUSB DWC2 helper uses this CMSIS clock symbol for its delay helper.
+uint32_t SystemCoreClock = 480000000UL;
+
 bool stm32_usb_host_init(void) {
   const tuh_configure_dwc2_t dwc2_config = {
     .use_hs_phy = false

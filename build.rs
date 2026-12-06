@@ -46,6 +46,7 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=csrc/usb_host/tusb_config.h");
     println!("cargo:rerun-if-changed=csrc/usb_host/tusb_port.c");
+    println!("cargo:rerun-if-changed=csrc/usb_host/system_clock.h");
 
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR not set"));
     let deps = out_dir.join("usb-deps");
@@ -77,6 +78,8 @@ fn main() {
     build
         .target(&target)
         .include("csrc/usb_host")
+        .flag("-include")
+        .flag("csrc/usb_host/system_clock.h")
         .include(tinyusb.join("src"))
         .include(tinyusb.join("src/portable/synopsys/dwc2"))
         .include(cmsis_device.join("Include"))
