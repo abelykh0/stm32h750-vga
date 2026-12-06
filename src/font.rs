@@ -299,7 +299,7 @@ pub fn begin_mdma_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
     for column in 0..TEXT_COLUMNS {
         let cell = cells[row * TEXT_COLUMNS + column];
         let source = GLYPHS_A4[cell.character as usize].as_ptr();
-        let destination = unsafe { buffer.wrapping_add(column * CELL_WIDTH) };
+        let destination = buffer.wrapping_add(column * CELL_WIDTH);
         let command = crate::dma2d::build_async_a4_glyph_command(
             source,
             destination,
