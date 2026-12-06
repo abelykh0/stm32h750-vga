@@ -219,7 +219,7 @@ pub fn init(
     ccdr: Ccdr,
     rtc_ready: bool,
     nvic: &mut cortex_m::peripheral::NVIC,
-) -> impl stm32h7xx_hal::hal::digital::v2::OutputPin {
+) -> impl stm32h7xx_hal::hal::digital::v2::OutputPin + use<> {
     let gpioa = gpioa.split(ccdr.peripheral.GPIOA);
     let gpiob = gpiob.split(ccdr.peripheral.GPIOB);
     let gpioc = gpioc.split(ccdr.peripheral.GPIOC);
