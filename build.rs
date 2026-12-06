@@ -185,6 +185,22 @@ extern void stm32_usb_device_core_diag(uint32_t raw_status, uint32_t mask, uint3
     fs::write(path, source).expect("failed to write instrumented TinyUSB DWC2 device source");
 }
 
+
+fn patch_tinyusb_fs_trdt(tinyusb: &Path) {
+    let path = tinyusb.join("src/portable/synopsys/dwc2/dwc2_common.c");
+    let mut source = fs::read_to_string(&path).expect("failed to read TinyUSB DWC2 common source");
+
+    const PATCH_MARKER: &str = "// STM32H750 RM0433: HCLK >= 30 MHz requires TRDT >= 9.";
+    if !source.contains(PATCH_MARKER) {
+        let target = "  dwc2_phy_update(dwc2, GHWCFG2_HSPHY_NOT_SUPPORTED);\n}\n\n/* dwc2 has 2 highspeed PHYs options";
+        let replacement = "  dwc2_phy_update(dwc2, GHWCFG2_HSPHY_NOT_SUPPORTED);\n\n  // STM32H750 RM0433: HCLK >= 30 MHz requires TRDT >= 9.\n  dwc2->gusbcfg = (dwc2->gusbcfg & ~GUSBCFG_TRDT_Msk) | (9u << GUSBCFG_TRDT_Pos);\n}\n\n/* dwc2 has 2 highspeed PHYs options";
+        let count = source.matches(target).count();
+        assert_eq!(count, 1, "expected one TinyUSB Full-Speed PHY init patch target, found {count}");
+        source = source.replacen(target, replacement, 1);
+        fs::write(&path, source).expect("failed to patch TinyUSB Full-Speed PHY turnaround time");
+    }
+}
+
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=csrc/usb_host/tusb_config.h");
@@ -217,6 +233,7 @@ fn main() {
     // Keep role-specific diagnostics out of the inactive TinyUSB driver.
     if usb_device_test {
         instrument_tinyusb_dcd(&tinyusb);
+        patch_tinyusb_fs_trdt(&tinyusb);
     } else {
         instrument_tinyusb_hcd(&tinyusb);
     }
