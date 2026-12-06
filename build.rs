@@ -95,6 +95,10 @@ fn instrument_tinyusb_dcd(tinyusb: &Path) {
         "uint32_t rxfsiz, uint32_t gusbcfg, uint32_t gotgctl,",
     );
     source = source.replace(
+        "dwc2->dctl, dwc2->gahbcfg);",
+        "dwc2->dctl, dwc2->gahbcfg, dwc2->out_ep[0].doepctl,\n      dwc2->out_ep[0].doeptsiz, dwc2->in_ep[0].diepctl, dwc2->gccfg);",
+    );
+    source = source.replace(
         "stm32_usb_device_core_diag(dwc2->gintsts, gintmask, dwc2->dsts);",
         "stm32_usb_device_core_diag(dwc2->gintsts, gintmask, dwc2->dsts,\n      dwc2->grxfsiz, dwc2->gusbcfg, dwc2->gotgctl,\n      dwc2->dctl, dwc2->gahbcfg);",
     );
@@ -111,7 +115,8 @@ extern void stm32_usb_device_rx_diag(uint32_t status);
 extern void stm32_usb_device_irq_diag(uint32_t raw_status, uint32_t pending_status);
 extern void stm32_usb_device_core_diag(uint32_t raw_status, uint32_t mask, uint32_t dsts,
     uint32_t rxfsiz, uint32_t gusbcfg, uint32_t gotgctl,
-    uint32_t dctl, uint32_t gahbcfg);"#,
+    uint32_t dctl, uint32_t gahbcfg, uint32_t doepctl0,
+    uint32_t doeptsiz0, uint32_t diepctl0, uint32_t gccfg);"#,
             1,
         );
     } else {
@@ -124,6 +129,18 @@ extern void stm32_usb_device_core_diag(uint32_t raw_status, uint32_t mask, uint3
             );
         }
     }
+
+    // Upgrade an already-instrumented DCD source from the previous 8-argument
+    // snapshot to the EP0/PHY snapshot when Cargo reuses OUT_DIR.
+    source = source.replace(
+        r#"extern void stm32_usb_device_core_diag(uint32_t raw_status, uint32_t mask, uint32_t dsts,
+    uint32_t rxfsiz, uint32_t gusbcfg, uint32_t gotgctl,
+    uint32_t dctl, uint32_t gahbcfg);"#,
+        r#"extern void stm32_usb_device_core_diag(uint32_t raw_status, uint32_t mask, uint32_t dsts,
+    uint32_t rxfsiz, uint32_t gusbcfg, uint32_t gotgctl,
+    uint32_t dctl, uint32_t gahbcfg, uint32_t doepctl0,
+    uint32_t doeptsiz0, uint32_t diepctl0, uint32_t gccfg);"#,
+    );
 
     // Normalize reused OUT_DIR files that already contain the RX hook.
     if !source.contains("extern void stm32_usb_device_irq_diag(") {
