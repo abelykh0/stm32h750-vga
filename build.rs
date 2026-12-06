@@ -57,12 +57,29 @@ fn add_stm32_vbus_settle_delay(source: &mut String) {
     );
 }
 
+
+fn add_stm32_fs_host_clock_config(source: &mut String) {
+    if source.contains("dwc2->hfir = 48000u;") {
+        return;
+    }
+
+    let marker = "    dwc2->hcfg |= HCFG_FSLS_ONLY;  // disable high speed mode";
+    let count = source.matches(marker).count();
+    assert_eq!(count, 1, "expected one TinyUSB FS-only HCFG insertion point, found {count}");
+    *source = source.replacen(
+        marker,
+        "    dwc2->hcfg |= HCFG_FSLS_ONLY;  // disable high speed mode\n    // STM32H750 embedded FS PHY runs at 48 MHz: select 48 MHz and set 1 ms frame interval.\n    dwc2->hcfg = (dwc2->hcfg & ~0x3u) | 0x1u;\n    dwc2->hfir = 48000u;",
+        1,
+    );
+}
+
 fn instrument_tinyusb_hcd(tinyusb: &Path) {
     let path = tinyusb.join("src/portable/synopsys/dwc2/hcd_dwc2.c");
     let mut source = fs::read_to_string(&path).expect("failed to read TinyUSB DWC2 host source");
     if source.contains("stm32_usb_host_diag(10);") {
         // Upgrade a previously instrumented source in a reused Cargo OUT_DIR.
         add_stm32_vbus_settle_delay(&mut source);
+        add_stm32_fs_host_clock_config(&mut source);
         if !source.contains("AVALOEN | AVALOVAL") {
             let marker = "stm32_usb_host_diag(14);";
             let count = source.matches(marker).count();
@@ -107,6 +124,7 @@ fn instrument_tinyusb_hcd(tinyusb: &Path) {
     }
 
     add_stm32_vbus_settle_delay(&mut source);
+    add_stm32_fs_host_clock_config(&mut source);
     fs::write(path, source).expect("failed to write instrumented TinyUSB DWC2 host source");
 }
 
