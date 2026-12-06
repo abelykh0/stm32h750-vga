@@ -1,4 +1,4 @@
-//! Temporary USB CDC device test using OTG_HS1's integrated Full-Speed PHY.
+//! Temporary USB CDC device test using the dedicated OTG_FS controller and PHY on PA11/PA12.
 
 use cortex_m::peripheral::NVIC;
 use stm32h7xx_hal::{interrupt, pac};
@@ -18,32 +18,32 @@ unsafe extern "C" {
         doeptsiz0: *mut u32, diepctl0: *mut u32, gccfg: *mut u32);
 }
 
-/// Configure the same PB14/PB15 AF12 pins used by the USB host implementation.
-fn configure_usb_hs1_pins() {
+/// Configure PA11/PA12 for the dedicated OTG_FS controller (AF10).
+fn configure_usb_fs_pins() {
     let rcc = unsafe { &*pac::RCC::ptr() };
-    rcc.ahb4enr.modify(|_, w| w.gpioben().set_bit());
+    rcc.ahb4enr.modify(|_, w| w.gpioaen().set_bit());
     let _ = rcc.ahb4enr.read();
 
-    let gpiob = unsafe { &*pac::GPIOB::ptr() };
-    // PB14 = USB_DM, PB15 = USB_DP, AF12, very-high speed, no pulls.
-    gpiob.moder.modify(|r, w| unsafe {
-        w.bits((r.bits() & !((0b11 << 28) | (0b11 << 30))) | (0b10 << 28) | (0b10 << 30))
+    let gpioa = unsafe { &*pac::GPIOA::ptr() };
+    // PA11 = USB_DM, PA12 = USB_DP, AF10, very-high speed, no pulls.
+    gpioa.moder.modify(|r, w| unsafe {
+        w.bits((r.bits() & !((0b11 << 22) | (0b11 << 24))) | (0b10 << 22) | (0b10 << 24))
     });
-    gpiob.otyper.modify(|r, w| unsafe {
-        w.bits(r.bits() & !((1 << 14) | (1 << 15)))
+    gpioa.otyper.modify(|r, w| unsafe {
+        w.bits(r.bits() & !((1 << 11) | (1 << 12)))
     });
-    gpiob.ospeedr.modify(|r, w| unsafe {
-        w.bits((r.bits() & !((0b11 << 28) | (0b11 << 30))) | (0b11 << 28) | (0b11 << 30))
+    gpioa.ospeedr.modify(|r, w| unsafe {
+        w.bits((r.bits() & !((0b11 << 22) | (0b11 << 24))) | (0b11 << 22) | (0b11 << 24))
     });
-    gpiob.pupdr.modify(|r, w| unsafe {
-        w.bits(r.bits() & !((0b11 << 28) | (0b11 << 30)))
+    gpioa.pupdr.modify(|r, w| unsafe {
+        w.bits(r.bits() & !((0b11 << 22) | (0b11 << 24)))
     });
-    gpiob.afrh.modify(|r, w| unsafe {
-        w.bits((r.bits() & !((0xF << 24) | (0xF << 28))) | (0xC << 24) | (0xC << 28))
+    gpioa.afrh.modify(|r, w| unsafe {
+        w.bits((r.bits() & !((0xF << 12) | (0xF << 16))) | (0xA << 12) | (0xA << 16))
     });
 }
 
-/// Enable OTG_HS1 and start TinyUSB in device mode.
+/// Enable OTG_FS and start TinyUSB on root port 0 in device mode.
 pub(crate) fn init(nvic: &mut NVIC) -> bool {
     // The integrated PHY requires the USB supply detector to report ready.
     let pwr = unsafe { &*pac::PWR::ptr() };
@@ -60,29 +60,29 @@ pub(crate) fn init(nvic: &mut NVIC) -> bool {
         return false;
     }
 
-    configure_usb_hs1_pins();
+    configure_usb_fs_pins();
 
     let rcc = unsafe { &*pac::RCC::ptr() };
-    rcc.ahb1enr.modify(|_, w| w.usb1otgen().set_bit());
+    rcc.ahb1enr.modify(|_, w| w.usb2otgen().set_bit());
     let _ = rcc.ahb1enr.read();
 
-    rcc.ahb1rstr.modify(|_, w| w.usb1otgrst().set_bit());
+    rcc.ahb1rstr.modify(|_, w| w.usb2otgrst().set_bit());
     for _ in 0..32 {
         cortex_m::asm::nop();
     }
-    rcc.ahb1rstr.modify(|_, w| w.usb1otgrst().clear_bit());
+    rcc.ahb1rstr.modify(|_, w| w.usb2otgrst().clear_bit());
 
     unsafe {
-        nvic.set_priority(pac::Interrupt::OTG_HS, 3);
-        NVIC::unpend(pac::Interrupt::OTG_HS);
-        NVIC::mask(pac::Interrupt::OTG_HS);
+        nvic.set_priority(pac::Interrupt::OTG_FS, 3);
+        NVIC::unpend(pac::Interrupt::OTG_FS);
+        NVIC::mask(pac::Interrupt::OTG_FS);
     }
 
     let initialized = unsafe { stm32_usb_device_init() };
     if initialized {
         unsafe {
-            NVIC::unpend(pac::Interrupt::OTG_HS);
-            NVIC::unmask(pac::Interrupt::OTG_HS);
+            NVIC::unpend(pac::Interrupt::OTG_FS);
+            NVIC::unmask(pac::Interrupt::OTG_FS);
         }
     }
     initialized
@@ -209,6 +209,6 @@ pub(crate) fn task() {
 
 #[allow(non_snake_case)]
 #[interrupt]
-fn OTG_HS() {
+fn OTG_FS() {
     unsafe { stm32_usb_device_irq() };
 }
