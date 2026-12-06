@@ -15,7 +15,7 @@ pub fn init(rcc: pac::RCC, pwr: pac::PWR, syscfg: &pac::SYSCFG) -> Ccdr {
     let pwrcfg = pwr.vos0(syscfg).freeze();
 
     // PLL1: 25 MHz HSE -> 5 MHz input -> 960 MHz VCO -> 480 MHz SYSCLK.
-    // Request the PLL3 R output; its dividers are set explicitly below.
+    // Request PLL1 Q for SDMMC1 and PLL3 R for the LTDC pixel clock.
     let rcc = rcc.constrain();
     let rcc = rcc
         .use_hse(25.MHz())
