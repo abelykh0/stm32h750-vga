@@ -95,9 +95,8 @@ where
             count += 1;
         })?;
 
-        controller.close_dir(&volume, root)?;
-        controller.close_volume(volume)?;
-        Ok::<usize, embedded_sdmmc::Error<D::Error>>(count)
+        // The controller and its handles are dropped after this one-shot listing.
+        Ok(count)
     })();
 
     match result {
