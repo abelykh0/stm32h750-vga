@@ -5,9 +5,8 @@
 #define CFG_TUSB_OS OPT_OS_NONE
 
 #if defined(USB_DEVICE_TEST)
-// Temporary electrical diagnostic: OTG_HS1 integrated Full-Speed PHY as a CDC device.
-// PB14/PB15 remain the data pins; only the USB role and TinyUSB class change.
-#define CFG_TUSB_RHPORT1_MODE (OPT_MODE_DEVICE | OPT_MODE_FULL_SPEED)
+// Temporary electrical diagnostic: dedicated OTG_FS controller and PHY on PA11/PA12.
+#define CFG_TUSB_RHPORT0_MODE (OPT_MODE_DEVICE | OPT_MODE_FULL_SPEED)
 #define CFG_TUD_ENABLED 1
 #define CFG_TUD_CDC 1
 #define CFG_TUD_ENDPOINT0_SIZE 64
