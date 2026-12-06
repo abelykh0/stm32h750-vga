@@ -46,6 +46,9 @@ fn checkout_repo(url: &str, revision: &str, destination: &Path) {
 fn instrument_tinyusb_hcd(tinyusb: &Path) {
     let path = tinyusb.join("src/portable/synopsys/dwc2/hcd_dwc2.c");
     let mut source = fs::read_to_string(&path).expect("failed to read TinyUSB DWC2 host source");
+    if source.contains("stm32_usb_host_diag(10);") {
+        return;
+    }
 
     let replacements = [
         (
