@@ -155,11 +155,11 @@ pub fn configure_async_a4_glyph_pitched(
     write_register(CR, 0);
     write_register(FGOR, 0);
     write_register(FGPFCCR, INPUT_FORMAT_A4);
-    write_register(FGCOLR, rgb888(foreground));
+    write_register(FGCOLR, rgb565_to_rgb888(foreground));
     write_register(0x14, 0); // BGMAR: fixed-color background does not fetch memory.
     write_register(0x18, 0); // BGOR
     write_register(BGPFCCR, INPUT_FORMAT_RGB888);
-    write_register(BGCOLR, rgb888(background));
+    write_register(BGCOLR, rgb565_to_rgb888(background));
     write_register(OPFCCR, OUTPUT_FORMAT_RGB565);
     write_register(OOR, (destination_pitch - width) as u32);
     write_register(NLR, ((width as u32) << 16) | height as u32);
