@@ -18,7 +18,7 @@ static volatile uint32_t diag_rx_last_status;
 static volatile uint32_t diag_core_raw_status;
 static volatile uint32_t diag_core_mask;
 static volatile uint32_t diag_core_dsts;
-static volatile uint32_t diag_rxfsiz, diag_gusbcfg, diag_gccfg;
+static volatile uint32_t diag_rxfsiz, diag_gusbcfg;
 static volatile uint32_t diag_gotgctl, diag_dctl, diag_gahbcfg;
 
 enum {
@@ -158,28 +158,26 @@ void stm32_usb_device_rx_status(uint32_t *count, uint32_t *last_status) {
 }
 
 void stm32_usb_device_core_diag(uint32_t raw_status, uint32_t mask, uint32_t dsts,
-    uint32_t rxfsiz, uint32_t gusbcfg, uint32_t gccfg, uint32_t gotgctl,
+    uint32_t rxfsiz, uint32_t gusbcfg, uint32_t gotgctl,
     uint32_t dctl, uint32_t gahbcfg) {
   diag_core_raw_status |= raw_status;
   diag_core_mask = mask;
   diag_core_dsts = dsts;
   diag_rxfsiz = rxfsiz;
   diag_gusbcfg = gusbcfg;
-  diag_gccfg = gccfg;
   diag_gotgctl = gotgctl;
   diag_dctl = dctl;
   diag_gahbcfg = gahbcfg;
 }
 
 void stm32_usb_device_core_status(uint32_t *raw_status, uint32_t *mask, uint32_t *dsts,
-    uint32_t *rxfsiz, uint32_t *gusbcfg, uint32_t *gccfg, uint32_t *gotgctl,
+    uint32_t *rxfsiz, uint32_t *gusbcfg, uint32_t *gotgctl,
     uint32_t *dctl, uint32_t *gahbcfg) {
   *raw_status = diag_core_raw_status;
   *mask = diag_core_mask;
   *dsts = diag_core_dsts;
   *rxfsiz = diag_rxfsiz;
   *gusbcfg = diag_gusbcfg;
-  *gccfg = diag_gccfg;
   *gotgctl = diag_gotgctl;
   *dctl = diag_dctl;
   *gahbcfg = diag_gahbcfg;
