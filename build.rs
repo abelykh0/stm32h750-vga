@@ -125,7 +125,7 @@ extern void stm32_usb_device_core_diag(uint32_t raw_status, uint32_t mask, uint3
         assert_eq!(count, 1, "expected one TinyUSB DCD IRQ insertion point, found {count}");
         source = source.replacen(
             irq_target,
-            "  const uint32_t gintsts = dwc2->gintsts & gintmask;\\n  stm32_usb_device_core_diag(dwc2->gintsts, gintmask, dwc2->dsts,\\n      dwc2->grxfsiz, dwc2->gusbcfg, dwc2->gccfg, dwc2->gotgctl,\\n      dwc2->dctl, dwc2->gahbcfg);",
+            "  const uint32_t gintsts = dwc2->gintsts & gintmask;\n  stm32_usb_device_core_diag(dwc2->gintsts, gintmask, dwc2->dsts,\n      dwc2->grxfsiz, dwc2->gusbcfg, dwc2->gccfg, dwc2->gotgctl,\n      dwc2->dctl, dwc2->gahbcfg);",
             1,
         );
     }
@@ -138,7 +138,7 @@ extern void stm32_usb_device_core_diag(uint32_t raw_status, uint32_t mask, uint3
         assert_eq!(count, 1, "expected one bus-reset handler call, found {count}");
         source = source.replacen(
             reset_target,
-            "    handle_bus_reset(rhport);\\n    // Post-reset snapshot: TinyUSB has now configured GRXFSIZ and EP0.\\n    stm32_usb_device_core_diag(dwc2->gintsts, dwc2->gintmsk, dwc2->dsts,\\n        dwc2->grxfsiz, dwc2->gusbcfg, dwc2->gccfg, dwc2->gotgctl,\\n        dwc2->dctl, dwc2->gahbcfg);",
+            "    handle_bus_reset(rhport);\n    // Post-reset snapshot: TinyUSB has now configured GRXFSIZ and EP0.\n    stm32_usb_device_core_diag(dwc2->gintsts, dwc2->gintmsk, dwc2->dsts,\n        dwc2->grxfsiz, dwc2->gusbcfg, dwc2->gccfg, dwc2->gotgctl,\n        dwc2->dctl, dwc2->gahbcfg);",
             1,
         );
     }
