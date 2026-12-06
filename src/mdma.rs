@@ -87,7 +87,7 @@ pub fn prepare_command(index: usize, command: &[u32; COMMAND_WORDS]) -> bool {
     if index >= GLYPHS_PER_STRIPE {
         return false;
     }
-    let commands = core::ptr::addr_of_mut!(COMMANDS.0).cast::<u32>();
+    let commands = unsafe { core::ptr::addr_of_mut!(COMMANDS.0).cast::<u32>() };
     unsafe {
         copy_nonoverlapping(
             command.as_ptr(),
@@ -109,7 +109,7 @@ pub fn arm_glyph_chain() -> bool {
         return false;
     }
 
-    let commands = core::ptr::addr_of_mut!(COMMANDS.0).cast::<u32>();
+    let commands = unsafe { core::ptr::addr_of_mut!(COMMANDS.0).cast::<u32>() };
     let nodes = core::ptr::addr_of_mut!(NODES).cast::<LinkNode>();
 
     // Each node loads the next command and switches MDMA to DMA2D_TC requests.
