@@ -99,13 +99,15 @@ extern void stm32_usb_device_core_diag(uint32_t raw_status, uint32_t mask, uint3
     uint32_t dctl, uint32_t gahbcfg);"#,
             1,
         );
-    } else if !source.contains("extern void stm32_usb_device_core_diag(") {
-        let count = source.matches("extern void stm32_usb_device_rx_diag(uint32_t status);").count();
-        assert_eq!(count, 1, "expected one existing RX diagnostic declaration, found {count}");
-        source = source.replace(
-            "extern void stm32_usb_device_rx_diag(uint32_t status);",
-            "extern void stm32_usb_device_rx_diag(uint32_t status);\nextern void stm32_usb_device_core_diag(uint32_t raw_status, uint32_t mask, uint32_t dsts);",
-        );
+    } else {
+        let old_declaration =
+            "extern void stm32_usb_device_core_diag(uint32_t raw_status, uint32_t mask, uint32_t dsts);";
+        if source.contains(old_declaration) {
+            source = source.replace(
+                old_declaration,
+                "extern void stm32_usb_device_core_diag(uint32_t raw_status, uint32_t mask, uint32_t dsts,\n    uint32_t rxfsiz, uint32_t gusbcfg, uint32_t gotgctl,\n    uint32_t dctl, uint32_t gahbcfg);",
+            );
+        }
     }
 
     let rx_target = "  const uint8_t epnum = grxstsp.ep_ch_num;";
