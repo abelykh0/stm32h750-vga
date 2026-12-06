@@ -82,18 +82,25 @@ fn read_mdma(offset: usize) -> u32 {
     unsafe { read_volatile(mdma_register(offset)) }
 }
 
-/// Store one glyph's DMA2D register image in the AXI-SRAM command list.
-pub fn prepare_command(index: usize, command: &[u32; COMMAND_WORDS]) -> bool {
+/// Patch the four per-glyph values in a preinitialized command template.
+pub fn prepare_glyph(
+    index: usize,
+    source: *const u8,
+    destination: *mut u16,
+    foreground_rgb888: u32,
+    background_rgb888: u32,
+) -> bool {
     if index >= GLYPHS_PER_STRIPE {
         return false;
     }
+
     let commands = unsafe { core::ptr::addr_of_mut!(COMMANDS.0).cast::<u32>() };
+    let command = commands.wrapping_add(index * COMMAND_WORDS);
     unsafe {
-        copy_nonoverlapping(
-            command.as_ptr(),
-            commands.add(index * COMMAND_WORDS),
-            COMMAND_WORDS,
-        );
+        command.add(2).write(destination as u32);       // OMAR
+        command.add(7).write(background_rgb888);       // BGCOLR
+        command.add(9).write(foreground_rgb888);       // FGCOLR
+        command.add(14).write(source as u32);          // FGMAR
     }
     true
 }
@@ -105,6 +112,16 @@ pub fn prepare_command(index: usize, command: &[u32; COMMAND_WORDS]) -> bool {
 pub fn init() {
     let commands = unsafe { core::ptr::addr_of_mut!(COMMANDS.0).cast::<u32>() };
     let nodes = core::ptr::addr_of_mut!(NODES).cast::<LinkNode>();
+
+    // Initialize the invariant part of every DMA2D command exactly once.
+    // Glyph 159 alone enables the transfer-complete interrupt.
+    for glyph in 0..GLYPHS_PER_STRIPE {
+        let template = crate::dma2d::async_a4_glyph_command_template(
+            glyph + 1 == GLYPHS_PER_STRIPE,
+        );
+        let command = commands.wrapping_add(glyph * COMMAND_WORDS);
+        unsafe { copy_nonoverlapping(template.as_ptr(), command, COMMAND_WORDS) };
+    }
 
     // Each node loads the next command and switches MDMA to DMA2D_TC requests.
     for glyph in 1..GLYPHS_PER_STRIPE {
