@@ -103,9 +103,7 @@ fn instrument_tinyusb_dcd(tinyusb: &Path) {
         "stm32_usb_device_core_diag(dwc2->gintsts, gintmask, dwc2->dsts,\n      dwc2->grxfsiz, dwc2->gusbcfg, dwc2->gotgctl,\n      dwc2->dctl, dwc2->gahbcfg);",
     );
 
-    let declaration = r#"#include "tusb_option.h"
-
-#include "stm32h750xx.h""#;
+    let declaration = r#"#include "tusb_option.h""#;
     if !source.contains("extern void stm32_usb_device_rx_diag(uint32_t status);") {
         let count = source.matches(declaration).count();
         assert_eq!(count, 1, "expected one TinyUSB DCD include insertion point, found {count}");
@@ -130,6 +128,17 @@ extern void stm32_usb_device_core_diag(uint32_t raw_status, uint32_t mask, uint3
                 "extern void stm32_usb_device_core_diag(uint32_t raw_status, uint32_t mask, uint32_t dsts,\n    uint32_t rxfsiz, uint32_t gusbcfg, uint32_t gotgctl,\n    uint32_t dctl, uint32_t gahbcfg);",
             );
         }
+    }
+
+    if !source.contains("#include \"stm32h750xx.h\"") {
+        let include_target = r#"#include "tusb_option.h""#;
+        let count = source.matches(include_target).count();
+        assert_eq!(count, 1, "expected one TinyUSB DCD CMSIS include insertion point, found {count}");
+        source = source.replacen(
+            include_target,
+            "#include \"tusb_option.h\"\n\n#include \"stm32h750xx.h\"",
+            1,
+        );
     }
 
     // Upgrade an already-instrumented DCD source from the previous 8-argument
