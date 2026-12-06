@@ -291,8 +291,10 @@ pub fn init(
     display.inner().ier.modify(|_, w| w.lie().set_bit());
     // TIM2 must preempt LTDC so its raster sample is taken at the compare
     // instant, not delayed until the LTDC handler finishes.
-    nvic.set_priority(pac::Interrupt::TIM2, 0);
-    nvic.set_priority(pac::Interrupt::LTDC, 1);
+    unsafe {
+        nvic.set_priority(pac::Interrupt::TIM2, 0);
+        nvic.set_priority(pac::Interrupt::LTDC, 1);
+    }
     unsafe {
         cortex_m::peripheral::NVIC::unmask(pac::Interrupt::TIM2);
         cortex_m::peripheral::NVIC::unmask(pac::Interrupt::LTDC);
