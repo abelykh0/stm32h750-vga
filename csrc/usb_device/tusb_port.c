@@ -132,7 +132,7 @@ bool stm32_usb_device_init(void) {
 }
 
 void stm32_usb_device_task(void) {
-  tud_task_ext(0, false);
+  tud_task_ext(1, false);
 
   if (tud_cdc_available()) {
     uint8_t buffer[64];
