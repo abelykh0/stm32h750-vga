@@ -77,7 +77,7 @@ pub fn run_benchmark() -> ! {
             "subs r0, r0, #1",
             "bne 2b",
             "b 2b",
-            counter = in("r4") counter,
+            counter = in(reg) counter,
             out("r0") _,
             out("r1") _,
             out("r2") _,
