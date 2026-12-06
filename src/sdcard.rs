@@ -271,8 +271,16 @@ pub(crate) fn show_usb_host_registers(
     fill_row(11, 18, 110, HEADER);
     write(11, 18, b"HPRT", MUTED, HEADER);
     write_hex(11, 23, hprt, WHITE, HEADER);
-    write(11, 34, b"GOTGCTL", MUTED, HEADER);
-    write_hex(11, 42, gotgctl, WHITE, HEADER);
+    write(11, 34, b"PLS", MUTED, HEADER);
+    let pls = ((hprt >> 10) & 0x03) as u8;
+    match pls {
+        0 => write(11, 38, b"SE0", AMBER, HEADER),
+        1 => write(11, 38, b"J", CYAN, HEADER),
+        2 => write(11, 38, b"K", CYAN, HEADER),
+        _ => write(11, 38, b"SE1", RED, HEADER),
+    }
+    write(11, 44, b"GOTGCTL", MUTED, HEADER);
+    write_hex(11, 52, gotgctl, WHITE, HEADER);
 
     fill_row(12, 18, 110, HEADER);
     write(12, 18, b"GCCFG", MUTED, HEADER);
