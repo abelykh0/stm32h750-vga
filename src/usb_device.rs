@@ -9,6 +9,9 @@ unsafe extern "C" {
     fn stm32_usb_device_irq();
     fn stm32_usb_device_status() -> u32;
     fn stm32_usb_device_rx_status(count: *mut u32, last_status: *mut u32);
+    fn stm32_usb_device_irq_status(last_raw: *mut u32, last_pending: *mut u32,
+        irq_count: *mut u32, rxflvl_count: *mut u32, reset_count: *mut u32,
+        enum_count: *mut u32, iep_count: *mut u32, oep_count: *mut u32);
     fn stm32_usb_device_core_status(raw_status: *mut u32, mask: *mut u32, dsts: *mut u32,
         rxfsiz: *mut u32, gusbcfg: *mut u32, gotgctl: *mut u32,
         dctl: *mut u32, gahbcfg: *mut u32);
@@ -94,6 +97,24 @@ pub(crate) fn task() {
     unsafe { stm32_usb_device_rx_status(&mut rx_count, &mut rx_last_status) };
     static mut LAST_STATUS: u32 = u32::MAX;
     static mut LAST_RX_COUNT: u32 = u32::MAX;
+    let mut irq_last_raw = 0u32;
+    let mut irq_last_pending = 0u32;
+    let mut dcd_irq_count = 0u32;
+    let mut rxflvl_irq_count = 0u32;
+    let mut usbrst_irq_count = 0u32;
+    let mut enumdne_irq_count = 0u32;
+    let mut iepint_irq_count = 0u32;
+    let mut oepint_irq_count = 0u32;
+    unsafe {
+        stm32_usb_device_irq_status(
+            &mut irq_last_raw, &mut irq_last_pending, &mut dcd_irq_count,
+            &mut rxflvl_irq_count, &mut usbrst_irq_count, &mut enumdne_irq_count,
+            &mut iepint_irq_count, &mut oepint_irq_count,
+        )
+    };
+    static mut LAST_IRQ_DIAG: [u32; 8] = [u32::MAX; 8];
+    let irq_diag = [irq_last_raw, irq_last_pending, dcd_irq_count, rxflvl_irq_count,
+        usbrst_irq_count, enumdne_irq_count, iepint_irq_count, oepint_irq_count];
     let mut raw_status = 0u32;
     let mut mask = 0u32;
     let mut dsts = 0u32;
@@ -127,6 +148,10 @@ pub(crate) fn task() {
             LAST_RX_COUNT = rx_count;
             LAST_RX_STATUS = rx_last_status;
             crate::sdcard::show_usb_device_rx_diag(rx_count, rx_last_status);
+        }
+        if LAST_IRQ_DIAG != irq_diag {
+            LAST_IRQ_DIAG = irq_diag;
+            crate::sdcard::show_usb_device_irq_diag(irq_diag);
         }
         if LAST_CORE_RAW != raw_status || LAST_CORE_MASK != mask || LAST_CORE_DSTS != dsts
             || LAST_RXFSIZ != rxfsiz || LAST_GUSBCFG != gusbcfg
