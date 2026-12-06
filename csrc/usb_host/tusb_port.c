@@ -5,6 +5,7 @@
 #include "host/usbh.h"
 #include "host/hcd.h"
 #include "class/hid/hid_host.h"
+#include "dwc2_common.h"
 
 // TinyUSB DWC2 helper uses this CMSIS clock symbol for its delay helper.
 uint32_t SystemCoreClock = 480000000UL;
@@ -37,6 +38,14 @@ bool stm32_usb_host_init(void) {
 
 // Bit 0: physical root-port connection; bit 1: enumeration reached
 // TinyUSB's default device address (before configuration/mount).
+uint32_t stm32_usb_host_hprt(void) {
+  return DWC2_REG(0)->hprt;
+}
+
+uint32_t stm32_usb_host_gotgctl(void) {
+  return DWC2_REG(0)->gotgctl;
+}
+
 uint8_t stm32_usb_host_port_state(void) {
   uint8_t state = hcd_port_connect_status(0) ? 0x01u : 0u;
   if (tuh_connected(0)) {
