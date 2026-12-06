@@ -126,56 +126,6 @@ fn read_calendar() -> Option<(u8, u8, u8, u8, u8, u8)> {
 }
 
 
-/// Measure the DWT cycle interval between two consecutive RTC calendar-second
-/// transitions. One measured interval avoids fixed-window boundary ambiguity.
-pub fn measure_clock_rate() -> (u8, bool, u16, u16, u32) {
-    let rcc = unsafe { &*pac::RCC::ptr() };
-    let rtc = unsafe { &*pac::RTC::ptr() };
-
-    let source = rcc.bdcr.read().rtcsel().bits();
-    let lse_ready = rcc.bdcr.read().lserdy().bit_is_set();
-    let prescaler = rtc.prer.read().bits();
-    let prediv_a = ((prescaler >> 16) & 0x7F) as u16;
-    let prediv_s = (prescaler & 0x7FFF) as u16;
-
-    let Some((hours, minutes, seconds, _, _, _)) = read_calendar() else {
-        return (source, lse_ready, prediv_a, prediv_s, 0);
-    };
-    let mut previous_second =
-        hours as u32 * 3600 + minutes as u32 * 60 + seconds as u32;
-    let timeout_start = cortex_m::peripheral::DWT::cycle_count();
-    let mut first_boundary = None;
-
-    // Allow up to 3.5 billion cycles (under one DWT wrap) for two
-    // consecutive transitions. This covers the reported slow-clock case.
-    loop {
-        let now = cortex_m::peripheral::DWT::cycle_count();
-        if now.wrapping_sub(timeout_start) >= 3_500_000_000 {
-            return (source, lse_ready, prediv_a, prediv_s, 0);
-        }
-
-        let Some((hours, minutes, seconds, _, _, _)) = read_calendar() else {
-            continue;
-        };
-        let current_second =
-            hours as u32 * 3600 + minutes as u32 * 60 + seconds as u32;
-        if current_second != previous_second {
-            previous_second = current_second;
-            let boundary_cycle = cortex_m::peripheral::DWT::cycle_count();
-            if let Some(first) = first_boundary {
-                return (
-                    source,
-                    lse_ready,
-                    prediv_a,
-                    prediv_s,
-                    boundary_cycle.wrapping_sub(first),
-                );
-            }
-            first_boundary = Some(boundary_cycle);
-        }
-    }
-}
-
 /// Read the current time in 24-hour format from a coherent time/date snapshot.
 pub fn read_time() -> Option<(u8, u8, u8)> {
     let (hours, minutes, seconds, _day, _month, _year) = read_calendar()?;
