@@ -19,6 +19,9 @@ use cortex_m_rt::entry;
 use panic_halt as _;
 use stm32h7xx_hal::pac;
 
+// Temporarily disable USB host startup while validating VGA output.
+const ENABLE_USB_KEYBOARD: bool = false;
+
 #[entry]
 fn main() -> ! {
     let dp = pac::Peripherals::take().unwrap();
@@ -68,22 +71,30 @@ fn main() -> ! {
         &mut core.NVIC,
     );
 
-    // Start USB only after LTDC and its timing-critical video interrupts are running.
-    // USB remains at priority 3, below TIM2 (0), LTDC (1), and DMA2D (2).
-    let usb_host_ready = usb_host::init(&mut core.NVIC);
+    // USB host initialization is temporarily gated off while validating VGA output.
+    // All USB host implementation and keyboard handling code remain intact.
+    // When re-enabled, USB IRQ priority stays below TIM2 (0), LTDC (1), and DMA2D (2).
+    let usb_host_ready = if ENABLE_USB_KEYBOARD {
+        usb_host::init(&mut core.NVIC)
+    } else {
+        false
+    };
     sdcard::show_usb_host_status(usb_host_ready, false);
 
-    // The default foreground loop services USB only; VGA work remains interrupt-driven.
+    // The default foreground loop services USB only when keyboard support is enabled.
+    // VGA work remains entirely interrupt-driven.
     #[cfg(not(feature = "cpu-measurement"))]
     loop {
-        usb_host::task();
+        if ENABLE_USB_KEYBOARD {
+            usb_host::task();
 
-        if let Some(connected) = usb_host::take_keyboard_status() {
-            sdcard::show_keyboard_status(connected);
-        }
+            if let Some(connected) = usb_host::take_keyboard_status() {
+                sdcard::show_keyboard_status(connected);
+            }
 
-        while let Some(key) = usb_host::take_key_event() {
-            sdcard::show_keyboard_key(key);
+            while let Some(key) = usb_host::take_key_event() {
+                sdcard::show_keyboard_key(key);
+            }
         }
     }
 
