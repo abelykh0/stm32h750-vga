@@ -69,7 +69,7 @@ pub fn init(_peripheral: pac::DMA2D, nvic: &mut cortex_m::peripheral::NVIC) {
 
 /// Convert an RGB565 color to the RGB888 format used by DMA2D color registers.
 #[inline]
-fn rgb565_to_rgb888(color: u16) -> u32 {
+pub(crate) fn rgb565_to_rgb888(color: u16) -> u32 {
     let red5 = ((color >> 11) & 0x1F) as u32;
     let green6 = ((color >> 5) & 0x3F) as u32;
     let blue5 = (color & 0x1F) as u32;
@@ -79,21 +79,11 @@ fn rgb565_to_rgb888(color: u16) -> u32 {
     (red << 16) | (green << 8) | blue
 }
 
-/// Build the 18-word DMA2D register image used by the MDMA handoff.
+/// Build a reusable 18-word DMA2D register template.
 ///
-/// Words are ordered from NLR (0x44) down to CR (0x00), so a decrementing
-/// MDMA destination writes CR.START last.
-pub fn build_async_a4_glyph_command(
-    source: *const u8,
-    destination: *mut u16,
-    width: u16,
-    height: u16,
-    destination_pitch: u16,
-    foreground: u16,
-    background: u16,
-    complete_interrupt: bool,
-) -> [u32; 18] {
-    const CR_TRANSFER_COMPLETE_INTERRUPT: u32 = 1 << 9;
+/// OMAR, BGCOLR, FGCOLR, and FGMAR are patched for each glyph. All other
+/// register values are invariant and are initialized once by MDMA startup.
+pub(crate) fn async_a4_glyph_command_template(complete_interrupt: bool) -> [u32; 18] {
     let mut control = CR_MODE_MEMORY_TO_MEMORY_BLEND_FIXED_BG
         | CR_TRANSFER_ERROR_INTERRUPT
         | CR_START;
@@ -102,24 +92,24 @@ pub fn build_async_a4_glyph_command(
     }
 
     [
-        ((width as u32) << 16) | height as u32, // NLR
-        (destination_pitch - width) as u32,     // OOR
-        destination as u32,                    // OMAR
-        0,                                      // OCOLR
-        OUTPUT_FORMAT_RGB565,                   // OPFCCR
-        0,                                      // BGCMAR
-        0,                                      // FGCMAR
-        rgb565_to_rgb888(background),                     // BGCOLR
-        INPUT_FORMAT_RGB888,                    // BGPFCCR
-        rgb565_to_rgb888(foreground),                     // FGCOLR
-        INPUT_FORMAT_A4,                        // FGPFCCR
-        0,                                      // BGOR
-        0,                                      // BGMAR
-        0,                                      // FGOR
-        source as u32,                          // FGMAR
-        IFCR_CLEAR_GLYPH_FLAGS,                 // IFCR
-        0,                                      // ISR (read-only; write ignored)
-        control,                                // CR: deliberately last
+        (12 << 16) | 24,             // NLR
+        (1920 - 12) as u32,          // OOR
+        0,                           // OMAR: patched per stripe
+        0,                           // OCOLR
+        OUTPUT_FORMAT_RGB565,        // OPFCCR
+        0,                           // BGCMAR
+        0,                           // FGCMAR
+        0,                           // BGCOLR: patched per cell
+        INPUT_FORMAT_RGB888,         // BGPFCCR
+        0,                           // FGCOLR: patched per cell
+        INPUT_FORMAT_A4,             // FGPFCCR
+        0,                           // BGOR
+        0,                           // BGMAR
+        0,                           // FGOR
+        0,                           // FGMAR: patched per cell
+        IFCR_CLEAR_GLYPH_FLAGS,      // IFCR
+        0,                           // ISR (read-only; write ignored)
+        control,                     // CR: deliberately last
     ]
 }
 
