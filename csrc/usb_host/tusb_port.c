@@ -3,6 +3,7 @@
 
 #include "tusb.h"
 #include "host/usbh.h"
+#include "host/hcd.h"
 #include "class/hid/hid_host.h"
 
 bool stm32_usb_host_init(void) {

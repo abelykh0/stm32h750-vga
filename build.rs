@@ -23,21 +23,22 @@ fn checkout_repo(url: &str, revision: &str, destination: &Path) {
             .arg(destination));
     }
 
-    let head = Command::new("git")
-        .current_dir(destination)
-        .args(["rev-parse", "HEAD"])
-        .output()
-        .expect("failed to inspect dependency revision");
+    // A clone created with --no-checkout can already point HEAD at the
+    // requested commit while its working tree is still empty. The marker is
+    // written only after the exact revision has been checked out.
+    let marker = destination.join(".git/usb-build-revision");
+    let checked_out = fs::read_to_string(&marker)
+        .map(|value| value.trim() == revision)
+        .unwrap_or(false);
 
-    if !head.status.success()
-        || String::from_utf8_lossy(&head.stdout).trim() != revision
-    {
+    if !checked_out {
         run(Command::new("git")
             .current_dir(destination)
             .args(["fetch", "--depth", "1", "origin", revision]));
         run(Command::new("git")
             .current_dir(destination)
             .args(["checkout", "--detach", revision]));
+        fs::write(marker, revision).expect("failed to record dependency revision");
     }
 }
 
