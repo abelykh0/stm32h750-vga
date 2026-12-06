@@ -204,7 +204,8 @@ pub fn init() {
         }
     }
 
-    // Keep the CPU field visible before the first benchmark sample arrives.
+    // Show a placeholder only when the optional CPU measurement is enabled.
+    #[cfg(feature = "cpu-measurement")]
     for (offset, character) in b"CPU ---%".iter().copied().enumerate() {
         let cell = &mut cells[4 * TEXT_COLUMNS + offset];
         cell.character = character;
@@ -256,7 +257,8 @@ fn write_decimal(buffer: &mut [u8], start: usize, value: u32, width: usize) {
     }
 }
 
-/// Display the sampled CPU-free percentage in white on black at the end of row 4.
+/// Display the sampled CPU-free percentage in white on black at the start of row 4.
+#[cfg(feature = "cpu-measurement")]
 pub fn set_cpu_free_percent(percent: u8) {
     let value = percent.min(100);
     let digits = [
