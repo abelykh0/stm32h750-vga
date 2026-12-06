@@ -194,7 +194,7 @@ pub(crate) fn arm_glyph_chain() -> bool {
     write_transfer_configuration();
     channel
         .bndtr
-        .write(|w| w.bndt().bits(COMMAND_BYTES as u32));
+        .write(|w| unsafe { w.bndt().bits(COMMAND_BYTES as u32) });
     channel
         .sar
         .write(|w| unsafe { w.sar().bits(commands as u32) });
