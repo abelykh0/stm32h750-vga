@@ -32,7 +32,7 @@ fn main() -> ! {
     let rtc_ready = rtc::initialize();
 
     // Initialize DMA2D before the LTDC renderer starts using it.
-    dma2d::init(dp.DMA2D);
+    dma2d::init(dp.DMA2D, &mut core.NVIC);
 
     // Populate the text grid before LTDC starts rendering.
     font::init();
@@ -56,6 +56,7 @@ fn main() -> ! {
         dp.LTDC,
         ccdr,
         rtc_ready,
+        &mut core.NVIC,
     );
 
     // The default foreground loop is intentionally empty.
