@@ -24,10 +24,6 @@ const MDMA_TCR_HARDWARE: u32 =
     | (0b11 << 2) // DINC: decrement through DMA2D registers
     | 0b10; // SINC: increment through command words
 
-// The first node is software-triggered; after it completes, the linked-list
-// node switches the channel to DMA2D_TC hardware requests.
-const MDMA_TCR_SOFTWARE: u32 = MDMA_TCR_HARDWARE | (1 << 30);
-
 #[repr(align(32))]
 struct CommandBuffer([[u32; COMMAND_WORDS]; GLYPHS_PER_STRIPE]);
 
@@ -58,7 +54,7 @@ fn channel() -> &'static pac::mdma::CH {
 /// The field encodings are intentionally explicit: this is a custom DMA2D
 /// register-stream transfer, not a conventional memory copy.
 #[inline]
-fn write_transfer_configuration(software_request: bool) {
+fn write_transfer_configuration() {
     channel().tcr.write(|w| unsafe {
         w.trgm()
             .bits(0b01)
@@ -81,7 +77,7 @@ fn write_transfer_configuration(software_request: bool) {
             .sinc()
             .bits(0b10)
             .swrm()
-            .bit(software_request)
+            .set_bit()
     });
 }
 
@@ -195,7 +191,7 @@ pub(crate) fn arm_glyph_chain() -> bool {
             .cltcif()
             .set_bit()
     });
-    write_transfer_configuration(true);
+    write_transfer_configuration();
     channel
         .bndtr
         .write(|w| w.bndt().bits(COMMAND_BYTES as u32));
