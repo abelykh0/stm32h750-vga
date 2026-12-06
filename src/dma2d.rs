@@ -133,7 +133,7 @@ const CR_TRANSFER_ERROR_INTERRUPT: u32 = 1 << 8;
 const CR_TRANSFER_COMPLETE_INTERRUPT: u32 = 1 << 9;
 
 /// Configure the fixed A4-to-RGB565 glyph pipeline once.
-/// Per glyph, only FGMAR and OMAR are changed; CR.START launches it.
+/// The MDMA command list supplies the complete register image for each glyph.
 pub fn configure_async_a4_glyph_pitched(
     width: u16,
     height: u16,
