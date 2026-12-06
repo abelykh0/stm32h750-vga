@@ -24,6 +24,7 @@ static volatile uint32_t diag_usbrst_irq_count, diag_enumdne_irq_count;
 static volatile uint32_t diag_iepint_irq_count, diag_oepint_irq_count;
 static volatile uint32_t diag_rxfsiz, diag_gusbcfg;
 static volatile uint32_t diag_gotgctl, diag_dctl, diag_gahbcfg;
+static volatile uint32_t diag_doepctl0, diag_doeptsiz0, diag_diepctl0, diag_gccfg;
 
 enum {
   ITF_NUM_CDC = 0,
@@ -187,7 +188,8 @@ void stm32_usb_device_rx_status(uint32_t *count, uint32_t *last_status) {
 
 void stm32_usb_device_core_diag(uint32_t raw_status, uint32_t mask, uint32_t dsts,
     uint32_t rxfsiz, uint32_t gusbcfg, uint32_t gotgctl,
-    uint32_t dctl, uint32_t gahbcfg) {
+    uint32_t dctl, uint32_t gahbcfg, uint32_t doepctl0,
+    uint32_t doeptsiz0, uint32_t diepctl0, uint32_t gccfg) {
   diag_core_raw_status |= raw_status;
   diag_core_mask = mask;
   diag_core_dsts = dsts;
@@ -196,11 +198,16 @@ void stm32_usb_device_core_diag(uint32_t raw_status, uint32_t mask, uint32_t dst
   diag_gotgctl = gotgctl;
   diag_dctl = dctl;
   diag_gahbcfg = gahbcfg;
+  diag_doepctl0 = doepctl0;
+  diag_doeptsiz0 = doeptsiz0;
+  diag_diepctl0 = diepctl0;
+  diag_gccfg = gccfg;
 }
 
 void stm32_usb_device_core_status(uint32_t *raw_status, uint32_t *mask, uint32_t *dsts,
     uint32_t *rxfsiz, uint32_t *gusbcfg, uint32_t *gotgctl,
-    uint32_t *dctl, uint32_t *gahbcfg) {
+    uint32_t *dctl, uint32_t *gahbcfg, uint32_t *doepctl0,
+    uint32_t *doeptsiz0, uint32_t *diepctl0, uint32_t *gccfg) {
   *raw_status = diag_core_raw_status;
   *mask = diag_core_mask;
   *dsts = diag_core_dsts;
@@ -209,6 +216,10 @@ void stm32_usb_device_core_status(uint32_t *raw_status, uint32_t *mask, uint32_t
   *gotgctl = diag_gotgctl;
   *dctl = diag_dctl;
   *gahbcfg = diag_gahbcfg;
+  *doepctl0 = diag_doepctl0;
+  *doeptsiz0 = diag_doeptsiz0;
+  *diepctl0 = diag_diepctl0;
+  *gccfg = diag_gccfg;
 }
 
 // TinyUSB calls this when DCD events are queued from interrupt context.
