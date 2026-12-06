@@ -85,6 +85,12 @@ fn instrument_tinyusb_hcd(tinyusb: &Path) {
 fn instrument_tinyusb_dcd(tinyusb: &Path) {
     let path = tinyusb.join("src/portable/synopsys/dwc2/dcd_dwc2.c");
     let mut source = fs::read_to_string(&path).expect("failed to read TinyUSB DWC2 device source");
+    // Normalize older generated instrumentation when Cargo reuses OUT_DIR.
+    source = source.replace(
+        "dwc2->grxfsiz, dwc2->gusbcfg, dwc2->gccfg, dwc2->gotgctl,",
+        "dwc2->grxfsiz, dwc2->gusbcfg, dwc2->gotgctl,",
+    );
+
     let declaration = r#"#include "tusb_option.h""#;
     if !source.contains("extern void stm32_usb_device_rx_diag(uint32_t status);") {
         let count = source.matches(declaration).count();
