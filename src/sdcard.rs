@@ -347,6 +347,29 @@ fn write_hex(row: usize, column: usize, value: u32, foreground: u16, background:
     write(row, column, &bytes, foreground, background);
 }
 
+/// Show the instantaneous DWC2 interrupt status and per-source IRQ counts.
+pub(crate) fn show_usb_device_irq_diag(values: [u32; 8]) {
+    fill_row(16, 18, 110, HEADER);
+    write(16, 18, b"IRQ RAW", MUTED, HEADER);
+    write_hex(16, 26, values[0], WHITE, HEADER);
+    write(16, 37, b"PEND", MUTED, HEADER);
+    write_hex(16, 42, values[1], WHITE, HEADER);
+
+    fill_row(17, 18, 110, HEADER);
+    write(17, 18, b"DCD", MUTED, HEADER);
+    write_decimal(17, 22, values[2] as usize, WHITE, HEADER);
+    write(17, 27, b"RX", MUTED, HEADER);
+    write_decimal(17, 30, values[3] as usize, WHITE, HEADER);
+    write(17, 34, b"RST", MUTED, HEADER);
+    write_decimal(17, 38, values[4] as usize, WHITE, HEADER);
+    write(17, 42, b"ENUM", MUTED, HEADER);
+    write_decimal(17, 47, values[5] as usize, WHITE, HEADER);
+    write(17, 51, b"IN", MUTED, HEADER);
+    write_decimal(17, 54, values[6] as usize, WHITE, HEADER);
+    write(17, 58, b"OUT", MUTED, HEADER);
+    write_decimal(17, 62, values[7] as usize, WHITE, HEADER);
+}
+
 /// Show raw DWC2 global interrupt and PHY/controller configuration registers.
 pub(crate) fn show_usb_device_core_diag(
     raw_status: u32, mask: u32, dsts: u32, rxfsiz: u32, gusbcfg: u32,
