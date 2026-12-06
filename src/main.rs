@@ -68,7 +68,7 @@ fn main() -> ! {
         &mut core.NVIC,
     );
 
-    // The default foreground loop is intentionally empty.
+    // The default foreground loop services USB only; VGA work remains interrupt-driven.
     #[cfg(not(feature = "cpu-measurement"))]
     loop {
         usb_host::task();

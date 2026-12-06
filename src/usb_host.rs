@@ -81,8 +81,16 @@ pub(crate) fn take_keyboard_status() -> Option<bool> {
 pub(crate) fn init(nvic: &mut NVIC) -> bool {
     let pwr = unsafe { &*pac::PWR::ptr() };
     pwr.cr3.modify(|_, w| w.usb33den().set_bit());
-    while pwr.cr3.read().usb33rdy().bit_is_clear() {
+    let mut usb_supply_ready = false;
+    for _ in 0..1_000_000 {
+        if pwr.cr3.read().usb33rdy().bit_is_set() {
+            usb_supply_ready = true;
+            break;
+        }
         core::hint::spin_loop();
+    }
+    if !usb_supply_ready {
+        return false;
     }
 
     let rcc = unsafe { &*pac::RCC::ptr() };
