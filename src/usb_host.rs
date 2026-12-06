@@ -94,14 +94,14 @@ pub(crate) fn init(nvic: &mut NVIC) -> bool {
     }
 
     let rcc = unsafe { &*pac::RCC::ptr() };
-    rcc.ahb1enr.modify(|_, w| w.usb1otghsen().set_bit());
+    rcc.ahb1enr.modify(|_, w| w.usb1otgen().set_bit());
     let _ = rcc.ahb1enr.read();
 
-    rcc.ahb1rstr.modify(|_, w| w.usb1otghsrst().set_bit());
+    rcc.ahb1rstr.modify(|_, w| w.usb1otgrst().set_bit());
     for _ in 0..32 {
         cortex_m::asm::nop();
     }
-    rcc.ahb1rstr.modify(|_, w| w.usb1otghsrst().clear_bit());
+    rcc.ahb1rstr.modify(|_, w| w.usb1otgrst().clear_bit());
 
     LAST_CYCLE.store(cortex_m::peripheral::DWT::cycle_count(), Ordering::Relaxed);
     ELAPSED_MILLISECONDS.store(0, Ordering::Relaxed);
