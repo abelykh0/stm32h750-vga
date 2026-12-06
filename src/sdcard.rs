@@ -227,6 +227,21 @@ fn write(row: usize, column: usize, bytes: &[u8], foreground: u16, background: u
 }
 
 
+/// Show the last USB host initialization stage; useful when bring-up fails.
+pub(crate) fn show_usb_host_stage(stage: u8) {
+    fill_row(9, 18, 110, HEADER);
+    write(9, 18, b"USB:", MUTED, HEADER);
+    match stage {
+        0 => write(9, 23, b"ENABLING 3V3 SUPPLY", AMBER, HEADER),
+        1 => write(9, 23, b"SUPPLY READY", CYAN, HEADER),
+        2 => write(9, 23, b"OTG CLOCK + RESET OK", CYAN, HEADER),
+        3 => write(9, 23, b"HOST CORE READY (TASK PAUSED)", GREEN, HEADER),
+        4 => write(9, 23, b"USB SUPPLY TIMEOUT", RED, HEADER),
+        5 => write(9, 23, b"TINYUSB INIT FAILED", RED, HEADER),
+        _ => write(9, 23, b"UNKNOWN STATE", RED, HEADER),
+    }
+}
+
 /// Show USB host initialization or keyboard connection state in the spare header row.
 pub(crate) fn show_usb_host_status(initialized: bool, connected: bool) {
     write(9, 18, b"USB HOST:", MUTED, HEADER);

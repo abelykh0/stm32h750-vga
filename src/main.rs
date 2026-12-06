@@ -20,7 +20,7 @@ use panic_halt as _;
 use stm32h7xx_hal::pac;
 
 // Temporarily disable USB host startup while validating VGA output.
-const ENABLE_USB_KEYBOARD: bool = false;
+const ENABLE_USB_KEYBOARD: bool = true;
 
 #[entry]
 fn main() -> ! {
@@ -71,31 +71,19 @@ fn main() -> ! {
         &mut core.NVIC,
     );
 
-    // USB host initialization is temporarily gated off while validating VGA output.
-    // All USB host implementation and keyboard handling code remain intact.
-    // When re-enabled, USB IRQ priority stays below TIM2 (0), LTDC (1), and DMA2D (2).
-    let usb_host_ready = if ENABLE_USB_KEYBOARD {
-        usb_host::init(&mut core.NVIC)
-    } else {
-        false
-    };
-    sdcard::show_usb_host_status(usb_host_ready, false);
+    // Reintroduce USB controller/host initialization only. Keep TinyUSB's
+    // foreground task paused for this test so initialization and enumeration
+    // can be isolated. Diagnostic stage remains visible in the VGA header.
+    // USB IRQ priority remains 3, below TIM2 (0), LTDC (1), and DMA2D (2).
+    if ENABLE_USB_KEYBOARD {
+        let _usb_host_ready = usb_host::init(&mut core.NVIC);
+    }
 
-    // The default foreground loop services USB only when keyboard support is enabled.
-    // VGA work remains entirely interrupt-driven.
+    // VGA remains interrupt-driven. USB host task and keyboard event processing
+    // are intentionally deferred to the next bring-up step.
     #[cfg(not(feature = "cpu-measurement"))]
     loop {
-        if ENABLE_USB_KEYBOARD {
-            usb_host::task();
-
-            if let Some(connected) = usb_host::take_keyboard_status() {
-                sdcard::show_keyboard_status(connected);
-            }
-
-            while let Some(key) = usb_host::take_key_event() {
-                sdcard::show_keyboard_key(key);
-            }
-        }
+        core::hint::spin_loop();
     }
 
     // Optional benchmark occupies the foreground only when explicitly enabled.

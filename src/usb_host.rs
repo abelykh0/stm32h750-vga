@@ -79,6 +79,7 @@ pub(crate) fn take_keyboard_status() -> Option<bool> {
 
 /// Enable the USB supply detector, OTG_HS1 clock, and Full-Speed host stack.
 pub(crate) fn init(nvic: &mut NVIC) -> bool {
+    crate::sdcard::show_usb_host_stage(0);
     let pwr = unsafe { &*pac::PWR::ptr() };
     pwr.cr3.modify(|_, w| w.usb33den().set_bit());
     let mut usb_supply_ready = false;
@@ -90,8 +91,10 @@ pub(crate) fn init(nvic: &mut NVIC) -> bool {
         core::hint::spin_loop();
     }
     if !usb_supply_ready {
+        crate::sdcard::show_usb_host_stage(4);
         return false;
     }
+    crate::sdcard::show_usb_host_stage(1);
 
     let rcc = unsafe { &*pac::RCC::ptr() };
     rcc.ahb1enr.modify(|_, w| w.usb1otgen().set_bit());
@@ -102,6 +105,7 @@ pub(crate) fn init(nvic: &mut NVIC) -> bool {
         cortex_m::asm::nop();
     }
     rcc.ahb1rstr.modify(|_, w| w.usb1otgrst().clear_bit());
+    crate::sdcard::show_usb_host_stage(2);
 
     LAST_CYCLE.store(cortex_m::peripheral::DWT::cycle_count(), Ordering::Relaxed);
     ELAPSED_MILLISECONDS.store(0, Ordering::Relaxed);
@@ -114,6 +118,7 @@ pub(crate) fn init(nvic: &mut NVIC) -> bool {
     }
 
     let initialized = unsafe { stm32_usb_host_init() };
+    crate::sdcard::show_usb_host_stage(if initialized { 3 } else { 5 });
     if initialized {
         unsafe {
             NVIC::unpend(pac::Interrupt::OTG_HS);
