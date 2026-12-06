@@ -38,7 +38,7 @@ pub fn initialize() -> bool {
 
     // Select LSE only when no source has been selected; preserve an existing
     // LSE configuration and enable the RTC clock.
-    rcc.bdcr.modify(|_, w| unsafe {
+    rcc.bdcr.modify(|_, w| {
         if clock_source == 0 {
             w.rtcsel().bits(1).rtcen().set_bit()
         } else {
@@ -65,8 +65,8 @@ pub fn initialize() -> bool {
 
     // LSE 32768 Hz / 128 / 256 = 1 Hz.
     // RM0433 requires separate writes to the two prescaler fields.
-    rtc.prer.modify(|_, w| unsafe { w.prediv_s().bits(255) });
-    rtc.prer.modify(|_, w| unsafe { w.prediv_a().bits(127) });
+    rtc.prer.modify(|_, w| w.prediv_s().bits(255));
+    rtc.prer.modify(|_, w| w.prediv_a().bits(127));
     rtc.cr.modify(|_, w| w.fmt().clear_bit());
 
     if !calendar_initialized {
