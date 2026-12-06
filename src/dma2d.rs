@@ -47,7 +47,8 @@ pub fn init(_peripheral: pac::DMA2D, nvic: &mut cortex_m::peripheral::NVIC) {
         core::hint::spin_loop();
     }
     dma2d.cr.write(|w| {
-        w.mode()
+        w.bits(0)
+            .mode()
             .variant(pac::dma2d::cr::MODE_A::RegisterToMemory)
     });
     dma2d.opfccr.write(|w| {
@@ -137,7 +138,7 @@ pub fn configure_async_a4_glyph_pitched(
     }
 
     clear_glyph_flags(dma2d);
-    dma2d.cr.write(|w| w);
+    dma2d.cr.write(|w| w.bits(0));
     dma2d.fgor.write(|w| w.lo().bits(0));
     dma2d.fgpfccr.write(|w| {
         w.cm().variant(pac::dma2d::fgpfccr::CM_A::A4)
@@ -171,7 +172,8 @@ pub fn configure_async_a4_glyph_pitched(
     // MODE=0b101 is the H750 fixed-background blend mode. The PAC does not
     // expose this encoding as a named MODE_A variant, so only this field uses
     // the raw PAC field writer.
-    dma2d.cr.write(|w| w.mode().bits(0b101)
+    dma2d.cr.write(|w| w.bits(0)
+        .mode().bits(0b101)
         .teie().set_bit()
         .tcie().set_bit());
     true
