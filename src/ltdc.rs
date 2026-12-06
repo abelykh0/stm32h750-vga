@@ -211,6 +211,7 @@ pub fn init(
     ltdc_peripheral: pac::LTDC,
     ccdr: Ccdr,
     rtc_ready: bool,
+    nvic: &mut cortex_m::peripheral::NVIC,
 ) -> impl stm32h7xx_hal::hal::digital::v2::OutputPin {
     let gpioa = gpioa.split(ccdr.peripheral.GPIOA);
     let gpiob = gpiob.split(ccdr.peripheral.GPIOB);
@@ -290,10 +291,9 @@ pub fn init(
     display.inner().ier.modify(|_, w| w.lie().set_bit());
     // TIM2 must preempt LTDC so its raster sample is taken at the compare
     // instant, not delayed until the LTDC handler finishes.
+    nvic.set_priority(pac::Interrupt::TIM2, 0);
+    nvic.set_priority(pac::Interrupt::LTDC, 1);
     unsafe {
-        let mut core_peripherals = cortex_m::Peripherals::steal();
-        core_peripherals.NVIC.set_priority(pac::Interrupt::TIM2, 0);
-        core_peripherals.NVIC.set_priority(pac::Interrupt::LTDC, 1);
         cortex_m::peripheral::NVIC::unmask(pac::Interrupt::TIM2);
         cortex_m::peripheral::NVIC::unmask(pac::Interrupt::LTDC);
     }
