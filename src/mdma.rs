@@ -10,7 +10,6 @@ use stm32h7xx_hal::pac;
 const CHANNEL0: usize = 0x40;
 const CISR: usize = CHANNEL0 + 0x00;
 const CIFCR: usize = CHANNEL0 + 0x04;
-const CESR: usize = CHANNEL0 + 0x08;
 const CCR: usize = CHANNEL0 + 0x0C;
 const CTCR: usize = CHANNEL0 + 0x10;
 const CBNDTR: usize = CHANNEL0 + 0x14;
@@ -51,7 +50,6 @@ const MDMA_TCR_HARDWARE: u32 =
 // The first node is software-triggered; after it completes, the linked-list
 // node switches the channel to DMA2D_TC hardware requests.
 const MDMA_TCR_SOFTWARE: u32 = MDMA_TCR_HARDWARE | (1 << 30);
-const MDMA_TBR_DMA2D_TC: u32 = 0x19;
 const MDMA_CCR: u32 = (0b10 << 6) | CCR_ENABLE;
 
 #[repr(align(32))]
@@ -70,37 +68,6 @@ static mut COMMANDS: CommandBuffer = CommandBuffer([[0; COMMAND_WORDS]; GLYPHS_P
 static mut NODES: [LinkNode; GLYPHS_PER_STRIPE - 1] =
     [EMPTY_NODE; GLYPHS_PER_STRIPE - 1];
 
-static LAST_CISR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-static LAST_CESR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-static LAST_CTCR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-static LAST_CBNDTR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-static LAST_CSAR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-static LAST_CDAR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-
-pub fn last_error_registers() -> (u32, u32) {
-    use core::sync::atomic::Ordering;
-    (LAST_CISR.load(Ordering::Relaxed), LAST_CESR.load(Ordering::Relaxed))
-}
-
-pub fn last_transfer_registers() -> (u32, u32, u32, u32) {
-    use core::sync::atomic::Ordering;
-    (
-        LAST_CTCR.load(Ordering::Relaxed),
-        LAST_CBNDTR.load(Ordering::Relaxed),
-        LAST_CSAR.load(Ordering::Relaxed),
-        LAST_CDAR.load(Ordering::Relaxed),
-    )
-}
-
-fn capture_transfer_registers() {
-    use core::sync::atomic::Ordering;
-    LAST_CTCR.store(read_mdma(CTCR), Ordering::Relaxed);
-    LAST_CBNDTR.store(read_mdma(CBNDTR), Ordering::Relaxed);
-    LAST_CSAR.store(read_mdma(CSAR), Ordering::Relaxed);
-    LAST_CDAR.store(read_mdma(CDAR), Ordering::Relaxed);
-}
-
-#[inline]
 fn mdma_register(offset: usize) -> *mut u32 {
     unsafe { (pac::MDMA::ptr() as *mut u8).add(offset).cast::<u32>() }
 }
@@ -195,9 +162,6 @@ pub fn take_error() -> bool {
         return false;
     }
 
-    LAST_CISR.store(status, core::sync::atomic::Ordering::Relaxed);
-    LAST_CESR.store(read_mdma(CESR), core::sync::atomic::Ordering::Relaxed);
-    capture_transfer_registers();
     write_mdma(CIFCR, CISR_TRANSFER_ERROR);
     write_mdma(CCR, read_mdma(CCR) & !CCR_ENABLE);
     true
@@ -216,13 +180,6 @@ pub fn take_complete() -> bool {
     write_mdma(CIFCR, CISR_CHANNEL_TRANSFER_COMPLETE);
     write_mdma(CCR, read_mdma(CCR) & !CCR_ENABLE);
     true
-}
-
-/// Current glyph command index, derived from the MDMA source address.
-pub fn current_glyph_index() -> u32 {
-    let commands = unsafe { core::ptr::addr_of!(COMMANDS.0).cast::<u32>() as u32 };
-    let source = read_mdma(CSAR);
-    source.wrapping_sub(commands) / COMMAND_BYTES as u32
 }
 
 /// Abort a waiting or failed linked-list transfer.
