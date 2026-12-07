@@ -96,6 +96,18 @@ pub fn set_clock_time(hours: u8, minutes: u8, seconds: u8) {
     }
 }
 
+/// Change cell colors without touching the characters already in the text buffer.
+#[inline]
+pub(crate) fn set_row_colors(row: usize, column: usize, width: usize, foreground: u16, background: u16) {
+    if row >= TEXT_ROWS { return; }
+    let end = column.saturating_add(width).min(TEXT_COLUMNS);
+    let cells = unsafe { &mut *core::ptr::addr_of_mut!(TEXT_BUFFER) };
+    for cell in &mut cells[row * TEXT_COLUMNS + column.min(TEXT_COLUMNS)..row * TEXT_COLUMNS + end] {
+        cell.foreground = foreground;
+        cell.background = background;
+    }
+}
+
 /// Read one cell for DMA command preparation.
 #[inline(always)]
 pub(crate) fn cell_at(index: usize) -> TextCell {
