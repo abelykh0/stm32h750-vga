@@ -219,7 +219,10 @@ pub fn init(
     ccdr: Ccdr,
     rtc_ready: bool,
     nvic: &mut cortex_m::peripheral::NVIC,
-) -> impl stm32h7xx_hal::hal::digital::v2::OutputPin + use<> {
+) -> (
+    impl stm32h7xx_hal::hal::digital::v2::OutputPin + use<>,
+    impl embedded_sdmmc::BlockDevice,
+) {
     let gpioa = gpioa.split(ccdr.peripheral.GPIOA);
     let gpiob = gpiob.split(ccdr.peripheral.GPIOB);
     let gpioc = gpioc.split(ccdr.peripheral.GPIOC);
@@ -242,15 +245,10 @@ pub fn init(
         ccdr.peripheral.SDMMC1,
         &ccdr.clocks,
     );
-    // Keep the SDMMC and file-browser implementation intact, but skip card
-    // initialization and directory rendering during USB/video bring-up.
-    const SHOW_SD_CARD_FILES: bool = false;
-    if SHOW_SD_CARD_FILES {
-        match sdmmc.init(2.MHz()) {
-            Ok(_) => crate::sdcard::show_root(sdmmc.sdmmc_block_device()),
-            Err(_) => crate::sdcard::show_mount_error(),
-        }
-    }
+    // Initialize the card once, then keep the owned block device alive
+    // in the foreground file-browser state.
+    let _card_init = sdmmc.init(2.MHz());
+    let block_device = sdmmc.sdmmc_block_device();
 
     // PE3 is the board LED
     let led = gpioe.pe3.into_push_pull_output();
@@ -333,7 +331,7 @@ pub fn init(
         cortex_m::peripheral::NVIC::unmask(pac::Interrupt::LTDC);
     }
 
-    led
+    (led, block_device)
 }
 
 
