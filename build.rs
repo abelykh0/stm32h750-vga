@@ -291,7 +291,16 @@ extern void stm32_usb_device_core_diag(uint32_t raw_status, uint32_t mask, uint3
         assert_eq!(count, 1, "expected one TinyUSB RX diagnostic declaration, found {count}");
         source = source.replace(
             rx_decl,
-            "extern void stm32_usb_device_rx_diag(uint32_t status);\nextern void stm32_usb_device_irq_diag(uint32_t raw_status, uint32_t pending_status);",
+            "extern void stm32_usb_device_rx_diag(uint32_t status);\\nextern void stm32_usb_device_irq_diag(uint32_t raw_status, uint32_t pending_status, uint32_t rx_status);",
+        );
+    } else {
+        source = source.replace(
+            "extern void stm32_usb_device_irq_diag(uint32_t raw_status, uint32_t pending_status);",
+            "extern void stm32_usb_device_irq_diag(uint32_t raw_status, uint32_t pending_status, uint32_t rx_status);",
+        );
+        source = source.replace(
+            "stm32_usb_device_irq_diag(dwc2->gintsts, gintsts);",
+            "stm32_usb_device_irq_diag(dwc2->gintsts, gintsts, dwc2->grxstsr);",
         );
     }
 
