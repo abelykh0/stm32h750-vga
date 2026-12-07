@@ -57,6 +57,21 @@ fn remove_stm32_host_experiments(source: &mut String) {
     );
 }
 
+fn add_stm32_host_port_power_settle_delay(source: &mut String) {
+    // ST's STM32H7 HAL waits 200 ms after setting HPRT.PPWR before host use.
+    // Keep the delay after port power is enabled, not during core setup.
+    let target = "  dwc2->hprt = HPRT_POWER; // turn on VBUS";
+    if !source.contains("Wait for STM32H7 host port power to settle") {
+        let count = source.matches(target).count();
+        assert_eq!(count, 1, "expected one DWC2 host port-power write, found {count}");
+        *source = source.replacen(
+            target,
+            "  dwc2->hprt = HPRT_POWER; // turn on VBUS\n  // Wait for STM32H7 host port power to settle, matching HAL USB_HostInit().\n  tusb_time_delay_ms_api(200);",
+            1,
+        );
+    }
+}
+
 fn enable_stm32_fs_phy_after_core_reset(source: &mut String) {
     // ST's STM32H7 HAL enables the embedded FS transceiver after core reset.
     // TinyUSB's generic STM32 hook sets PWRDWN before reset; reassert it here.
@@ -156,6 +171,8 @@ fn instrument_tinyusb_hcd(tinyusb: &Path) {
         restart_stm32_fs_phy_clock(&mut source);
         match_stm32_fs_phy_host_speed(&mut source);
         configure_host_without_vbus_sensing(&mut source);
+    add_stm32_host_port_power_settle_delay(&mut source);
+        add_stm32_host_port_power_settle_delay(&mut source);
         fs::write(path, source).expect("failed to normalize TinyUSB DWC2 host source");
         return;
     }
