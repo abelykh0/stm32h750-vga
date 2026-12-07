@@ -50,14 +50,16 @@ uint32_t stm32_usb_host_hcfg(void) {
   return DWC2_REG(0)->hcfg;
 }
 
-uint32_t stm32_usb_host_gintsts(void) {
-  return DWC2_REG(0)->gintsts;
+uint32_t stm32_usb_host_cid(void) {
+  return DWC2_REG(0)->guid;
 }
 
-// Sample the actual MCU pad levels: bit 0 = PA11/DM, bit 1 = PA12/DP.
-uint8_t stm32_usb_host_gpio_pads(void) {
-  const uint32_t idr = GPIOA->IDR;
-  return (uint8_t)(((idr >> 11) & 1u) | (((idr >> 12) & 1u) << 1));
+uint32_t stm32_usb_host_gsnpsid(void) {
+  return DWC2_REG(0)->gsnpsid;
+}
+
+uint32_t stm32_usb_host_ghwcfg2(void) {
+  return DWC2_REG(0)->ghwcfg2;
 }
 
 uint8_t stm32_usb_host_port_state(void) {
