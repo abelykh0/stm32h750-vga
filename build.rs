@@ -57,6 +57,21 @@ fn remove_stm32_host_experiments(source: &mut String) {
     );
 }
 
+fn enable_stm32_fs_phy_after_core_reset(source: &mut String) {
+    // ST's STM32H7 HAL enables the embedded FS transceiver after core reset.
+    // TinyUSB's generic STM32 hook sets PWRDWN before reset; reassert it here.
+    let target = "  TU_ASSERT(dwc2_core_init(rhport, is_hs_phy, is_dma));";
+    if !source.contains("Reassert the STM32H7 FS transceiver enable after core reset") {
+        let count = source.matches(target).count();
+        assert_eq!(count, 1, "expected one DWC2 core-init call for FS PHY enable, found {count}");
+        *source = source.replacen(
+            target,
+            "  TU_ASSERT(dwc2_core_init(rhport, is_hs_phy, is_dma));\n  // Reassert the STM32H7 FS transceiver enable after core reset.\n  dwc2->stm32_gccfg |= STM32_GCCFG_PWRDWN;",
+            1,
+        );
+    }
+}
+
 fn force_host_vbus_valid_before_port_power(source: &mut String) {
     // The override must be active before TinyUSB sets HPRT.PPWR below.
     // This bypasses the PHY VBUS-valid comparator without enabling VBUS sensing.
@@ -78,6 +93,7 @@ fn instrument_tinyusb_hcd(tinyusb: &Path) {
     if source.contains("stm32_usb_host_diag(10);") {
         // Keep diagnostic hooks, but restore TinyUSB's stock host setup.
         remove_stm32_host_experiments(&mut source);
+        enable_stm32_fs_phy_after_core_reset(&mut source);
         force_host_vbus_valid_before_port_power(&mut source);
         fs::write(path, source).expect("failed to normalize TinyUSB DWC2 host source");
         return;
@@ -113,6 +129,7 @@ fn instrument_tinyusb_hcd(tinyusb: &Path) {
     }
 
     remove_stm32_host_experiments(&mut source);
+    enable_stm32_fs_phy_after_core_reset(&mut source);
     force_host_vbus_valid_before_port_power(&mut source);
     fs::write(path, source).expect("failed to write instrumented TinyUSB DWC2 host source");
 }
