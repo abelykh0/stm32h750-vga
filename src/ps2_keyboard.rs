@@ -27,6 +27,31 @@ static SHIFT_DOWN: AtomicU8 = AtomicU8::new(0);
 static PREVIOUS_CLK: AtomicU8 = AtomicU8::new(1);
 static LAST_DATA: AtomicU8 = AtomicU8::new(1);
 
+// Lock state: Scroll Lock=bit 0, Num Lock=bit 1, Caps Lock=bit 2.
+static LOCK_STATE: AtomicU8 = AtomicU8::new(0);
+static LOCK_KEYS_DOWN: AtomicU8 = AtomicU8::new(0);
+static LED_DESIRED: AtomicU8 = AtomicU8::new(0);
+static LED_SENT: AtomicU8 = AtomicU8::new(0xFF);
+static LED_FAILED: AtomicU8 = AtomicU8::new(0xFF);
+
+// Non-blocking host-to-keyboard LED command transmitter.
+const TX_IDLE: u8 = 0;
+const TX_INHIBIT: u8 = 1;
+const TX_BITS: u8 = 2;
+const TX_WAIT_ACK: u8 = 3;
+const TX_INHIBIT_CYCLES: u32 = 48_000;
+const TX_TIMEOUT_CYCLES: u32 = 9_600_000;
+const BUS_IDLE_CYCLES: u32 = 480_000;
+static TX_STATE: AtomicU8 = AtomicU8::new(TX_IDLE);
+static TX_STAGE: AtomicU8 = AtomicU8::new(0);
+static TX_BYTE: AtomicU8 = AtomicU8::new(0);
+static TX_MASK: AtomicU8 = AtomicU8::new(0);
+static TX_FALLS: AtomicU8 = AtomicU8::new(0);
+static TX_RETRIES: AtomicU8 = AtomicU8::new(0);
+static TX_STARTED: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static LAST_BUS_ACTIVITY: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static IGNORE_STOP_RISE: AtomicU8 = AtomicU8::new(0);
+
 /// Configure PB15 as PS/2 CLK and PB14 as PS/2 DATA, both input-only.
 pub(crate) fn init() {
     let rcc = unsafe { &*pac::RCC::ptr() };
@@ -43,9 +68,14 @@ pub(crate) fn init() {
         w.bits((r.bits() & !((0b11 << 28) | (0b11 << 30))) | (0b01 << 28) | (0b01 << 30))
     });
 
+    // PS/2 is open-collector: output mode may only pull a wire low.
+    gpiob.otyper.modify(|r, w| unsafe { w.bits(r.bits() | CLK_PIN | DATA_PIN) });
+    gpiob.bsrr.write(|w| unsafe { w.bits((CLK_PIN | DATA_PIN) << 16) });
     let levels = gpiob.idr.read().bits();
     PREVIOUS_CLK.store(((levels & CLK_PIN) != 0) as u8, Ordering::Relaxed);
     LAST_DATA.store(((levels & DATA_PIN) != 0) as u8, Ordering::Relaxed);
+    LAST_BUS_ACTIVITY.store(cortex_m::peripheral::DWT::cycle_count(), Ordering::Relaxed);
+    LED_SENT.store(0xFF, Ordering::Relaxed);
 }
 
 #[inline]
@@ -70,6 +100,14 @@ pub(crate) fn take_key_event() -> Option<u8> {
 }
 
 fn handle_scan_code(code: u8) {
+    if code == 0xFA {
+        handle_led_ack();
+        return;
+    }
+    if code == 0xFE {
+        retry_led_byte();
+        return;
+    }
     if code == 0xE0 {
         EXTENDED.store(1, Ordering::Relaxed);
         return;
@@ -81,83 +119,284 @@ fn handle_scan_code(code: u8) {
 
     let extended = EXTENDED.swap(0, Ordering::Relaxed) != 0;
     let released = BREAK_CODE.swap(0, Ordering::Relaxed) != 0;
-    if !extended && (code == 0x12 || code == 0x59) {
-        SHIFT_DOWN.store((!released) as u8, Ordering::Relaxed);
-        return;
+    if !extended {
+        let lock_bit = match code {
+            0x7E => 0x01, // Scroll Lock
+            0x77 => 0x02, // Num Lock
+            0x58 => 0x04, // Caps Lock
+            _ => 0,
+        };
+        if lock_bit != 0 {
+            if released {
+                LOCK_KEYS_DOWN.fetch_and(!lock_bit, Ordering::Relaxed);
+            } else {
+                let was_down = LOCK_KEYS_DOWN.fetch_or(lock_bit, Ordering::Relaxed);
+                if was_down & lock_bit == 0 {
+                    let state = LOCK_STATE.fetch_xor(lock_bit, Ordering::Relaxed) ^ lock_bit;
+                    LED_DESIRED.store(state, Ordering::Relaxed);
+                    LED_FAILED.store(0xFF, Ordering::Relaxed);
+                }
+            }
+            return;
+        }
+        if code == 0x12 || code == 0x59 {
+            SHIFT_DOWN.store((!released) as u8, Ordering::Relaxed);
+            return;
+        }
     }
-    if released || extended {
+    if released {
         return;
     }
 
     let shifted = SHIFT_DOWN.load(Ordering::Relaxed) != 0;
-    let ch = match code {
-        0x1C => if shifted { b'A' } else { b'a' },
-        0x32 => if shifted { b'B' } else { b'b' },
-        0x21 => if shifted { b'C' } else { b'c' },
-        0x23 => if shifted { b'D' } else { b'd' },
-        0x24 => if shifted { b'E' } else { b'e' },
-        0x2B => if shifted { b'F' } else { b'f' },
-        0x34 => if shifted { b'G' } else { b'g' },
-        0x33 => if shifted { b'H' } else { b'h' },
-        0x43 => if shifted { b'I' } else { b'i' },
-        0x3B => if shifted { b'J' } else { b'j' },
-        0x42 => if shifted { b'K' } else { b'k' },
-        0x4B => if shifted { b'L' } else { b'l' },
-        0x3A => if shifted { b'M' } else { b'm' },
-        0x31 => if shifted { b'N' } else { b'n' },
-        0x44 => if shifted { b'O' } else { b'o' },
-        0x4D => if shifted { b'P' } else { b'p' },
-        0x15 => if shifted { b'Q' } else { b'q' },
-        0x2D => if shifted { b'R' } else { b'r' },
-        0x1B => if shifted { b'S' } else { b's' },
-        0x2C => if shifted { b'T' } else { b't' },
-        0x3C => if shifted { b'U' } else { b'u' },
-        0x2A => if shifted { b'V' } else { b'v' },
-        0x1D => if shifted { b'W' } else { b'w' },
-        0x22 => if shifted { b'X' } else { b'x' },
-        0x35 => if shifted { b'Y' } else { b'y' },
-        0x1A => if shifted { b'Z' } else { b'z' },
-        0x16 => if shifted { b'!' } else { b'1' },
-        0x1E => if shifted { b'@' } else { b'2' },
-        0x26 => if shifted { b'#' } else { b'3' },
-        0x25 => if shifted { b'$' } else { b'4' },
-        0x2E => if shifted { b'%' } else { b'5' },
-        0x36 => if shifted { b'^' } else { b'6' },
-        0x3D => if shifted { b'&' } else { b'7' },
-        0x3E => if shifted { b'*' } else { b'8' },
-        0x46 => if shifted { b'(' } else { b'9' },
-        0x45 => if shifted { b')' } else { b'0' },
-        0x0E => if shifted { b'~' } else { b'`' },
-        0x4E => if shifted { b'_' } else { b'-' },
-        0x55 => if shifted { b'+' } else { b'=' },
-        0x54 => if shifted { b'{' } else { b'[' },
-        0x5B => if shifted { b'}' } else { b']' },
-        0x4C => if shifted { b':' } else { b';' },
-        0x52 => if shifted { b'"' } else { b'\'' },
-        0x5D => if shifted { b'|' } else { b'\\' },
-        0x41 => if shifted { b'<' } else { b',' },
-        0x49 => if shifted { b'>' } else { b'.' },
-        0x4A => if shifted { b'?' } else { b'/' },
-        0x29 => b' ',
-        0x5A => b'\n',
-        0x66 => 0x08,
-        _ => return,
+    let locks = LOCK_STATE.load(Ordering::Relaxed);
+    let caps = locks & 0x04 != 0;
+    let num = locks & 0x02 != 0;
+
+    let ch = if extended {
+        match code {
+            0x4A => Some(b'/'),
+            0x5A => Some(b'\n'),
+            _ => None,
+        }
+    } else {
+        match code {
+            0x1C => Some(if shifted ^ caps { b'A' } else { b'a' }),
+            0x32 => Some(if shifted ^ caps { b'B' } else { b'b' }),
+            0x21 => Some(if shifted ^ caps { b'C' } else { b'c' }),
+            0x23 => Some(if shifted ^ caps { b'D' } else { b'd' }),
+            0x24 => Some(if shifted ^ caps { b'E' } else { b'e' }),
+            0x2B => Some(if shifted ^ caps { b'F' } else { b'f' }),
+            0x34 => Some(if shifted ^ caps { b'G' } else { b'g' }),
+            0x33 => Some(if shifted ^ caps { b'H' } else { b'h' }),
+            0x43 => Some(if shifted ^ caps { b'I' } else { b'i' }),
+            0x3B => Some(if shifted ^ caps { b'J' } else { b'j' }),
+            0x42 => Some(if shifted ^ caps { b'K' } else { b'k' }),
+            0x4B => Some(if shifted ^ caps { b'L' } else { b'l' }),
+            0x3A => Some(if shifted ^ caps { b'M' } else { b'm' }),
+            0x31 => Some(if shifted ^ caps { b'N' } else { b'n' }),
+            0x44 => Some(if shifted ^ caps { b'O' } else { b'o' }),
+            0x4D => Some(if shifted ^ caps { b'P' } else { b'p' }),
+            0x15 => Some(if shifted ^ caps { b'Q' } else { b'q' }),
+            0x2D => Some(if shifted ^ caps { b'R' } else { b'r' }),
+            0x1B => Some(if shifted ^ caps { b'S' } else { b's' }),
+            0x2C => Some(if shifted ^ caps { b'T' } else { b't' }),
+            0x3C => Some(if shifted ^ caps { b'U' } else { b'u' }),
+            0x2A => Some(if shifted ^ caps { b'V' } else { b'v' }),
+            0x1D => Some(if shifted ^ caps { b'W' } else { b'w' }),
+            0x22 => Some(if shifted ^ caps { b'X' } else { b'x' }),
+            0x35 => Some(if shifted ^ caps { b'Y' } else { b'y' }),
+            0x1A => Some(if shifted ^ caps { b'Z' } else { b'z' }),
+            0x16 => Some(if shifted { b'!' } else { b'1' }),
+            0x1E => Some(if shifted { b'@' } else { b'2' }),
+            0x26 => Some(if shifted { b'#' } else { b'3' }),
+            0x25 => Some(if shifted { b'$' } else { b'4' }),
+            0x2E => Some(if shifted { b'%' } else { b'5' }),
+            0x36 => Some(if shifted { b'^' } else { b'6' }),
+            0x3D => Some(if shifted { b'&' } else { b'7' }),
+            0x3E => Some(if shifted { b'*' } else { b'8' }),
+            0x46 => Some(if shifted { b'(' } else { b'9' }),
+            0x45 => Some(if shifted { b')' } else { b'0' }),
+            0x0E => Some(if shifted { b'~' } else { 0x60 }),
+            0x4E => Some(if shifted { b'_' } else { b'-' }),
+            0x55 => Some(if shifted { b'+' } else { b'=' }),
+            0x54 => Some(if shifted { b'{' } else { b'[' }),
+            0x5B => Some(if shifted { b'}' } else { b']' }),
+            0x4C => Some(if shifted { b':' } else { b';' }),
+            0x52 => Some(if shifted { b'"' } else { b'\'' }),
+            0x5D => Some(if shifted { b'|' } else { b'\\' }),
+            0x41 => Some(if shifted { b'<' } else { b',' }),
+            0x49 => Some(if shifted { b'>' } else { b'.' }),
+            0x4A => Some(if shifted { b'?' } else { b'/' }),
+            0x29 => Some(b' '),
+            0x5A => Some(b'\n'),
+            0x66 => Some(0x08),
+            0x70 => if num { Some(b'0') } else { None },
+            0x69 => if num { Some(b'1') } else { None },
+            0x72 => if num { Some(b'2') } else { None },
+            0x7A => if num { Some(b'3') } else { None },
+            0x6B => if num { Some(b'4') } else { None },
+            0x73 => if num { Some(b'5') } else { None },
+            0x74 => if num { Some(b'6') } else { None },
+            0x6C => if num { Some(b'7') } else { None },
+            0x75 => if num { Some(b'8') } else { None },
+            0x7D => if num { Some(b'9') } else { None },
+            0x71 => if num { Some(b'.') } else { None },
+            0x79 => Some(b'+'),
+            0x7B => Some(b'-'),
+            0x7C => Some(b'*'),
+            _ => None,
+        }
     };
-    queue_key(ch);
+    if let Some(ch) = ch {
+        queue_key(ch);
+    }
 }
 
-/// Sample DATA throughout CLK-low; decode exactly once on the rising edge.
+#[inline]
+fn drive_line_low(pin: u32) {
+    let gpio = unsafe { &*pac::GPIOB::ptr() };
+    gpio.bsrr.write(|w| unsafe { w.bits(pin << 16) });
+    let shift = if pin == CLK_PIN { 30 } else { 28 };
+    gpio.moder.modify(|r, w| unsafe {
+        w.bits((r.bits() & !(0b11 << shift)) | (0b01 << shift))
+    });
+}
+
+#[inline]
+fn release_line(pin: u32) {
+    let gpio = unsafe { &*pac::GPIOB::ptr() };
+    let shift = if pin == CLK_PIN { 30 } else { 28 };
+    gpio.moder.modify(|r, w| unsafe { w.bits(r.bits() & !(0b11 << shift)) });
+}
+
+fn begin_led_byte(byte: u8, stage: u8) {
+    let now = cortex_m::peripheral::DWT::cycle_count();
+    TX_BYTE.store(byte, Ordering::Relaxed);
+    TX_STAGE.store(stage, Ordering::Relaxed);
+    TX_FALLS.store(0, Ordering::Relaxed);
+    TX_STARTED.store(now, Ordering::Relaxed);
+    BIT_COUNT.store(0, Ordering::Relaxed);
+    RX_BYTE.store(0, Ordering::Relaxed);
+    RX_ONES.store(0, Ordering::Relaxed);
+    RX_FRAME_OK.store(1, Ordering::Relaxed);
+    IGNORE_STOP_RISE.store(0, Ordering::Relaxed);
+    release_line(DATA_PIN);
+    drive_line_low(CLK_PIN);
+    PREVIOUS_CLK.store(0, Ordering::Relaxed);
+    TX_STATE.store(TX_INHIBIT, Ordering::Release);
+}
+
+fn handle_led_ack() {
+    if TX_STATE.load(Ordering::Acquire) != TX_WAIT_ACK {
+        return;
+    }
+    TX_RETRIES.store(0, Ordering::Relaxed);
+    match TX_STAGE.load(Ordering::Relaxed) {
+        1 => {
+            let mask = LED_DESIRED.load(Ordering::Relaxed);
+            TX_MASK.store(mask, Ordering::Relaxed);
+            begin_led_byte(mask, 2);
+        }
+        2 => {
+            LED_SENT.store(TX_MASK.load(Ordering::Relaxed), Ordering::Relaxed);
+            LED_FAILED.store(0xFF, Ordering::Relaxed);
+            TX_STAGE.store(0, Ordering::Relaxed);
+            TX_STATE.store(TX_IDLE, Ordering::Release);
+        }
+        _ => TX_STATE.store(TX_IDLE, Ordering::Release),
+    }
+}
+
+fn retry_led_byte() {
+    if TX_STATE.load(Ordering::Acquire) == TX_WAIT_ACK {
+        retry_or_fail_led_byte();
+    }
+}
+
+fn retry_or_fail_led_byte() {
+    let retries = TX_RETRIES.load(Ordering::Relaxed);
+    if retries < 1 {
+        TX_RETRIES.store(retries + 1, Ordering::Relaxed);
+        begin_led_byte(
+            TX_BYTE.load(Ordering::Relaxed),
+            TX_STAGE.load(Ordering::Relaxed),
+        );
+    } else {
+        LED_FAILED.store(LED_DESIRED.load(Ordering::Relaxed), Ordering::Relaxed);
+        TX_STAGE.store(0, Ordering::Relaxed);
+        TX_STATE.store(TX_IDLE, Ordering::Release);
+    }
+}
+
+#[inline]
+fn tx_falling_edge(now: u32) {
+    let edge = TX_FALLS.load(Ordering::Relaxed);
+    let byte = TX_BYTE.load(Ordering::Relaxed);
+    match edge {
+        0 => {} // Start bit was asserted during request-to-send.
+        1..=8 => {
+            let bit = (byte >> (edge - 1)) & 1;
+            if bit == 0 { drive_line_low(DATA_PIN); } else { release_line(DATA_PIN); }
+        }
+        9 => {
+            if byte.count_ones() & 1 == 0 { drive_line_low(DATA_PIN); } else { release_line(DATA_PIN); }
+        }
+        10 => {
+            release_line(DATA_PIN); // Stop bit.
+            IGNORE_STOP_RISE.store(1, Ordering::Relaxed);
+            TX_STATE.store(TX_WAIT_ACK, Ordering::Release);
+        }
+        _ => {}
+    }
+    TX_FALLS.store(edge.saturating_add(1), Ordering::Relaxed);
+    TX_STARTED.store(now, Ordering::Relaxed);
+}
+
+fn service_led_transmitter(now: u32, levels: u32) {
+    if TX_STATE.load(Ordering::Acquire) != TX_IDLE {
+        return;
+    }
+    let desired = LED_DESIRED.load(Ordering::Relaxed);
+    if desired == LED_SENT.load(Ordering::Relaxed)
+        || desired == LED_FAILED.load(Ordering::Relaxed)
+    {
+        return;
+    }
+    if levels & (CLK_PIN | DATA_PIN) != (CLK_PIN | DATA_PIN) {
+        return;
+    }
+    if now.wrapping_sub(LAST_BUS_ACTIVITY.load(Ordering::Relaxed)) < BUS_IDLE_CYCLES {
+        return;
+    }
+    TX_MASK.store(desired, Ordering::Relaxed);
+    TX_RETRIES.store(0, Ordering::Relaxed);
+    begin_led_byte(0xED, 1);
+}
+
+/// Poll receive traffic and the non-blocking host-to-keyboard LED transmitter.
 #[inline]
 pub(crate) fn poll() {
+    let now = cortex_m::peripheral::DWT::cycle_count();
+    let state = TX_STATE.load(Ordering::Acquire);
+    if state == TX_INHIBIT {
+        if now.wrapping_sub(TX_STARTED.load(Ordering::Relaxed)) >= TX_INHIBIT_CYCLES {
+            drive_line_low(DATA_PIN); // Start bit.
+            release_line(CLK_PIN);
+            PREVIOUS_CLK.store(1, Ordering::Relaxed);
+            TX_STATE.store(TX_BITS, Ordering::Release);
+            TX_STARTED.store(now, Ordering::Relaxed);
+        }
+        return;
+    }
+
     let levels = unsafe { (&*pac::GPIOB::ptr()).idr.read().bits() };
     let clock = ((levels & CLK_PIN) != 0) as u8;
+    let data = ((levels & DATA_PIN) != 0) as u8;
 
     if clock == 0 {
-        LAST_DATA.store(((levels & DATA_PIN) != 0) as u8, Ordering::Relaxed);
-        PREVIOUS_CLK.store(0, Ordering::Relaxed);
+        LAST_DATA.store(data, Ordering::Relaxed);
+        if PREVIOUS_CLK.swap(0, Ordering::Relaxed) != 0 {
+            LAST_BUS_ACTIVITY.store(now, Ordering::Relaxed);
+            if TX_STATE.load(Ordering::Acquire) == TX_BITS {
+                tx_falling_edge(now);
+            }
+        }
     } else if PREVIOUS_CLK.swap(1, Ordering::Relaxed) == 0 {
-        process_data_bit(LAST_DATA.load(Ordering::Relaxed));
+        LAST_BUS_ACTIVITY.store(now, Ordering::Relaxed);
+        if TX_STATE.load(Ordering::Acquire) == TX_WAIT_ACK {
+            if IGNORE_STOP_RISE.swap(0, Ordering::Relaxed) == 0 {
+                process_data_bit(LAST_DATA.load(Ordering::Relaxed));
+            }
+        }
     }
+
+    if TX_STATE.load(Ordering::Acquire) == TX_WAIT_ACK
+        && now.wrapping_sub(TX_STARTED.load(Ordering::Relaxed)) >= TX_TIMEOUT_CYCLES
+    {
+        retry_or_fail_led_byte();
+    }
+    service_led_transmitter(now, levels);
 }
 
 /// Match the reference C++ Update() state sequence:
