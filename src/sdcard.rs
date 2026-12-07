@@ -259,7 +259,7 @@ pub(crate) fn show_usb_hal_host_status(
     port_connected: bool,
     hprt: u32,
     gintsts: u32,
-    regs: [u32; 6],
+    regs: [u32; 9],
 ) {
     fill_row(9, 18, 110, HEADER);
     write(9, 18, b"USB HAL:", MUTED, HEADER);
@@ -301,6 +301,16 @@ pub(crate) fn show_usb_hal_host_status(
     write_hex(14, 24, regs[4], WHITE, HEADER);
     write(14, 45, b"HFIR:", MUTED, HEADER);
     write_hex(14, 51, regs[5], WHITE, HEADER);
+
+    fill_row(15, 18, 110, HEADER);
+    write(15, 18, b"GPIOA IDR:", MUTED, HEADER);
+    write_hex(15, 29, regs[6], WHITE, HEADER);
+    write(15, 48, b"AFRH:", MUTED, HEADER);
+    write_hex(15, 54, regs[7], WHITE, HEADER);
+
+    fill_row(16, 18, 110, HEADER);
+    write(16, 18, b"USBSEL:", MUTED, HEADER);
+    write_hex(16, 26, regs[8], WHITE, HEADER);
 }
 
 /// Show live USB port and enumeration state in the header.
