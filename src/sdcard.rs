@@ -423,23 +423,22 @@ pub(crate) fn show_ps2_keyboard_char(ch: u8) {
                 );
             }
         }
-        b'\\n' => {
+        b'\n' => {
             fill_row(ROW, FIRST_COLUMN as usize, (LAST_COLUMN - FIRST_COLUMN + 1) as usize, HEADER);
             column = FIRST_COLUMN;
         }
         byte if byte.is_ascii_graphic() || byte == b' ' => {
+            if column > LAST_COLUMN {
+                fill_row(ROW, FIRST_COLUMN as usize, (LAST_COLUMN - FIRST_COLUMN + 1) as usize, HEADER);
+                column = FIRST_COLUMN;
+            }
             crate::text::set_cell(
                 ROW * crate::text::TEXT_COLUMNS + column as usize,
                 byte,
                 WHITE,
                 HEADER,
             );
-            if column < LAST_COLUMN {
-                column += 1;
-            } else {
-                fill_row(ROW, FIRST_COLUMN as usize, (LAST_COLUMN - FIRST_COLUMN + 1) as usize, HEADER);
-                column = FIRST_COLUMN;
-            }
+            column += 1;
         }
         _ => {}
     }
