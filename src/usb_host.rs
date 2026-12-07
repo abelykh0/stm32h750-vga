@@ -97,7 +97,7 @@ pub extern "C" fn stm32_usb_host_diag(stage: u8) {
     crate::sdcard::show_usb_host_stage(stage);
 }
 
-/// Configure PB14/PB15 for OTG_HS1 using its embedded FS PHY (AF12).
+/// Configure PA11/PA12 for the dedicated OTG_FS controller (AF10).
 fn configure_usb_fs_host_pins() {
     let rcc = unsafe { &*pac::RCC::ptr() };
     rcc.ahb4enr.modify(|_, w| w.gpioaen().set_bit());
@@ -108,7 +108,7 @@ fn configure_usb_fs_host_pins() {
         w.bits((r.bits() & !((0b11 << 22) | (0b11 << 24))) | (0b10 << 22) | (0b10 << 24))
     });
     gpioa.otyper.modify(|r, w| unsafe { w.bits(r.bits() & !((1 << 11) | (1 << 12))) });
-    gpioa.ospeedr.modify(|r, w| unsafe { w.bits((r.bits() & !((0b11 << 28) | (0b11 << 30))) | (0b11 << 28) | (0b11 << 30)) });
+    gpioa.ospeedr.modify(|r, w| unsafe { w.bits((r.bits() & !((0b11 << 22) | (0b11 << 24))) | (0b11 << 28) | (0b11 << 30)) });
     gpioa.pupdr.modify(|r, w| unsafe { w.bits(r.bits() & !((0b11 << 22) | (0b11 << 24))) });
     gpioa.afrh.modify(|r, w| unsafe { w.bits((r.bits() & !((0xF << 12) | (0xF << 16))) | (0xA << 12) | (0xA << 16)) });
 }
@@ -147,8 +147,8 @@ pub(crate) fn init(nvic: &mut NVIC) -> bool {
 
     unsafe {
         nvic.set_priority(pac::Interrupt::OTG_FS, 3);
-        NVIC::unpend(pac::Interrupt::OTG_HS);
-        NVIC::mask(pac::Interrupt::OTG_HS);
+        NVIC::unpend(pac::Interrupt::OTG_FS);
+        NVIC::mask(pac::Interrupt::OTG_FS);
     }
 
     let initialized = unsafe { stm32_usb_host_init() };
