@@ -8,7 +8,8 @@ build = "build.rs"
 cc = "1.2.0"
 
 [features]
-default = []
+default = ["ps2-keyboard"]
+ps2-keyboard = []
 cpu-measurement = []
 usb-device-test = []
 usb-hs-device-test = []
