@@ -88,14 +88,17 @@ fn restart_stm32_fs_phy_clock(source: &mut String) {
 }
 
 fn match_stm32_fs_phy_host_speed(source: &mut String) {
-    // ST's HAL clears HCFG.FSLSS when the embedded FS PHY is selected.
-    // TinyUSB sets it for non-HS-PHY configurations; correct it before port power.
-    let target = "  // configure a fixed-allocated fifo scheme";
-    let patch = "  // Embedded FS PHY: match STM32H7 HAL host configuration.\n  if (!is_hs_phy) dwc2->hcfg &= ~HCFG_FSLS_ONLY;\n\n  // configure a fixed-allocated fifo scheme";
-    if !source.contains("Embedded FS PHY: match STM32H7 HAL host configuration") {
+    // The embedded FS PHY is limited to full/low speed. Keep HCFG.FSLSS set;
+    // TinyUSB's generic init already sets this for a non-HS PHY.
+    let old_patch = "  // Embedded FS PHY: match STM32H7 HAL host configuration.\n  if (!is_hs_phy) dwc2->hcfg &= ~HCFG_FSLS_ONLY;\n\n";
+    let new_patch = "  // Embedded FS PHY: keep full/low-speed-only host mode enabled.\n  if (!is_hs_phy) dwc2->hcfg |= HCFG_FSLS_ONLY;\n\n";
+    if source.contains(old_patch) {
+        *source = source.replace(old_patch, new_patch);
+    } else if !source.contains("Embedded FS PHY: keep full/low-speed-only host mode enabled") {
+        let target = "  // configure a fixed-allocated fifo scheme";
         let count = source.matches(target).count();
         assert_eq!(count, 1, "expected one DWC2 host FIFO initialization point, found {count}");
-        *source = source.replacen(target, patch, 1);
+        *source = source.replacen(target, &format!("{}{}", new_patch, target), 1);
     }
 }
 
@@ -127,7 +130,7 @@ fn enable_stm32h7_otg_hs_controller(tinyusb: &Path) {
     let mut source = fs::read_to_string(&path).expect("failed to read TinyUSB STM32 DWC2 port header");
     let target = "  // NOTE: H7 with only 1 USB port: H72x / H73x / H7Ax / H7Bx";
     let patch = "  // STM32H750: expose both USB cores in TinyUSB root-port order.\n  #if defined(USB2_OTG_FS)\n    #define USB_OTG_FS_PERIPH_BASE USB2_OTG_FS_PERIPH_BASE\n    #define USB_OTG_HS_PERIPH_BASE USB1_OTG_HS_PERIPH_BASE\n  #endif\n\n  // NOTE: H7 with only 1 USB port: H72x / H73x / H7Ax / H7Bx";
-    if !source.contains("STM32H750: expose OTG_HS1 as TinyUSB root port 1") {
+    if !source.contains("STM32H750: expose both USB cores in TinyUSB root-port order") {
         let count = source.matches(target).count();
         assert_eq!(count, 1, "expected one STM32H7 TinyUSB port mapping point, found {count}");
         source = source.replacen(target, patch, 1);
