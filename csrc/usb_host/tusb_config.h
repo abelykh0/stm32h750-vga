@@ -4,8 +4,19 @@
 #define CFG_TUSB_MCU OPT_MCU_STM32H7
 #define CFG_TUSB_OS OPT_OS_NONE
 
-#if defined(USB_DEVICE_TEST)
-// Temporary electrical diagnostic: dedicated OTG_FS controller and PHY on PA11/PA12.
+#if defined(USB_HS_DEVICE_TEST)
+// Diagnostic: OTG_HS1 embedded FS PHY on PB14/PB15 as a CDC device (root port 1).
+#define CFG_TUSB_RHPORT1_MODE (OPT_MODE_DEVICE | OPT_MODE_FULL_SPEED)
+#define CFG_TUD_ENABLED 1
+#define CFG_TUD_CDC 1
+#define CFG_TUD_ENDPOINT0_SIZE 64
+#define CFG_TUD_CDC_RX_BUFSIZE 128
+#define CFG_TUD_CDC_TX_BUFSIZE 128
+#define CFG_TUD_DWC2_SLAVE_ENABLE 1
+#define CFG_TUD_DWC2_DMA_ENABLE 0
+#define CFG_TUD_VBUS_DETECT_HW 0
+#elif defined(USB_DEVICE_TEST)
+// Diagnostic: dedicated OTG_FS controller and PHY on PA11/PA12 (root port 0).
 #define CFG_TUSB_RHPORT0_MODE (OPT_MODE_DEVICE | OPT_MODE_FULL_SPEED)
 #define CFG_TUD_ENABLED 1
 #define CFG_TUD_CDC 1
