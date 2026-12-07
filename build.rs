@@ -243,7 +243,7 @@ fn instrument_tinyusb_dcd(tinyusb: &Path) {
             r#"#include "tusb_option.h"
 
 extern void stm32_usb_device_rx_diag(uint32_t status);
-extern void stm32_usb_device_irq_diag(uint32_t raw_status, uint32_t pending_status);
+extern void stm32_usb_device_irq_diag(uint32_t raw_status, uint32_t pending_status, uint32_t rx_status);
 extern void stm32_usb_device_core_diag(uint32_t raw_status, uint32_t mask, uint32_t dsts,
     uint32_t rxfsiz, uint32_t gusbcfg, uint32_t gotgctl,
     uint32_t dctl, uint32_t gahbcfg, uint32_t doepctl0,
@@ -318,7 +318,7 @@ extern void stm32_usb_device_core_diag(uint32_t raw_status, uint32_t mask, uint3
     }
 
     // Insert the instantaneous IRQ hook independently of the core snapshot.
-    if !source.contains("stm32_usb_device_irq_diag(dwc2->gintsts, gintsts);") {
+    if !source.contains("stm32_usb_device_irq_diag(dwc2->gintsts, gintsts, dwc2->grxstsr);") {
         let count = source.matches(irq_target).count();
         assert_eq!(count, 1, "expected one TinyUSB DCD IRQ status line, found {count}");
         source = source.replacen(
