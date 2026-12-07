@@ -32,6 +32,7 @@ pub(crate) struct Browser<D: embedded_sdmmc::BlockDevice> {
     depth: usize,
     selected: usize,
     scroll: usize,
+    entry_count: usize,
 }
 
 impl<D: embedded_sdmmc::BlockDevice> Browser<D> {
@@ -42,6 +43,7 @@ impl<D: embedded_sdmmc::BlockDevice> Browser<D> {
             depth: 0,
             selected: 0,
             scroll: 0,
+            entry_count: 0,
         }
     }
 
@@ -135,7 +137,7 @@ impl<D: embedded_sdmmc::BlockDevice> Browser<D> {
                 if self.selected > 0 { self.selected -= 1; }
             }
             crate::ps2_keyboard::KEY_DOWN => {
-                self.selected = self.selected.saturating_add(1);
+                if self.selected + 1 < self.entry_count { self.selected += 1; }
             }
             crate::ps2_keyboard::KEY_ESCAPE | crate::ps2_keyboard::KEY_LEFT => {
                 if self.depth > 0 {
@@ -198,7 +200,6 @@ fn write_short_name(row: usize, column: usize, name: &ShortFileName, foreground:
     for byte in name.base_name().iter().copied() {
         if byte == b' ' { break; }
         write_cp1251(row, col, byte, foreground, background);
-        col += 1;
     }
     let extension = name.extension();
     if !extension.is_empty() && extension.iter().any(|b| *b != b' ') {
@@ -206,8 +207,13 @@ fn write_short_name(row: usize, column: usize, name: &ShortFileName, foreground:
         col += 1;
         for byte in extension.iter().copied() {
             if byte == b' ' { break; }
-            write_cp1251(row, col, byte, foreground, background);
-            col += 1;
+            if byte == 0x98 {
+                write(row, col, b"??", foreground, background);
+                col += 2;
+            } else {
+                write(row, col, &[byte], foreground, background);
+                col += 1;
+            }
         }
     }
     col - column
