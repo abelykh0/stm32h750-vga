@@ -8,7 +8,7 @@ unsafe extern "C" {
     fn stm32_usb_device_task();
     fn stm32_usb_device_irq();
     fn stm32_usb_device_status() -> u32;
-    fn stm32_usb_device_rx_status(count: *mut u32, last_status: *mut u32);
+    fn stm32_usb_device_rx_status(count: *mut u32, last_status: *mut u32, peek_status: *mut u32);
     fn stm32_usb_device_irq_status(last_raw: *mut u32, last_pending: *mut u32,
         irq_count: *mut u32, rxflvl_count: *mut u32, reset_count: *mut u32,
         enum_count: *mut u32, iep_count: *mut u32, oep_count: *mut u32);
@@ -145,9 +145,11 @@ pub(crate) fn task() {
     let status = unsafe { stm32_usb_device_status() };
     let mut rx_count = 0u32;
     let mut rx_last_status = 0u32;
-    unsafe { stm32_usb_device_rx_status(&mut rx_count, &mut rx_last_status) };
+    let mut rx_peek_status = 0u32;
+    unsafe { stm32_usb_device_rx_status(&mut rx_count, &mut rx_last_status, &mut rx_peek_status) };
     static mut LAST_STATUS: u32 = u32::MAX;
     static mut LAST_RX_COUNT: u32 = u32::MAX;
+    static mut LAST_RX_PEEK: u32 = u32::MAX;
     let mut irq_last_raw = 0u32;
     let mut irq_last_pending = 0u32;
     let mut dcd_irq_count = 0u32;
@@ -211,10 +213,11 @@ pub(crate) fn task() {
             LAST_STATUS = status;
             crate::sdcard::show_usb_device_diag(status);
         }
-        if LAST_RX_COUNT != rx_count || LAST_RX_STATUS != rx_last_status {
+        if LAST_RX_COUNT != rx_count || LAST_RX_STATUS != rx_last_status || LAST_RX_PEEK != rx_peek_status {
             LAST_RX_COUNT = rx_count;
             LAST_RX_STATUS = rx_last_status;
-            crate::sdcard::show_usb_device_rx_diag(rx_count, rx_last_status);
+            LAST_RX_PEEK = rx_peek_status;
+            crate::sdcard::show_usb_device_rx_diag(rx_count, rx_last_status, rx_peek_status);
         }
         if LAST_IRQ_RAW != irq_last_raw || LAST_IRQ_PENDING != irq_last_pending
             || LAST_DCD_IRQ_COUNT != dcd_irq_count || LAST_RXFLVL_IRQ_COUNT != rxflvl_irq_count
