@@ -1,12 +1,11 @@
 //! PS/2 keyboard receive-only host on PB15 (CLK) and PB14 (DATA).
 //!
-//! The keyboard supplies the clock. EXTI samples DATA on each falling edge;
-//! the ISR validates the 11-bit frame and queues navigation-key make codes.
+//! The keyboard supplies the clock. The foreground loop polls CLK and samples
+//! DATA on each falling edge, validating frames and queueing navigation-key make codes.
 //! PS/2 scan-code set 2 is assumed (the common keyboard power-on default).
 
 use core::sync::atomic::{AtomicU8, Ordering};
-use cortex_m::peripheral::NVIC;
-use stm32h7xx_hal::{interrupt, pac};
+use stm32h7xx_hal::pac;
 
 const CLK_PIN: u32 = 1 << 15;
 const DATA_PIN: u32 = 1 << 14;
@@ -19,15 +18,16 @@ static KEY_QUEUE: [AtomicU8; QUEUE_CAPACITY as usize] =
 static QUEUE_HEAD: AtomicU8 = AtomicU8::new(0);
 static QUEUE_TAIL: AtomicU8 = AtomicU8::new(0);
 
-// Receiver state is touched only by EXTI15_10.
+// Receiver state is touched only by the foreground poller.
 static BIT_COUNT: AtomicU8 = AtomicU8::new(0);
 static RX_BYTE: AtomicU8 = AtomicU8::new(0);
 static RX_ONES: AtomicU8 = AtomicU8::new(0);
 static EXTENDED: AtomicU8 = AtomicU8::new(0);
 static BREAK_CODE: AtomicU8 = AtomicU8::new(0);
+static PREVIOUS_CLK: AtomicU8 = AtomicU8::new(1);
 
 /// Configure PB15 as PS/2 CLK and PB14 as PS/2 DATA, both input-only.
-pub(crate) fn init(nvic: &mut NVIC) {
+pub(crate) fn init() {
     let rcc = unsafe { &*pac::RCC::ptr() };
     rcc.ahb4enr.modify(|_, w| w.gpioben().set_bit());
     rcc.apb4enr.modify(|_, w| w.syscfgen().set_bit());
@@ -44,31 +44,10 @@ pub(crate) fn init(nvic: &mut NVIC) {
         w.bits((r.bits() & !((0b11 << 28) | (0b11 << 30))) | (0b01 << 28) | (0b01 << 30))
     });
 
-    // Route EXTI15 to GPIOB (EXTICR4, line 15 nibble = port B / 0b0001).
-    unsafe {
-        let syscfg = pac::SYSCFG::ptr() as *mut u8;
-        let exticr4 = syscfg.add(0x14) as *mut u32;
-        let value = core::ptr::read_volatile(exticr4);
-        core::ptr::write_volatile(exticr4, (value & !(0xF << 12)) | (0x1 << 12));
-
-        let exti = pac::EXTI::ptr() as *mut u8;
-        let ftsr1 = exti.add(0x04) as *mut u32;
-        let rtsr1 = exti as *mut u32;
-        let imr1 = exti.add(0x80) as *mut u32;
-        let fpr1 = exti.add(0x8C) as *mut u32;
-
-        // Only falling edges are used: PS/2 data is valid while CLK is low.
-        core::ptr::write_volatile(rtsr1, core::ptr::read_volatile(rtsr1) & !CLK_PIN);
-        core::ptr::write_volatile(ftsr1, core::ptr::read_volatile(ftsr1) | CLK_PIN);
-        core::ptr::write_volatile(fpr1, CLK_PIN); // clear stale falling-edge pending
-        core::ptr::write_volatile(imr1, core::ptr::read_volatile(imr1) | CLK_PIN);
-    }
-
-    unsafe {
-        nvic.set_priority(pac::Interrupt::EXTI15_10, 3);
-        NVIC::unpend(pac::Interrupt::EXTI15_10);
-        NVIC::unmask(pac::Interrupt::EXTI15_10);
-    }
+    // Seed the edge detector from the current idle clock level. No EXTI
+    // line or additional interrupt is enabled; poll() runs in the foreground.
+    let levels = gpiob.idr.read().bits();
+    PREVIOUS_CLK.store(((levels & CLK_PIN) != 0) as u8, Ordering::Relaxed);
 }
 
 #[inline]
@@ -121,22 +100,22 @@ fn handle_scan_code(code: u8) {
     queue_key(key);
 }
 
-#[allow(non_snake_case)]
-#[interrupt]
-fn EXTI15_10() {
-    unsafe {
-        let exti = pac::EXTI::ptr() as *mut u8;
-        let fpr1 = exti.add(0x8C) as *mut u32;
-        if core::ptr::read_volatile(fpr1) & CLK_PIN == 0 {
-            return;
-        }
-        core::ptr::write_volatile(fpr1, CLK_PIN);
+/// Poll the PS/2 clock from the foreground loop. Call continuously; do not
+/// call from the video timer ISR, whose 2.25 kHz cadence is too slow for PS/2.
+#[inline]
+pub(crate) fn poll() {
+    let levels = unsafe { (&*pac::GPIOB::ptr()).idr.read().bits() };
+    let clock = ((levels & CLK_PIN) != 0) as u8;
+    let previous = PREVIOUS_CLK.swap(clock, Ordering::Relaxed);
+    if previous == 1 && clock == 0 {
+        process_data_bit(((levels & DATA_PIN) != 0) as u8);
     }
+}
 
-    // Sample DATA on the falling edge of CLK.
-    let data = unsafe { (&*pac::GPIOB::ptr()).idr.read().bits() };
-    let bit = ((data & DATA_PIN) != 0) as u8;
+#[inline]
+fn process_data_bit(bit: u8) {
     let count = BIT_COUNT.load(Ordering::Relaxed);
+
 
     match count {
         0 => {
