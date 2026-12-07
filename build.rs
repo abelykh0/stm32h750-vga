@@ -476,9 +476,15 @@ fn main() {
             .file("csrc/usb_host/tusb_port.c");
     }
 
-    build.compile("tinyusb");
+    if usb_hal_host_test {
+        build.compile("stm32_hal_host");
+        println!("cargo:rerun-if-changed={}", stm32_hal.join("Src").display());
+        println!("cargo:rerun-if-changed={}", stm32_hal.join("Inc").display());
+    } else {
+        build.compile("tinyusb");
+        println!("cargo:rerun-if-changed={}", tinyusb.join("src").display());
+    }
 
-    println!("cargo:rerun-if-changed={}", tinyusb.join("src").display());
     println!("cargo:rerun-if-changed={}", cmsis_device.join("Include").display());
     println!("cargo:rerun-if-changed={}", cmsis_core.join("CMSIS/Core/Include").display());
 }
