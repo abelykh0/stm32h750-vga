@@ -5,6 +5,12 @@
 #include "device/dcd.h"
 #include "device/usbd.h"
 
+#if defined(USB_HS_DEVICE_TEST)
+#define USB_DEVICE_RHPORT 1
+#else
+#define USB_DEVICE_RHPORT 0
+#endif
+
 uint32_t SystemCoreClock = 480000000UL;
 
 // Temporary bring-up counters: IRQ, bus reset, SETUP packet, transfer complete.
@@ -121,7 +127,7 @@ bool stm32_usb_device_init(void) {
       .vbus_sensing = false
     }
   };
-  if (!tud_configure(0, TUD_CFGID_DWC2, &cfg)) {
+  if (!tud_configure(USB_DEVICE_RHPORT, TUD_CFGID_DWC2, &cfg)) {
     return false;
   }
 
@@ -129,11 +135,11 @@ bool stm32_usb_device_init(void) {
     .role = TUSB_ROLE_DEVICE,
     .speed = TUSB_SPEED_FULL
   };
-  return tud_rhport_init(0, &rh_init);
+  return tud_rhport_init(USB_DEVICE_RHPORT, &rh_init);
 }
 
 void stm32_usb_device_task(void) {
-  tud_task_ext(0, false);
+  tud_task_ext(USB_DEVICE_RHPORT, false);
 
   if (tud_cdc_available()) {
     uint8_t buffer[64];
@@ -147,7 +153,7 @@ void stm32_usb_device_task(void) {
 
 void stm32_usb_device_irq(void) {
   diag_irq_count++;
-  dcd_int_handler(0);
+  dcd_int_handler(USB_DEVICE_RHPORT);
 }
 
 
