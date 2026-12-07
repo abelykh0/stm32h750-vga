@@ -18,6 +18,10 @@
 #define PREFETCH_ENABLE                 0U
 #define USE_HAL_HCD_REGISTER_CALLBACKS  0U
 
+#ifndef assert_param
+#define assert_param(expr) ((void)0U)
+#endif
+
 #include "stm32h7xx_hal_hcd.h"
 
 #endif
