@@ -316,15 +316,16 @@ fn tx_falling_edge(now: u32) {
     let byte = TX_BYTE.load(Ordering::Relaxed);
     match edge {
         0 => {} // Start bit was asserted during request-to-send.
-        0..=7 => {
-            let bit = (byte >> edge) & 1;
+        0 => {} // Start bit was asserted during request-to-send.
+        1..=8 => {
+            let bit = (byte >> (edge - 1)) & 1;
             if bit == 0 { drive_line_low(DATA_PIN); } else { release_line(DATA_PIN); }
         }
-        8 => {
-            // Odd parity: the parity bit is 1 when the data has an even number of ones.
+        9 => {
+            // Odd parity: parity is 1 when the data has an even number of ones.
             if byte.count_ones() & 1 == 0 { release_line(DATA_PIN); } else { drive_line_low(DATA_PIN); }
         }
-        9 => {
+        10 => {
             release_line(DATA_PIN); // Stop bit.
             IGNORE_STOP_RISE.store(1, Ordering::Relaxed);
             TX_STATE.store(TX_WAIT_ACK, Ordering::Release);
