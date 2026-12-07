@@ -111,9 +111,11 @@ impl SdCardStream {
                             sector0[offset + 12], sector0[offset + 13],
                             sector0[offset + 14], sector0[offset + 15],
                         ]);
-                        if sectors != 0 {
+                        let start_bytes = u64::from(start) * SECTOR_SIZE as u64;
+                        if sectors != 0 && start_bytes < card_length {
                             partition_start = start;
-                            length = u64::from(sectors) * SECTOR_SIZE as u64;
+                            length = (u64::from(sectors) * SECTOR_SIZE as u64)
+                                .min(card_length - start_bytes);
                             break;
                         }
                     }
