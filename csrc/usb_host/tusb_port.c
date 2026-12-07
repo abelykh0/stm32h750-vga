@@ -79,11 +79,11 @@ uint8_t stm32_usb_host_port_state(void) {
 }
 
 void stm32_usb_host_task(void) {
-  tuh_task_ext(1, false);
+  tuh_task_ext(0, false);
 }
 
 void stm32_usb_host_irq(void) {
-  hcd_int_handler(1, true);
+  hcd_int_handler(0, true);
 }
 
 uint8_t stm32_usb_hid_interface_protocol(uint8_t dev_addr, uint8_t instance) {
