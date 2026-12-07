@@ -23,17 +23,9 @@ static RX_ONES: AtomicU8 = AtomicU8::new(0);
 static RX_FRAME_OK: AtomicU8 = AtomicU8::new(1);
 static EXTENDED: AtomicU8 = AtomicU8::new(0);
 static BREAK_CODE: AtomicU8 = AtomicU8::new(0);
+static SHIFT_DOWN: AtomicU8 = AtomicU8::new(0);
 static PREVIOUS_CLK: AtomicU8 = AtomicU8::new(1);
 static LAST_DATA: AtomicU8 = AtomicU8::new(1);
-static CLOCK_EDGES: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-static VALID_FRAMES: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-static PARITY_ERRORS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-static RX_RAW: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-static LAST_RAW: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-static LAST_BYTE: AtomicU8 = AtomicU8::new(0);
-static LAST_PARITY: AtomicU8 = AtomicU8::new(0);
-static LAST_PARITY_OK: AtomicU8 = AtomicU8::new(0);
-static LAST_STOP: AtomicU8 = AtomicU8::new(0);
 
 /// Configure PB15 as PS/2 CLK and PB14 as PS/2 DATA, both input-only.
 pub(crate) fn init() {
@@ -67,20 +59,6 @@ fn queue_key(key: u8) {
     QUEUE_HEAD.store(head.wrapping_add(1), Ordering::Release);
 }
 
-/// Return counters and the most recently completed raw frame for on-screen diagnostics.
-pub(crate) fn diagnostics() -> (u32, u32, u32, u8, u8, u8, u8, u32) {
-    (
-        CLOCK_EDGES.load(Ordering::Relaxed),
-        VALID_FRAMES.load(Ordering::Relaxed),
-        LAST_RAW.load(Ordering::Relaxed),
-        LAST_BYTE.load(Ordering::Relaxed),
-        LAST_PARITY.load(Ordering::Relaxed),
-        LAST_PARITY_OK.load(Ordering::Relaxed),
-        LAST_STOP.load(Ordering::Relaxed),
-        PARITY_ERRORS.load(Ordering::Relaxed),
-    )
-}
-
 pub(crate) fn take_key_event() -> Option<u8> {
     let tail = QUEUE_TAIL.load(Ordering::Relaxed);
     if tail == QUEUE_HEAD.load(Ordering::Acquire) {
@@ -103,19 +81,69 @@ fn handle_scan_code(code: u8) {
 
     let extended = EXTENDED.swap(0, Ordering::Relaxed) != 0;
     let released = BREAK_CODE.swap(0, Ordering::Relaxed) != 0;
-    if released {
+    if !extended && (code == 0x12 || code == 0x59) {
+        SHIFT_DOWN.store((!released) as u8, Ordering::Relaxed);
+        return;
+    }
+    if released || extended {
         return;
     }
 
-    let key = match (extended, code) {
-        (true, 0x75) => 0x52,  // Up
-        (true, 0x72) => 0x51,  // Down
-        (false, 0x5A) => 0x28, // Enter
-        (false, 0x66) => 0x2A, // Backspace
-        (false, 0x76) => 0x29, // Escape
+    let shifted = SHIFT_DOWN.load(Ordering::Relaxed) != 0;
+    let ch = match code {
+        0x1C => if shifted { b'A' } else { b'a' },
+        0x32 => if shifted { b'B' } else { b'b' },
+        0x21 => if shifted { b'C' } else { b'c' },
+        0x23 => if shifted { b'D' } else { b'd' },
+        0x24 => if shifted { b'E' } else { b'e' },
+        0x2B => if shifted { b'F' } else { b'f' },
+        0x34 => if shifted { b'G' } else { b'g' },
+        0x33 => if shifted { b'H' } else { b'h' },
+        0x43 => if shifted { b'I' } else { b'i' },
+        0x3B => if shifted { b'J' } else { b'j' },
+        0x42 => if shifted { b'K' } else { b'k' },
+        0x4B => if shifted { b'L' } else { b'l' },
+        0x3A => if shifted { b'M' } else { b'm' },
+        0x31 => if shifted { b'N' } else { b'n' },
+        0x44 => if shifted { b'O' } else { b'o' },
+        0x4D => if shifted { b'P' } else { b'p' },
+        0x15 => if shifted { b'Q' } else { b'q' },
+        0x2D => if shifted { b'R' } else { b'r' },
+        0x1B => if shifted { b'S' } else { b's' },
+        0x2C => if shifted { b'T' } else { b't' },
+        0x3C => if shifted { b'U' } else { b'u' },
+        0x2A => if shifted { b'V' } else { b'v' },
+        0x1D => if shifted { b'W' } else { b'w' },
+        0x22 => if shifted { b'X' } else { b'x' },
+        0x35 => if shifted { b'Y' } else { b'y' },
+        0x1A => if shifted { b'Z' } else { b'z' },
+        0x16 => if shifted { b'!' } else { b'1' },
+        0x1E => if shifted { b'@' } else { b'2' },
+        0x26 => if shifted { b'#' } else { b'3' },
+        0x25 => if shifted { b'$' } else { b'4' },
+        0x2E => if shifted { b'%' } else { b'5' },
+        0x36 => if shifted { b'^' } else { b'6' },
+        0x3D => if shifted { b'&' } else { b'7' },
+        0x3E => if shifted { b'*' } else { b'8' },
+        0x46 => if shifted { b'(' } else { b'9' },
+        0x45 => if shifted { b')' } else { b'0' },
+        0x0E => if shifted { b'~' } else { b'`' },
+        0x4E => if shifted { b'_' } else { b'-' },
+        0x55 => if shifted { b'+' } else { b'=' },
+        0x54 => if shifted { b'{' } else { b'[' },
+        0x5B => if shifted { b'}' } else { b']' },
+        0x4C => if shifted { b':' } else { b';' },
+        0x52 => if shifted { b'"' } else { b'\'' },
+        0x5D => if shifted { b'|' } else { b'\\' },
+        0x41 => if shifted { b'<' } else { b',' },
+        0x49 => if shifted { b'>' } else { b'.' },
+        0x4A => if shifted { b'?' } else { b'/' },
+        0x29 => b' ',
+        0x5A => b'\n',
+        0x66 => 0x08,
         _ => return,
     };
-    queue_key(key);
+    queue_key(ch);
 }
 
 /// Sample DATA throughout CLK-low; decode exactly once on the rising edge.
@@ -128,7 +156,6 @@ pub(crate) fn poll() {
         LAST_DATA.store(((levels & DATA_PIN) != 0) as u8, Ordering::Relaxed);
         PREVIOUS_CLK.store(0, Ordering::Relaxed);
     } else if PREVIOUS_CLK.swap(1, Ordering::Relaxed) == 0 {
-        CLOCK_EDGES.fetch_add(1, Ordering::Relaxed);
         process_data_bit(LAST_DATA.load(Ordering::Relaxed));
     }
 }
@@ -140,8 +167,6 @@ pub(crate) fn poll() {
 #[inline]
 fn process_data_bit(bit: u8) {
     let count = BIT_COUNT.load(Ordering::Relaxed);
-    let raw = RX_RAW.load(Ordering::Relaxed) | ((bit as u32) << count);
-    RX_RAW.store(raw, Ordering::Relaxed);
 
     match count {
         0 => {
@@ -160,23 +185,15 @@ fn process_data_bit(bit: u8) {
             // Reference rejects when data XOR parity is even.
             let odd = ((RX_ONES.load(Ordering::Relaxed) + bit) & 1) == 1;
             RX_FRAME_OK.store(odd as u8, Ordering::Relaxed);
-            LAST_PARITY.store(bit, Ordering::Relaxed);
             BIT_COUNT.store(10, Ordering::Relaxed);
         }
         10 => {
             let frame_ok = RX_FRAME_OK.load(Ordering::Relaxed);
             let byte = RX_BYTE.load(Ordering::Relaxed);
-            LAST_RAW.store(raw, Ordering::Relaxed);
-            LAST_BYTE.store(byte, Ordering::Relaxed);
-            LAST_PARITY_OK.store(frame_ok, Ordering::Relaxed);
-            LAST_STOP.store(bit, Ordering::Relaxed);
             if frame_ok != 0 {
-                VALID_FRAMES.fetch_add(1, Ordering::Relaxed);
                 handle_scan_code(byte);
             } else {
-                PARITY_ERRORS.fetch_add(1, Ordering::Relaxed);
             }
-            RX_RAW.store(0, Ordering::Relaxed);
             BIT_COUNT.store(0, Ordering::Relaxed);
         }
         _ => BIT_COUNT.store(0, Ordering::Relaxed),
