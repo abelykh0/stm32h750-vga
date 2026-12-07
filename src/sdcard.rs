@@ -266,6 +266,8 @@ pub(crate) fn show_usb_hal_host_status(
         0 => write(9, 27, b"INIT FAILED", RED, HEADER),
         1 => write(9, 27, b"INIT OK / START FAILED", AMBER, HEADER),
         2 => write(9, 27, b"HOST STARTED", GREEN, HEADER),
+        3 => write(9, 27, b"USB SUPPLY TIMEOUT", RED, HEADER),
+        4 => write(9, 27, b"INITIALIZING", AMBER, HEADER),
         _ => write(9, 27, b"UNKNOWN", RED, HEADER),
     }
 
