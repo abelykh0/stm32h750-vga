@@ -108,11 +108,11 @@ fn configure_usb_fs_host_pins() {
         w.bits((r.bits() & !((0b11 << 22) | (0b11 << 24))) | (0b10 << 22) | (0b10 << 24))
     });
     gpioa.otyper.modify(|r, w| unsafe { w.bits(r.bits() & !((1 << 11) | (1 << 12))) });
-    gpioa.ospeedr.modify(|r, w| unsafe { w.bits((r.bits() & !((0b11 << 22) | (0b11 << 24))) | (0b11 << 28) | (0b11 << 30)) });
+    gpioa.ospeedr.modify(|r, w| unsafe { w.bits((r.bits() & !((0b11 << 22) | (0b11 << 24))) | (0b11 << 22) | (0b11 << 24)) });
     gpioa.pupdr.modify(|r, w| unsafe { w.bits(r.bits() & !((0b11 << 22) | (0b11 << 24))) });
     gpioa.afrh.modify(|r, w| unsafe { w.bits((r.bits() & !((0xF << 12) | (0xF << 16))) | (0xA << 12) | (0xA << 16)) });
 }
-/// Enable the USB supply detector, OTG_HS1 clock/reset, and TinyUSB host stack.
+/// Enable the USB supply detector, OTG_FS clock/reset, and TinyUSB host stack.
 pub(crate) fn init(nvic: &mut NVIC) -> bool {
     crate::sdcard::show_usb_host_stage(0);
     let pwr = unsafe { &*pac::PWR::ptr() };
@@ -155,8 +155,8 @@ pub(crate) fn init(nvic: &mut NVIC) -> bool {
     crate::sdcard::show_usb_host_stage(if initialized { 3 } else { 5 });
     if initialized {
         unsafe {
-            NVIC::unpend(pac::Interrupt::OTG_HS);
-            NVIC::unmask(pac::Interrupt::OTG_HS);
+            NVIC::unpend(pac::Interrupt::OTG_FS);
+            NVIC::unmask(pac::Interrupt::OTG_FS);
         }
     }
     initialized
