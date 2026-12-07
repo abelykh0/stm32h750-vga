@@ -30,6 +30,10 @@ static LAST_CALLBACKS: AtomicU32 = AtomicU32::new(u32::MAX);
 static LAST_HPRT: AtomicU32 = AtomicU32::new(u32::MAX);
 static LAST_GINTSTS: AtomicU32 = AtomicU32::new(u32::MAX);
 static LAST_REGS: AtomicU32 = AtomicU32::new(u32::MAX);
+// Register snapshots are diagnostic only. Poll at 10 Hz rather than
+// continuously competing with the interrupt-driven MDMA/DMA2D scanline refill.
+static LAST_DIAGNOSTIC_POLL: AtomicU32 = AtomicU32::new(0);
+const DIAGNOSTIC_POLL_INTERVAL_CYCLES: u32 = 48_000_000;
 
 fn configure_usb_fs_host_pins() {
     let rcc = unsafe { &*pac::RCC::ptr() };
@@ -109,6 +113,13 @@ pub(crate) fn init(nvic: &mut NVIC) -> bool {
 }
 
 pub(crate) fn task() {
+    let now = cortex_m::peripheral::DWT::cycle_count();
+    let previous = LAST_DIAGNOSTIC_POLL.load(Ordering::Relaxed);
+    if now.wrapping_sub(previous) < DIAGNOSTIC_POLL_INTERVAL_CYCLES {
+        return;
+    }
+    LAST_DIAGNOSTIC_POLL.store(now, Ordering::Relaxed);
+
     let status = unsafe { stm32_hal_host_init_status() } as u32;
     let callbacks = unsafe { stm32_hal_host_connect_callbacks() };
     let connected = unsafe { stm32_hal_host_port_connected() != 0 };
