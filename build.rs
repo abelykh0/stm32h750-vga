@@ -359,6 +359,8 @@ fn main() {
     println!("cargo:rerun-if-changed=csrc/usb_host/tusb_port.c");
     println!("cargo:rerun-if-changed=csrc/usb_host/system_clock.h");
     println!("cargo:rerun-if-changed=csrc/usb_device/tusb_port.c");
+    println!("cargo:rerun-if-changed=csrc/usb_hal_host/hal_host.c");
+    println!("cargo:rerun-if-changed=csrc/usb_hal_host/stm32h7xx_hal_conf.h");
     println!("cargo:rerun-if-env-changed=CARGO_FEATURE_USB_DEVICE_TEST");
     println!("cargo:rerun-if-env-changed=CARGO_FEATURE_USB_HS_DEVICE_TEST");
     println!("cargo:rerun-if-env-changed=CARGO_FEATURE_USB_HAL_HOST_TEST");
@@ -379,11 +381,13 @@ fn main() {
     let cmsis_core = deps.join("cmsis-core");
     let stm32_hal = deps.join("stm32h7xx-hal-driver");
 
-    checkout_repo(
-        "https://github.com/hathach/tinyusb.git",
-        TINYUSB_REV,
-        &tinyusb,
-    );
+    if !usb_hal_host_test {
+        checkout_repo(
+            "https://github.com/hathach/tinyusb.git",
+            TINYUSB_REV,
+            &tinyusb,
+        );
+    }
     checkout_repo(
         "https://github.com/STMicroelectronics/cmsis-device-h7.git",
         CMSIS_DEVICE_REV,
@@ -417,11 +421,6 @@ fn main() {
     let mut build = cc::Build::new();
     build
         .target(&target)
-        .include("csrc/usb_host")
-        .flag("-include")
-        .flag("csrc/usb_host/system_clock.h")
-        .include(tinyusb.join("src"))
-        .include(tinyusb.join("src/portable/synopsys/dwc2"))
         .include(cmsis_device.join("Include"))
         .include(cmsis_core.join("CMSIS/Core/Include"))
         .define("STM32H750xx", None)
@@ -430,9 +429,7 @@ fn main() {
         .flag_if_supported("-fno-strict-aliasing")
         .flag_if_supported("-ffunction-sections")
         .flag_if_supported("-fdata-sections")
-        .warnings(false)
-        .file(tinyusb.join("src/tusb.c"))
-        .file(tinyusb.join("src/common/tusb_fifo.c"));
+        .warnings(false);
 
     if usb_hal_host_test {
         build
@@ -443,8 +440,19 @@ fn main() {
             .file(stm32_hal.join("Src/stm32h7xx_hal_hcd.c"))
             .file(stm32_hal.join("Src/stm32h7xx_ll_usb.c"))
             .file("csrc/usb_hal_host/hal_host.c");
-    } else if usb_hs_device_test {
-        build.define("USB_HS_DEVICE_TEST", None);
+    } else {
+        build
+            .include("csrc/usb_host")
+            .flag("-include")
+            .flag("csrc/usb_host/system_clock.h")
+            .include(tinyusb.join("src"))
+            .include(tinyusb.join("src/portable/synopsys/dwc2"))
+            .file(tinyusb.join("src/tusb.c"))
+            .file(tinyusb.join("src/common/tusb_fifo.c"));
+
+        if usb_hs_device_test {
+            build.define("USB_HS_DEVICE_TEST", None);
+        }
     }
 
     if usb_hal_host_test {
