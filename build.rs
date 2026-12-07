@@ -57,19 +57,11 @@ fn remove_stm32_host_experiments(source: &mut String) {
     );
 }
 
-fn add_stm32_host_port_power_settle_delay(source: &mut String) {
-    // ST's STM32H7 HAL waits 200 ms after setting HPRT.PPWR before host use.
-    // Keep the delay after port power is enabled, not during core setup.
-    let target = "  dwc2->hprt = HPRT_POWER; // turn on VBUS";
-    if !source.contains("Wait for STM32H7 host port power to settle") {
-        let count = source.matches(target).count();
-        assert_eq!(count, 1, "expected one DWC2 host port-power write, found {count}");
-        *source = source.replacen(
-            target,
-            "  dwc2->hprt = HPRT_POWER; // turn on VBUS\n  // Wait for STM32H7 host port power to settle, matching HAL USB_HostInit().\n  tusb_time_delay_ms_api(200);",
-            1,
-        );
-    }
+fn remove_stm32_host_port_power_settle_delay(source: &mut String) {
+    *source = source.replace(
+        "  dwc2->hprt = HPRT_POWER; // turn on VBUS\n  // Wait for STM32H7 host port power to settle, matching HAL USB_HostInit().\n  tusb_time_delay_ms_api(200);",
+        "  dwc2->hprt = HPRT_POWER; // turn on VBUS",
+    );
 }
 
 fn enable_stm32_fs_phy_after_core_reset(source: &mut String) {
@@ -123,6 +115,18 @@ fn match_stm32_fs_phy_host_speed(source: &mut String) {
     }
 }
 
+fn match_stm32_host_mode_settle_delay(source: &mut String) {
+    // STM32H7 HAL USB_SetCurrentMode() waits 50 ms after requesting host mode.
+    // TinyUSB only waits for CMOD=Host; retain the HAL's additional settling interval.
+    let target = "  while ((dwc2->gintsts & GINTSTS_CMOD) != GINTSTS_CMODE_HOST) {}\n  stm32_usb_host_diag(14);";
+    let replacement = "  while ((dwc2->gintsts & GINTSTS_CMOD) != GINTSTS_CMODE_HOST) {}\n  // Match STM32H7 HAL USB_SetCurrentMode() role-switch settling delay.\n  tusb_time_delay_ms_api(50);\n  stm32_usb_host_diag(14);";
+    if !source.contains("Match STM32H7 HAL USB_SetCurrentMode() role-switch settling delay") {
+        let count = source.matches(target).count();
+        assert_eq!(count, 1, "expected one DWC2 host-mode transition point for settling delay, found {count}");
+        *source = source.replacen(target, replacement, 1);
+    }
+}
+
 fn configure_host_without_vbus_sensing(source: &mut String) {
     // HNP/SRP are disabled and GCCFG.VBDEN is clear. RM0433 says the VBUS
     // sense pin is not required in this fixed-host configuration; do not
@@ -173,8 +177,8 @@ fn instrument_tinyusb_hcd(tinyusb: &Path) {
         restart_stm32_fs_phy_clock(&mut source);
         match_stm32_fs_phy_host_speed(&mut source);
         configure_host_without_vbus_sensing(&mut source);
-    add_stm32_host_port_power_settle_delay(&mut source);
-        add_stm32_host_port_power_settle_delay(&mut source);
+        match_stm32_host_mode_settle_delay(&mut source);
+        remove_stm32_host_port_power_settle_delay(&mut source);
         fs::write(path, source).expect("failed to normalize TinyUSB DWC2 host source");
         return;
     }
@@ -213,6 +217,8 @@ fn instrument_tinyusb_hcd(tinyusb: &Path) {
     restart_stm32_fs_phy_clock(&mut source);
     match_stm32_fs_phy_host_speed(&mut source);
     configure_host_without_vbus_sensing(&mut source);
+    match_stm32_host_mode_settle_delay(&mut source);
+    remove_stm32_host_port_power_settle_delay(&mut source);
     fs::write(path, source).expect("failed to write instrumented TinyUSB DWC2 host source");
 }
 
