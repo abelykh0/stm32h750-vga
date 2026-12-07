@@ -95,8 +95,11 @@ fn main() -> ! {
         let now = cortex_m::peripheral::DWT::cycle_count();
         if now.wrapping_sub(last_ps2_diag) >= 48_000_000 {
             last_ps2_diag = now;
-            let (edges, frames) = ps2_keyboard::diagnostics();
-            sdcard::show_ps2_keyboard_diag(edges, frames);
+            let (edges, frames, raw, byte, parity, parity_ok, stop, parity_errors) =
+                ps2_keyboard::diagnostics();
+            sdcard::show_ps2_keyboard_diag(
+                edges, frames, raw, byte, parity, parity_ok, stop, parity_errors,
+            );
         }
         while let Some(key) = ps2_keyboard::take_key_event() {
             sdcard::show_keyboard_key(key);
