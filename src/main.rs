@@ -11,11 +11,13 @@ mod dma2d;
 mod mdma;
 mod rtc;
 mod sdcard;
-#[cfg(feature = "usb-hal-host-test")]
+#[cfg(feature = "ps2-keyboard")]
+mod ps2_keyboard;
+#[cfg(all(not(feature = "ps2-keyboard"), feature = "usb-hal-host-test"))]
 mod usb_hal_host;
-#[cfg(all(not(feature = "usb-hal-host-test"), any(feature = "usb-device-test", feature = "usb-hs-device-test")))]
+#[cfg(all(not(feature = "ps2-keyboard"), not(feature = "usb-hal-host-test"), any(feature = "usb-device-test", feature = "usb-hs-device-test")))]
 mod usb_device;
-#[cfg(all(not(feature = "usb-hal-host-test"), not(any(feature = "usb-device-test", feature = "usb-hs-device-test"))))]
+#[cfg(all(not(feature = "ps2-keyboard"), not(feature = "usb-hal-host-test"), not(any(feature = "usb-device-test", feature = "usb-hs-device-test"))))]
 mod usb_host;
 #[cfg(feature = "cpu-measurement")]
 mod cpu;
@@ -73,14 +75,26 @@ fn main() -> ! {
         &mut core.NVIC,
     );
 
-    #[cfg(feature = "usb-hal-host-test")]
+    // Default input: PS/2 keyboard on PB15 (CLK) and PB14 (DATA).
+    #[cfg(feature = "ps2-keyboard")]
+    ps2_keyboard::init(&mut core.NVIC);
+
+    #[cfg(all(not(feature = "ps2-keyboard"), feature = "usb-hal-host-test"))]
     let usb_ready = usb_hal_host::init(&mut core.NVIC);
-    #[cfg(all(not(feature = "usb-hal-host-test"), any(feature = "usb-device-test", feature = "usb-hs-device-test")))]
+    #[cfg(all(not(feature = "ps2-keyboard"), not(feature = "usb-hal-host-test"), any(feature = "usb-device-test", feature = "usb-hs-device-test")))]
     let usb_ready = usb_device::init(&mut core.NVIC);
-    #[cfg(all(not(feature = "usb-hal-host-test"), not(any(feature = "usb-device-test", feature = "usb-hs-device-test"))))]
+    #[cfg(all(not(feature = "ps2-keyboard"), not(feature = "usb-hal-host-test"), not(any(feature = "usb-device-test", feature = "usb-hs-device-test"))))]
     let usb_ready = usb_host::init(&mut core.NVIC);
 
-    #[cfg(not(feature = "cpu-measurement"))]
+    #[cfg(all(not(feature = "cpu-measurement"), feature = "ps2-keyboard"))]
+    loop {
+        while let Some(key) = ps2_keyboard::take_key_event() {
+            sdcard::show_keyboard_key(key);
+        }
+        core::hint::spin_loop();
+    }
+
+    #[cfg(all(not(feature = "cpu-measurement"), not(feature = "ps2-keyboard")))]
     loop {
         if usb_ready {
             #[cfg(feature = "usb-hal-host-test")]
