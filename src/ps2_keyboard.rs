@@ -27,6 +27,13 @@ static PREVIOUS_CLK: AtomicU8 = AtomicU8::new(1);
 static LAST_DATA: AtomicU8 = AtomicU8::new(1);
 static CLOCK_EDGES: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 static VALID_FRAMES: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static PARITY_ERRORS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static RX_RAW: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static LAST_RAW: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static LAST_BYTE: AtomicU8 = AtomicU8::new(0);
+static LAST_PARITY: AtomicU8 = AtomicU8::new(0);
+static LAST_PARITY_OK: AtomicU8 = AtomicU8::new(0);
+static LAST_STOP: AtomicU8 = AtomicU8::new(0);
 
 /// Configure PB15 as PS/2 CLK and PB14 as PS/2 DATA, both input-only.
 pub(crate) fn init() {
@@ -60,9 +67,18 @@ fn queue_key(key: u8) {
     QUEUE_HEAD.store(head.wrapping_add(1), Ordering::Release);
 }
 
-/// Return the number of observed clock cycles and valid PS/2 frames.
-pub(crate) fn diagnostics() -> (u32, u32) {
-    (CLOCK_EDGES.load(Ordering::Relaxed), VALID_FRAMES.load(Ordering::Relaxed))
+/// Return counters and the most recently completed raw frame for on-screen diagnostics.
+pub(crate) fn diagnostics() -> (u32, u32, u32, u8, u8, u8, u8, u32) {
+    (
+        CLOCK_EDGES.load(Ordering::Relaxed),
+        VALID_FRAMES.load(Ordering::Relaxed),
+        LAST_RAW.load(Ordering::Relaxed),
+        LAST_BYTE.load(Ordering::Relaxed),
+        LAST_PARITY.load(Ordering::Relaxed),
+        LAST_PARITY_OK.load(Ordering::Relaxed),
+        LAST_STOP.load(Ordering::Relaxed),
+        PARITY_ERRORS.load(Ordering::Relaxed),
+    )
 }
 
 pub(crate) fn take_key_event() -> Option<u8> {
@@ -124,6 +140,8 @@ pub(crate) fn poll() {
 #[inline]
 fn process_data_bit(bit: u8) {
     let count = BIT_COUNT.load(Ordering::Relaxed);
+    let raw = RX_RAW.load(Ordering::Relaxed) | ((bit as u32) << count);
+    RX_RAW.store(raw, Ordering::Relaxed);
 
     match count {
         0 => {
@@ -142,13 +160,23 @@ fn process_data_bit(bit: u8) {
             // Reference rejects when data XOR parity is even.
             let odd = (RX_ONES.load(Ordering::Relaxed) ^ bit) == 1;
             RX_FRAME_OK.store(odd as u8, Ordering::Relaxed);
+            LAST_PARITY.store(bit, Ordering::Relaxed);
             BIT_COUNT.store(10, Ordering::Relaxed);
         }
         10 => {
-            if RX_FRAME_OK.load(Ordering::Relaxed) != 0 {
+            let frame_ok = RX_FRAME_OK.load(Ordering::Relaxed);
+            let byte = RX_BYTE.load(Ordering::Relaxed);
+            LAST_RAW.store(raw, Ordering::Relaxed);
+            LAST_BYTE.store(byte, Ordering::Relaxed);
+            LAST_PARITY_OK.store(frame_ok, Ordering::Relaxed);
+            LAST_STOP.store(bit, Ordering::Relaxed);
+            if frame_ok != 0 {
                 VALID_FRAMES.fetch_add(1, Ordering::Relaxed);
-                handle_scan_code(RX_BYTE.load(Ordering::Relaxed));
+                handle_scan_code(byte);
+            } else {
+                PARITY_ERRORS.fetch_add(1, Ordering::Relaxed);
             }
+            RX_RAW.store(0, Ordering::Relaxed);
             BIT_COUNT.store(0, Ordering::Relaxed);
         }
         _ => BIT_COUNT.store(0, Ordering::Relaxed),
