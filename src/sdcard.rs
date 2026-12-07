@@ -396,7 +396,14 @@ pub(crate) fn show_keyboard_status(connected: bool) {
     }
 }
 
-/// Display the last navigation key received from the boot-keyboard interface.
+/// Show that the PS/2 receiver is active and waiting for a key.
+pub(crate) fn show_ps2_keyboard_status() {
+    fill_row(9, 18, 48, HEADER);
+    write(9, 18, b"PS/2:", MUTED, HEADER);
+    write(9, 24, b"READY - WAITING FOR KEY", GREEN, HEADER);
+}
+
+/// Display the last navigation key received from the keyboard interface.
 pub(crate) fn show_keyboard_key(key: u8) {
     fill_row(9, 92, 18, HEADER);
     write(9, 92, b"KEY:", MUTED, HEADER);
