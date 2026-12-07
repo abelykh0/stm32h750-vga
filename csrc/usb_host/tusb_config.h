@@ -6,7 +6,7 @@
 
 #if defined(USB_HS_DEVICE_TEST)
 // Diagnostic: OTG_HS1 embedded FS PHY on PB14/PB15 as a CDC device (root port 1).
-#define CFG_TUSB_RHPORT1_MODE (OPT_MODE_DEVICE | OPT_MODE_FULL_SPEED)
+#define CFG_TUSB_RHPORT0_MODE (OPT_MODE_DEVICE | OPT_MODE_FULL_SPEED)
 #define CFG_TUD_ENABLED 1
 #define CFG_TUD_CDC 1
 #define CFG_TUD_ENDPOINT0_SIZE 64
@@ -27,7 +27,7 @@
 #define CFG_TUD_DWC2_DMA_ENABLE 0
 #define CFG_TUD_VBUS_DETECT_HW 0
 #else
-// OTG_HS1 embedded Full-Speed PHY on PB14/PB15 as a HID host (root port 1).
+// Dedicated OTG_FS controller on PA11/PA12 as a HID host (root port 0).
 #define CFG_TUSB_RHPORT1_MODE (OPT_MODE_HOST | OPT_MODE_FULL_SPEED)
 #define CFG_TUH_HID 1
 #define CFG_TUH_HID_SET_PROTOCOL_ON_ENUM 1
