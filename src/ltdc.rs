@@ -221,7 +221,7 @@ pub fn init(
     nvic: &mut cortex_m::peripheral::NVIC,
 ) -> (
     impl stm32h7xx_hal::hal::digital::v2::OutputPin + use<>,
-    impl embedded_sdmmc::BlockDevice,
+    Sdmmc<pac::SDMMC1, SdCard>,
 ) {
     let gpioa = gpioa.split(ccdr.peripheral.GPIOA);
     let gpiob = gpiob.split(ccdr.peripheral.GPIOB);
@@ -248,7 +248,7 @@ pub fn init(
     // Initialize the card once, then keep the owned block device alive
     // in the foreground file-browser state.
     let _card_init = sdmmc.init(2.MHz());
-    let block_device = sdmmc.sdmmc_block_device();
+    let block_device = sdmmc;
 
     // PE3 is the board LED
     let led = gpioe.pe3.into_push_pull_output();
