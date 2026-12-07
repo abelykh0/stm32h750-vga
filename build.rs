@@ -197,23 +197,9 @@ fn instrument_tinyusb_hcd(tinyusb: &Path) {
 }
 
 
-fn arm_slave_ep0_setup(source: &mut String) {
-    // In slave-FIFO mode, TinyUSB programs STUPCNT but does not activate EP0 OUT.
-    // The DWC2 device needs EPENA/USBAEP set to accept the host's first SETUP.
-    let target = "  dwc2->epout[0].doeptsiz |= (3 << DOEPTSIZ_STUPCNT_Pos);";
-    let patch = "  dwc2->epout[0].doeptsiz |= (3 << DOEPTSIZ_STUPCNT_Pos);\n  // Arm EP0 OUT for SETUP reception in slave-FIFO mode.\n  dwc2->epout[0].doepctl &= ~DOEPCTL_STALL;\n  dwc2->epout[0].doepctl |= DOEPCTL_EPENA | DOEPCTL_USBAEP | DOEPCTL_CNAK;";
-    if source.contains("Arm EP0 OUT for SETUP reception in slave-FIFO mode") {
-        return;
-    }
-    let count = source.matches(target).count();
-    assert_eq!(count, 1, "expected one slave-mode EP0 SETUP initialization point, found {count}");
-    *source = source.replacen(target, patch, 1);
-}
-
 fn instrument_tinyusb_dcd(tinyusb: &Path) {
     let path = tinyusb.join("src/portable/synopsys/dwc2/dcd_dwc2.c");
     let mut source = fs::read_to_string(&path).expect("failed to read TinyUSB DWC2 device source");
-    arm_slave_ep0_setup(&mut source);
     // Normalize older generated instrumentation when Cargo reuses OUT_DIR.
     source = source.replace("dwc2->gccfg", "dwc2->stm32_gccfg");
     source = source.replace("USB2_OTG_FS->GCCFG", "dwc2->stm32_gccfg");
