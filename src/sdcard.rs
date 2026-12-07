@@ -183,8 +183,8 @@ impl FatSeek for SdCardStream {
     fn seek(&mut self, position: SeekFrom) -> Result<u64, Self::Error> {
         let target = match position {
             SeekFrom::Start(offset) => offset,
-            SeekFrom::Current(offset) => self.position.checked_add_signed(offset as i128).ok_or(())?,
-            SeekFrom::End(offset) => self.length.checked_add_signed(offset as i128).ok_or(())?,
+            SeekFrom::Current(offset) => self.position.checked_add_signed(offset).ok_or(())?,
+            SeekFrom::End(offset) => self.length.checked_add_signed(offset).ok_or(())?,
         };
         if target > self.length {
             return Err(());
