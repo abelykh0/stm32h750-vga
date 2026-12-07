@@ -1,13 +1,10 @@
 //! Read-only FAT file browser for the on-board SDMMC1 microSD slot.
+//!
+//! fatfs handles FAT12/16/32 and VFAT long names. The storage adapter exposes
+//! the selected FAT partition as a byte stream without allocating a sector cache.
 
-use embedded_sdmmc::{Controller, TimeSource, Timestamp, VolumeIdx, ShortFileName};
-
-struct CardTime;
-impl TimeSource for CardTime {
-    fn get_timestamp(&self) -> Timestamp {
-        Timestamp { year_since_1970: 0, zero_indexed_month: 0, zero_indexed_day: 0, hours: 0, minutes: 0, seconds: 0 }
-    }
-}
+use stm32h7xx_hal::{pac, sdmmc::{SdCard, Sdmmc}};
+use fatfs::{IoBase, OemCpConverter, Read as FatRead, Seek as FatSeek, SeekFrom, Write as FatWrite};
 
 const BLACK: u16 = 0x0000;
 const PANEL: u16 = 0x1082;
@@ -25,26 +22,304 @@ const RIGHT: usize = 148;
 const FIRST_ENTRY_ROW: usize = 12;
 const VISIBLE_ENTRIES: usize = 23;
 const MAX_DEPTH: usize = 8;
+const MAX_PATH_UNITS: usize = 255;
+const SECTOR_SIZE: usize = 512;
 
-pub(crate) struct Browser<D: embedded_sdmmc::BlockDevice> {
-    controller: Controller<D, CardTime>,
-    path: [ShortFileName; MAX_DEPTH],
+const CP1251_HIGH: [u16; 128] = [
+    0x0402, 0x0403, 0x201A, 0x0453, 0x201E, 0x2026, 0x2020, 0x2021,
+    0x20AC, 0x2030, 0x0409, 0x2039, 0x040A, 0x040C, 0x040B, 0x040F,
+    0x0452, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
+    0xFFFD, 0x2122, 0x0459, 0x203A, 0x045A, 0x045C, 0x045B, 0x045F,
+    0x00A0, 0x040E, 0x045E, 0x0408, 0x00A4, 0x0490, 0x00A6, 0x00A7,
+    0x0401, 0x00A9, 0x0404, 0x00AB, 0x00AC, 0x00AD, 0x00AE, 0x0407,
+    0x00B0, 0x00B1, 0x0406, 0x0456, 0x0491, 0x00B5, 0x00B6, 0x00B7,
+    0x0451, 0x2116, 0x0454, 0x00BB, 0x0458, 0x0405, 0x0455, 0x0457,
+    0x0410, 0x0411, 0x0412, 0x0413, 0x0414, 0x0415, 0x0416, 0x0417,
+    0x0418, 0x0419, 0x041A, 0x041B, 0x041C, 0x041D, 0x041E, 0x041F,
+    0x0420, 0x0421, 0x0422, 0x0423, 0x0424, 0x0425, 0x0426, 0x0427,
+    0x0428, 0x0429, 0x042A, 0x042B, 0x042C, 0x042D, 0x042E, 0x042F,
+    0x0430, 0x0431, 0x0432, 0x0433, 0x0434, 0x0435, 0x0436, 0x0437,
+    0x0438, 0x0439, 0x043A, 0x043B, 0x043C, 0x043D, 0x043E, 0x043F,
+    0x0440, 0x0441, 0x0442, 0x0443, 0x0444, 0x0445, 0x0446, 0x0447,
+    0x0448, 0x0449, 0x044A, 0x044B, 0x044C, 0x044D, 0x044E, 0x044F,
+];
+
+#[derive(Clone, Copy, Debug)]
+struct Cp1251Converter;
+
+impl OemCpConverter for Cp1251Converter {
+    fn decode(&self, byte: u8) -> char {
+        if byte < 0x80 {
+            char::from(byte)
+        } else {
+            char::from_u32(CP1251_HIGH[(byte - 0x80) as usize] as u32).unwrap_or('\u{FFFD}')
+        }
+    }
+
+    fn encode(&self, character: char) -> Option<u8> {
+        let value = character as u32;
+        if value < 0x80 {
+            return Some(value as u8);
+        }
+        if value > 0xFFFF {
+            return None;
+        }
+        CP1251_HIGH.iter().position(|&code| code != 0xFFFD && code as u32 == value)
+            .map(|index| index as u8 + 0x80)
+    }
+}
+
+/// Byte-stream adapter over the HAL's polling SDMMC block API.
+/// Writes are deliberately rejected: this browser is read-only.
+struct SdCardStream {
+    sdmmc: Sdmmc<pac::SDMMC1, SdCard>,
+    partition_start: u32,
+    length: u64,
+    position: u64,
+}
+
+impl SdCardStream {
+    fn new(mut sdmmc: Sdmmc<pac::SDMMC1, SdCard>) -> Self {
+        let card_length = sdmmc.card().map(|card| card.size()).unwrap_or(0);
+        let mut sector0 = [0u8; SECTOR_SIZE];
+        let mut partition_start = 0u32;
+        let mut length = card_length;
+
+        if sdmmc.read_block(0, &mut sector0).is_ok()
+            && sector0[510] == 0x55
+            && sector0[511] == 0xAA
+        {
+            let bytes_per_sector = u16::from_le_bytes([sector0[11], sector0[12]]);
+            let sectors_per_cluster = sector0[13];
+            let looks_like_bpb = bytes_per_sector == SECTOR_SIZE as u16
+                && sectors_per_cluster.is_power_of_two()
+                && sectors_per_cluster != 0
+                && u16::from_le_bytes([sector0[14], sector0[15]]) != 0
+                && sector0[16] != 0;
+
+            if !looks_like_bpb {
+                // Standard MBR partition table. Prefer the first FAT partition.
+                for index in 0..4 {
+                    let offset = 446 + index * 16;
+                    let kind = sector0[offset + 4];
+                    if matches!(kind, 0x01 | 0x04 | 0x06 | 0x0B | 0x0C | 0x0E) {
+                        let start = u32::from_le_bytes([
+                            sector0[offset + 8], sector0[offset + 9],
+                            sector0[offset + 10], sector0[offset + 11],
+                        ]);
+                        let sectors = u32::from_le_bytes([
+                            sector0[offset + 12], sector0[offset + 13],
+                            sector0[offset + 14], sector0[offset + 15],
+                        ]);
+                        if sectors != 0 {
+                            partition_start = start;
+                            length = u64::from(sectors) * SECTOR_SIZE as u64;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        Self { sdmmc, partition_start, length, position: 0 }
+    }
+}
+
+impl IoBase for SdCardStream {
+    type Error = ();
+}
+
+impl FatRead for SdCardStream {
+    fn read(&mut self, buffer: &mut [u8]) -> Result<usize, Self::Error> {
+        if buffer.is_empty() || self.position >= self.length {
+            return Ok(0);
+        }
+
+        let available = (self.length - self.position).min(buffer.len() as u64) as usize;
+        let mut completed = 0usize;
+
+        while completed < available {
+            let sector = self.partition_start
+                .checked_add((self.position / SECTOR_SIZE as u64) as u32)
+                .ok_or(())?;
+            let offset = (self.position % SECTOR_SIZE as u64) as usize;
+            let remaining = available - completed;
+
+            if offset == 0 && remaining >= SECTOR_SIZE {
+                let blocks = remaining / SECTOR_SIZE;
+                let bytes = blocks * SECTOR_SIZE;
+                self.sdmmc.read_blocks(
+                    sector,
+                    &mut buffer[completed..completed + bytes],
+                ).map_err(|_| ())?;
+                self.position += bytes as u64;
+                completed += bytes;
+            } else {
+                let mut sector_buffer = [0u8; SECTOR_SIZE];
+                self.sdmmc.read_block(sector, &mut sector_buffer).map_err(|_| ())?;
+                let count = (SECTOR_SIZE - offset).min(remaining);
+                buffer[completed..completed + count]
+                    .copy_from_slice(&sector_buffer[offset..offset + count]);
+                self.position += count as u64;
+                completed += count;
+            }
+        }
+
+        Ok(completed)
+    }
+}
+
+impl FatWrite for SdCardStream {
+    fn write(&mut self, _buffer: &[u8]) -> Result<usize, Self::Error> {
+        Err(())
+    }
+
+    fn flush(&mut self) -> Result<(), Self::Error> {
+        Ok(())
+    }
+}
+
+impl FatSeek for SdCardStream {
+    fn seek(&mut self, position: SeekFrom) -> Result<u64, Self::Error> {
+        let target = match position {
+            SeekFrom::Start(offset) => offset,
+            SeekFrom::Current(offset) => self.position.checked_add_signed(offset as i128).ok_or(())?,
+            SeekFrom::End(offset) => self.length.checked_add_signed(offset as i128).ok_or(())?,
+        };
+        if target > self.length {
+            return Err(());
+        }
+        self.position = target;
+        Ok(target)
+    }
+}
+
+type FatFileSystem =
+    fatfs::FileSystem<SdCardStream, fatfs::DefaultTimeProvider, Cp1251Converter>;
+
+#[derive(Clone, Copy, Default)]
+struct PathComponent {
+    start: u16,
+    len: u16,
+}
+
+pub(crate) struct Browser {
+    filesystem: Option<FatFileSystem>,
+    path: [u16; MAX_PATH_UNITS],
+    components: [PathComponent; MAX_DEPTH],
+    path_len: usize,
     depth: usize,
     selected: usize,
     scroll: usize,
     entry_count: usize,
 }
 
-impl<D: embedded_sdmmc::BlockDevice> Browser<D> {
-    pub(crate) fn new(block_device: D) -> Self {
+impl Browser {
+    pub(crate) fn new(sdmmc: Sdmmc<pac::SDMMC1, SdCard>) -> Self {
+        let stream = SdCardStream::new(sdmmc);
+        let filesystem = fatfs::FileSystem::new(
+            stream,
+            fatfs::FsOptions::new().oem_cp_converter(Cp1251Converter),
+        ).ok();
+
         Self {
-            controller: Controller::new(block_device, CardTime),
-            path: core::array::from_fn(|_| ShortFileName::this_dir()),
+            filesystem,
+            path: [0; MAX_PATH_UNITS],
+            components: [PathComponent::default(); MAX_DEPTH],
+            path_len: 0,
             depth: 0,
             selected: 0,
             scroll: 0,
             entry_count: 0,
         }
+    }
+
+    fn component_as_utf8<'a>(
+        &self,
+        index: usize,
+        buffer: &'a mut [u8; MAX_PATH_UNITS * 3],
+    ) -> Option<&'a str> {
+        let component = *self.components.get(index)?;
+        let start = component.start as usize;
+        let end = start.checked_add(component.len as usize)?;
+        let units = self.path.get(start..end)?;
+        let mut length = 0usize;
+
+        for decoded in char::decode_utf16(units.iter().copied()) {
+            let character = decoded.ok()?;
+            let mut encoded = [0u8; 4];
+            let bytes = character.encode_utf8(&mut encoded).as_bytes();
+            if length + bytes.len() > buffer.len() {
+                return None;
+            }
+            buffer[length..length + bytes.len()].copy_from_slice(bytes);
+            length += bytes.len();
+        }
+
+        core::str::from_utf8(&buffer[..length]).ok()
+    }
+
+    fn selected_directory_name(&self) -> Option<([u16; MAX_PATH_UNITS], usize)> {
+        let filesystem = self.filesystem.as_ref()?;
+        let mut directory = filesystem.root_dir();
+        let mut name_buffer = [0u8; MAX_PATH_UNITS * 3];
+
+        for index in 0..self.depth {
+            let name = self.component_as_utf8(index, &mut name_buffer)?;
+            directory = directory.open_dir(name).ok()?;
+        }
+
+        let mut visible_index = 0usize;
+        for item in directory.iter() {
+            let entry = item.ok()?;
+            let short = entry.short_file_name_as_bytes();
+            if short == b"." || short == b".." {
+                continue;
+            }
+            if visible_index == self.selected {
+                if !entry.is_dir() {
+                    return None;
+                }
+                let mut units = [0u16; MAX_PATH_UNITS];
+                let length = if let Some(long_name) = entry.long_file_name_as_ucs2_units() {
+                    if long_name.len() > units.len() {
+                        return None;
+                    }
+                    units[..long_name.len()].copy_from_slice(long_name);
+                    long_name.len()
+                } else {
+                    let short_name = entry.short_file_name_as_bytes();
+                    if short_name.len() > units.len() {
+                        return None;
+                    }
+                    for (dst, byte) in units.iter_mut().zip(short_name.iter().copied()) {
+                        *dst = cp1251_decode(byte) as u16;
+                    }
+                    short_name.len()
+                };
+                return Some((units, length));
+            }
+            visible_index += 1;
+        }
+        None
+    }
+
+    fn push_path_component(&mut self, units: &[u16]) {
+        if self.depth >= MAX_DEPTH || units.is_empty()
+            || self.path_len + units.len() > MAX_PATH_UNITS
+        {
+            return;
+        }
+        let component = PathComponent {
+            start: self.path_len as u16,
+            len: units.len() as u16,
+        };
+        self.path[self.path_len..self.path_len + units.len()].copy_from_slice(units);
+        self.path_len += units.len();
+        self.components[self.depth] = component;
+        self.depth += 1;
+        self.selected = 0;
+        self.scroll = 0;
     }
 
     pub(crate) fn draw(&mut self) {
@@ -54,88 +329,83 @@ impl<D: embedded_sdmmc::BlockDevice> Browser<D> {
         let mut column = 24;
         write(8, column, b"/", WHITE, HEADER);
         column += 1;
-        for i in 0..self.depth {
-            if column >= 140 { break; }
-            let name = self.path[i].clone();
-            column += write_short_name(8, column, &name, WHITE, HEADER);
-            if i + 1 < self.depth && column < 140 {
+        for index in 0..self.depth {
+            let component = self.components[index];
+            let start = component.start as usize;
+            let end = start + component.len as usize;
+            column += write_ucs2(8, column, &self.path[start..end], WHITE, HEADER);
+            if index + 1 < self.depth && column < 140 {
                 write(8, column, b"/", MUTED, HEADER);
                 column += 1;
             }
+            if column >= 140 { break; }
         }
         write(10, 18, b"NAME", MUTED, PANEL_ALT);
         write(10, 132, b"SIZE", MUTED, PANEL_ALT);
 
-        let result: Result<(usize, usize), embedded_sdmmc::Error<D::Error>> = (|| {
-            let volume = self.controller.get_volume(VolumeIdx(0))?;
-            let mut directory = self.controller.open_root_dir(&volume)?;
-            for i in 0..self.depth {
-                let mut name_buffer = [0u8; 26];
-                let name = short_name_latin1(&self.path[i], &mut name_buffer)
-                    .ok_or(embedded_sdmmc::Error::FileNotFound)?;
-                let child = self.controller.open_dir(&volume, &directory, name)?;
-                self.controller.close_dir(&volume, directory);
-                directory = child;
+        let result: Result<(usize, usize), fatfs::Error<()>> = (|| {
+            let filesystem = self.filesystem.as_ref().ok_or(fatfs::Error::CorruptedFileSystem)?;
+            let mut directory = filesystem.root_dir();
+            let mut name_buffer = [0u8; MAX_PATH_UNITS * 3];
+
+            for index in 0..self.depth {
+                let name = self.component_as_utf8(index, &mut name_buffer)
+                    .ok_or(fatfs::Error::InvalidInput)?;
+                directory = directory.open_dir(name)?;
             }
 
             let mut count = 0usize;
             let mut files = 0usize;
             let mut directories = 0usize;
-            let scroll = self.scroll;
-            let selected = self.selected;
-            self.controller.iterate_dir(&volume, &directory, |entry| {
-                if is_dot_entry(entry) { return; }
+            for item in directory.iter() {
+                let entry = item?;
+                let short = entry.short_file_name_as_bytes();
+                if short == b"." || short == b".." { continue; }
+
                 let index = count;
                 count += 1;
-                let is_dir = entry.attributes.is_directory();
-                if is_dir { directories += 1; } else { files += 1; }
-                if index < scroll || index >= scroll + VISIBLE_ENTRIES { return; }
+                if entry.is_dir() { directories += 1; } else { files += 1; }
+                if index < self.scroll || index >= self.scroll + VISIBLE_ENTRIES { continue; }
 
-                let row = FIRST_ENTRY_ROW + index - scroll;
-                let active = index == selected;
-                let background = if active { SELECTED_BG } else if row & 1 == 0 { PANEL } else { PANEL_ALT };
+                let row = FIRST_ENTRY_ROW + index - self.scroll;
+                let active = index == self.selected;
+                let background = if active { SELECTED_BG }
+                    else if row & 1 == 0 { PANEL } else { PANEL_ALT };
                 fill_row(row, LEFT + 2, RIGHT - LEFT - 4, background);
-                write(row, 18, if is_dir { b">" } else { b" " }, if is_dir { CYAN } else { MUTED }, background);
-                write_short_name(row, 21, &entry.name, WHITE, background);
+                write(row, 18, if entry.is_dir() { b">" } else { b" " },
+                    if entry.is_dir() { CYAN } else { MUTED }, background);
+                write_entry_name(
+                    row, 21,
+                    entry.long_file_name_as_ucs2_units(),
+                    entry.short_file_name_as_bytes(),
+                    WHITE, background,
+                );
 
-                if !is_dir {
-                    let mut digits = [b' '; 10];
-                    let mut value = entry.size;
-                    let mut cursor = digits.len();
-                    if value == 0 { cursor -= 1; digits[cursor] = b'0'; }
-                    else {
-                        while value != 0 && cursor != 0 {
-                            cursor -= 1;
-                            digits[cursor] = b'0' + (value % 10) as u8;
-                            value /= 10;
-                        }
-                    }
-                    let len = digits.len() - cursor;
-                    write(row, 137 - len, &digits[cursor..], WHITE, background);
+                if !entry.is_dir() {
+                    write_u64(row, 137, entry.len(), WHITE, background);
                 } else {
                     write(row, 136, b"<DIR>", CYAN, background);
                 }
-            })?;
-            self.controller.close_dir(&volume, directory);
+            }
             Ok((count, files + directories))
         })();
 
         match result {
             Ok((count, total)) => {
                 self.entry_count = count;
-                if self.entry_count == 0 { self.selected = 0; self.scroll = 0; }
-                else if self.selected >= self.entry_count { self.selected = self.entry_count - 1; }
+                if count == 0 { self.selected = 0; self.scroll = 0; }
+                else if self.selected >= count { self.selected = count - 1; }
                 if total == 0 { write(20, 48, b"DIRECTORY IS EMPTY", MUTED, PANEL); }
                 write(38, 18, b"ITEMS", MUTED, HEADER);
                 write_decimal(38, 24, count, CYAN, HEADER);
                 write(40, 18, b"UP/DOWN SELECT   ENTER OPEN FOLDER   ESC BACK", WHITE, HEADER);
-                write(41, 18, b"FILES ARE NOT OPENED", AMBER, HEADER);
+                write(41, 18, b"FILES ARE NOT OPENED  /  READ ONLY", AMBER, HEADER);
             }
             Err(_) => {
                 self.entry_count = 0;
                 self.selected = 0;
                 self.scroll = 0;
-                write(18, 34, b"UNABLE TO READ DIRECTORY", RED, PANEL);
+                write(18, 34, b"UNABLE TO READ FAT DIRECTORY", RED, PANEL);
                 write(40, 18, b"SDMMC1  /  READ ONLY", MUTED, HEADER);
             }
         }
@@ -152,18 +422,15 @@ impl<D: embedded_sdmmc::BlockDevice> Browser<D> {
             crate::ps2_keyboard::KEY_ESCAPE | crate::ps2_keyboard::KEY_LEFT => {
                 if self.depth > 0 {
                     self.depth -= 1;
+                    let component = self.components[self.depth];
+                    self.path_len = component.start as usize;
                     self.selected = 0;
                     self.scroll = 0;
                 }
             }
             crate::ps2_keyboard::KEY_ENTER | crate::ps2_keyboard::KEY_RIGHT => {
-                if self.depth < MAX_DEPTH {
-                    if let Some(name) = self.selected_directory() {
-                        self.path[self.depth] = name;
-                        self.depth += 1;
-                        self.selected = 0;
-                        self.scroll = 0;
-                    }
+                if let Some((units, length)) = self.selected_directory_name() {
+                    self.push_path_component(&units[..length]);
                 }
             }
             _ => return,
@@ -174,85 +441,52 @@ impl<D: embedded_sdmmc::BlockDevice> Browser<D> {
         }
         self.draw();
     }
-
-    fn selected_directory(&mut self) -> Option<ShortFileName> {
-        let volume = self.controller.get_volume(VolumeIdx(0)).ok()?;
-        let mut directory = self.controller.open_root_dir(&volume).ok()?;
-        for i in 0..self.depth {
-            let mut name_buffer = [0u8; 26];
-            let name = short_name_latin1(&self.path[i], &mut name_buffer)?;
-            let child = self.controller.open_dir(&volume, &directory, name).ok()?;
-            self.controller.close_dir(&volume, directory);
-            directory = child;
-        }
-        let mut index = 0usize;
-        let mut selected = None;
-        let _ = self.controller.iterate_dir(&volume, &directory, |entry| {
-            if !is_dot_entry(entry) {
-                if index == self.selected && entry.attributes.is_directory() {
-                    selected = Some(entry.name.clone());
-                }
-                index += 1;
-            }
-        });
-        self.controller.close_dir(&volume, directory);
-        selected
-    }
 }
 
-fn draw_frame() {
-    for row in 3..42 { fill_row(row, LEFT, RIGHT - LEFT, PANEL); }
-    for row in 3..10 { fill_row(row, LEFT, RIGHT - LEFT, HEADER); }
-    fill_row(10, LEFT + 2, RIGHT - LEFT - 4, PANEL_ALT);
-    for row in 36..41 { fill_row(row, LEFT, RIGHT - LEFT, HEADER); }
-    fill_row(2, LEFT, RIGHT - LEFT, CYAN);
-    fill_row(42, LEFT, RIGHT - LEFT, CYAN);
+fn cp1251_decode(byte: u8) -> char {
+    if byte < 0x80 { char::from(byte) }
+    else { char::from_u32(CP1251_HIGH[(byte - 0x80) as usize] as u32).unwrap_or('\u{FFFD}') }
 }
 
-fn is_dot_entry(entry: &embedded_sdmmc::DirEntry) -> bool {
-    let base = entry.name.base_name();
-    base == b"." || base == b".."
+fn cp1251_encode(character: char) -> Option<u8> {
+    let value = character as u32;
+    if value < 0x80 { return Some(value as u8); }
+    if value > 0xFFFF { return None; }
+    CP1251_HIGH.iter().position(|&code| code != 0xFFFD && code as u32 == value)
+        .map(|index| index as u8 + 0x80)
 }
 
-fn short_name_latin1<'a>(name: &ShortFileName, buffer: &'a mut [u8; 26]) -> Option<&'a str> {
-    let mut len = 0usize;
-    for byte in name.base_name().iter().copied() {
-        if byte == b' ' { break; }
-        let mut encoded = [0u8; 4];
-        let text = char::from(byte).encode_utf8(&mut encoded);
-        buffer[len..len + text.len()].copy_from_slice(text.as_bytes());
-        len += text.len();
-    }
-    if name.extension().iter().any(|b| *b != b' ') {
-        buffer[len] = b'.';
-        len += 1;
-        for byte in name.extension().iter().copied() {
-            if byte == b' ' { break; }
-            let mut encoded = [0u8; 4];
-            let text = char::from(byte).encode_utf8(&mut encoded);
-            buffer[len..len + text.len()].copy_from_slice(text.as_bytes());
-            len += text.len();
-        }
-    }
-    core::str::from_utf8(&buffer[..len]).ok()
-}
-
-fn write_short_name(row: usize, column: usize, name: &ShortFileName, foreground: u16, background: u16) -> usize {
+fn write_ucs2(row: usize, column: usize, units: &[u16], foreground: u16, background: u16) -> usize {
     let mut col = column;
-    for byte in name.base_name().iter().copied() {
-        if byte == b' ' { break; }
-        col += write_cp1251(row, col, byte, foreground, background);
-    }
-    let extension = name.extension();
-    if !extension.is_empty() && extension.iter().any(|b| *b != b' ') {
-        write(row, col, b".", foreground, background);
-        col += 1;
-        for byte in extension.iter().copied() {
-            if byte == b' ' { break; }
-            col += write_cp1251(row, col, byte, foreground, background);
+    for decoded in char::decode_utf16(units.iter().copied()) {
+        match decoded.ok().and_then(cp1251_encode) {
+            Some(byte) => col += write_cp1251(row, col, byte, foreground, background),
+            None => {
+                write(row, col, b"??", foreground, background);
+                col += 2;
+            }
         }
     }
     col - column
+}
+
+fn write_entry_name(
+    row: usize,
+    column: usize,
+    long_name: Option<&[u16]>,
+    short_name: &[u8],
+    foreground: u16,
+    background: u16,
+) -> usize {
+    if let Some(long_name) = long_name {
+        write_ucs2(row, column, long_name, foreground, background)
+    } else {
+        let mut col = column;
+        for byte in short_name.iter().copied() {
+            col += write_cp1251(row, col, byte, foreground, background);
+        }
+        col - column
+    }
 }
 
 fn write_cp1251(row: usize, column: usize, byte: u8, foreground: u16, background: u16) -> usize {
@@ -263,6 +497,30 @@ fn write_cp1251(row: usize, column: usize, byte: u8, foreground: u16, background
         write(row, column, &[byte], foreground, background);
         1
     }
+}
+
+fn write_u64(row: usize, column: usize, mut value: u64, foreground: u16, background: u16) {
+    let mut digits = [b' '; 20];
+    let mut cursor = digits.len();
+    if value == 0 { cursor -= 1; digits[cursor] = b'0'; }
+    else {
+        while value != 0 && cursor != 0 {
+            cursor -= 1;
+            digits[cursor] = b'0' + (value % 10) as u8;
+            value /= 10;
+        }
+    }
+    let length = digits.len() - cursor;
+    write(row, column.saturating_sub(length), &digits[cursor..], foreground, background);
+}
+
+fn draw_frame() {
+    for row in 3..42 { fill_row(row, LEFT, RIGHT - LEFT, PANEL); }
+    for row in 3..10 { fill_row(row, LEFT, RIGHT - LEFT, HEADER); }
+    fill_row(10, LEFT + 2, RIGHT - LEFT - 4, PANEL_ALT);
+    for row in 36..41 { fill_row(row, LEFT, RIGHT - LEFT, HEADER); }
+    fill_row(2, LEFT, RIGHT - LEFT, CYAN);
+    fill_row(42, LEFT, RIGHT - LEFT, CYAN);
 }
 
 fn write_decimal(row: usize, column: usize, mut value: usize, foreground: u16, background: u16) {
