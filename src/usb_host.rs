@@ -103,13 +103,9 @@ fn configure_usb_hs_host_pins() {
     rcc.ahb4enr.modify(|r, w| unsafe { w.bits(r.bits() | (1 << 1)) });
     let _ = rcc.ahb4enr.read();
     let gpiob = unsafe { &*pac::GPIOB::ptr() };
-    // PB13 = OTG_HS_VBUS (dedicated input: analog mode), PB14 = DM,
-    // PB15 = DP (AF12). The VBUS pin is distinct from the connector's +5 V supply.
+    // PB14 = DM, PB15 = DP (AF12). PB13 VBUS sensing is unused. 
     gpiob.moder.modify(|r, w| unsafe {
-        w.bits(
-            (r.bits() & !((0b11 << 26) | (0b11 << 28) | (0b11 << 30)))
-                | (0b11 << 26) | (0b10 << 28) | (0b10 << 30)
-        )
+        w.bits((r.bits() & !((0b11 << 28) | (0b11 << 30))) | (0b10 << 28) | (0b10 << 30))
     });
     gpiob.otyper.modify(|r, w| unsafe { w.bits(r.bits() & !((1 << 14) | (1 << 15))) });
     gpiob.ospeedr.modify(|r, w| unsafe { w.bits((r.bits() & !((0b11 << 28) | (0b11 << 30))) | (0b11 << 28) | (0b11 << 30)) });
