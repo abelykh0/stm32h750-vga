@@ -109,7 +109,7 @@ fn match_stm32_fs_phy_host_speed(source: &mut String) {
         *source = source.replace(old_patch, new_patch);
     } else {
         let target = "  // configure a fixed-allocated fifo scheme";
-        const count = source.matches(target).count();
+        let count = source.matches(target).count();
         assert_eq!(count, 1, "expected one DWC2 host FIFO initialization point, found {count}");
         *source = source.replacen(target, &format!("{}{}", new_patch, target), 1);
     }
