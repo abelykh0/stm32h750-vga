@@ -119,6 +119,22 @@ fn configure_host_without_vbus_sensing(source: &mut String) {
     }
 }
 
+fn enable_stm32h7_otg_hs_controller(tinyusb: &Path) {
+    // TinyUSB's STM32H7 port currently exposes OTG_FS as rhport 0 only.
+    // H750 also has USB1_OTG_HS; expose it as rhport 1 so both DWC2 cores
+    // are present in the controller table.
+    let path = tinyusb.join("src/portable/synopsys/dwc2/dwc2_stm32.h");
+    let mut source = fs::read_to_string(&path).expect("failed to read TinyUSB STM32 DWC2 port header");
+    let target = "  // NOTE: H7 with only 1 USB port: H72x / H73x / H7Ax / H7Bx";
+    let patch = "  // STM32H750: expose OTG_HS1 as TinyUSB root port 1; OTG_FS remains root port 0.\n  #if defined(USB2_OTG_FS)\n    #define USB_OTG_HS_PERIPH_BASE USB1_OTG_HS_PERIPH_BASE\n  #endif\n\n  // NOTE: H7 with only 1 USB port: H72x / H73x / H7Ax / H7Bx";
+    if !source.contains("STM32H750: expose OTG_HS1 as TinyUSB root port 1") {
+        let count = source.matches(target).count();
+        assert_eq!(count, 1, "expected one STM32H7 TinyUSB port mapping point, found {count}");
+        source = source.replacen(target, patch, 1);
+        fs::write(path, source).expect("failed to enable STM32H750 OTG_HS controller in TinyUSB");
+    }
+}
+
 fn instrument_tinyusb_hcd(tinyusb: &Path) {
     let path = tinyusb.join("src/portable/synopsys/dwc2/hcd_dwc2.c");
     let mut source = fs::read_to_string(&path).expect("failed to read TinyUSB DWC2 host source");
@@ -333,7 +349,7 @@ fn main() {
         &cmsis_device,
     );
 
-    // Keep role-specific diagnostics out of the inactive TinyUSB driver.
+    enable_stm32h7_otg_hs_controller(&tinyusb);\n\n    // Keep role-specific diagnostics out of the inactive TinyUSB driver.
     if usb_device_test {
         instrument_tinyusb_dcd(&tinyusb);
     } else {
