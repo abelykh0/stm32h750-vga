@@ -99,16 +99,21 @@ fn match_stm32_fs_phy_host_speed(source: &mut String) {
     }
 }
 
-fn force_host_vbus_valid_before_port_power(source: &mut String) {
-    // The override must be active before TinyUSB sets HPRT.PPWR below.
-    // This bypasses the PHY VBUS-valid comparator without enabling VBUS sensing.
+fn configure_host_without_vbus_sensing(source: &mut String) {
+    // HNP/SRP are disabled and GCCFG.VBDEN is clear. RM0433 says the VBUS
+    // sense pin is not required in this fixed-host configuration; do not
+    // force either A-session-valid or VBUS-valid through GOTGCTL.
+    source = &mut source.replace(
+        "  // Fixed-VBUS board: force the DWC2 VBUS-valid input before port power.\\n  dwc2->gotgctl |= (1u << 2) | (1u << 3); // VBVALOEN | VBVALOVAL",
+        "",
+    );
     let target = "  stm32_usb_host_diag(14);";
-    if !source.contains("VBVALOEN | VBVALOVAL") {
+    if !source.contains("No VBUS sensing: leave DWC2 session overrides disabled") {
         let count = source.matches(target).count();
-        assert_eq!(count, 1, "expected one host-mode transition point for VBUS-valid override, found {count}");
+        assert_eq!(count, 1, "expected one host-mode transition point for VBUS configuration, found {count}");
         *source = source.replacen(
             target,
-            "  stm32_usb_host_diag(14);\n  // Fixed-VBUS board: force the DWC2 VBUS-valid input before port power.\n  dwc2->gotgctl |= (1u << 2) | (1u << 3); // VBVALOEN | VBVALOVAL",
+            "  stm32_usb_host_diag(14);\\n  // No VBUS sensing: leave DWC2 session overrides disabled.\\n  dwc2->gotgctl &= ~((1u << 2) | (1u << 3) | (1u << 4) | (1u << 5)); // VBVALOEN/OVAL, AVALOEN/OVAL",
             1,
         );
     }
@@ -123,7 +128,7 @@ fn instrument_tinyusb_hcd(tinyusb: &Path) {
         enable_stm32_fs_phy_after_core_reset(&mut source);
         restart_stm32_fs_phy_clock(&mut source);
         match_stm32_fs_phy_host_speed(&mut source);
-        force_host_vbus_valid_before_port_power(&mut source);
+        configure_host_without_vbus_sensing(&mut source);
         fs::write(path, source).expect("failed to normalize TinyUSB DWC2 host source");
         return;
     }
@@ -161,7 +166,7 @@ fn instrument_tinyusb_hcd(tinyusb: &Path) {
     enable_stm32_fs_phy_after_core_reset(&mut source);
     restart_stm32_fs_phy_clock(&mut source);
     match_stm32_fs_phy_host_speed(&mut source);
-    force_host_vbus_valid_before_port_power(&mut source);
+    configure_host_without_vbus_sensing(&mut source);
     fs::write(path, source).expect("failed to write instrumented TinyUSB DWC2 host source");
 }
 
