@@ -245,10 +245,10 @@ pub fn init(
         ccdr.peripheral.SDMMC1,
         &ccdr.clocks,
     );
-    // Initialize the card once, then keep the owned block device alive
-    // in the foreground file-browser state.
+    // Initialize the card once, then pass the controller to the foreground
+    // FAT filesystem adapter.
     let _card_init = sdmmc.init(2.MHz());
-    let block_device = sdmmc;
+    let sdmmc = sdmmc;
 
     // PE3 is the board LED
     let led = gpioe.pe3.into_push_pull_output();
@@ -331,7 +331,7 @@ pub fn init(
         cortex_m::peripheral::NVIC::unmask(pac::Interrupt::LTDC);
     }
 
-    (led, block_device)
+    (led, sdmmc)
 }
 
 
