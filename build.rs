@@ -197,11 +197,12 @@ fn instrument_tinyusb_hcd(tinyusb: &Path) {
 }
 
 
-fn instrument_tinyusb_dcd(tinyusb: &Path) {
+fn instrument_tinyusb_dcd(tinyusb: &Path, hs_device_test: bool) {
+    let gccfg_register = if hs_device_test { "USB1_OTG_HS->GCCFG" } else { "USB2_OTG_FS->GCCFG" };
     let path = tinyusb.join("src/portable/synopsys/dwc2/dcd_dwc2.c");
     let mut source = fs::read_to_string(&path).expect("failed to read TinyUSB DWC2 device source");
     // Normalize older generated instrumentation when Cargo reuses OUT_DIR.
-    source = source.replace("dwc2->gccfg", "USB2_OTG_FS->GCCFG");
+    source = source.replace("dwc2->gccfg", gccfg_register);
     source = source.replace(
         "dwc2->grxfsiz, dwc2->gusbcfg, dwc2->stm32_gccfg, dwc2->gotgctl,",
         "dwc2->grxfsiz, dwc2->gusbcfg, dwc2->gotgctl,",
@@ -337,8 +338,12 @@ fn main() {
     println!("cargo:rerun-if-changed=csrc/usb_host/system_clock.h");
     println!("cargo:rerun-if-changed=csrc/usb_device/tusb_port.c");
     println!("cargo:rerun-if-env-changed=CARGO_FEATURE_USB_DEVICE_TEST");
+    println!("cargo:rerun-if-env-changed=CARGO_FEATURE_USB_HS_DEVICE_TEST");
 
-    let usb_device_test = env::var_os("CARGO_FEATURE_USB_DEVICE_TEST").is_some();
+    let usb_fs_device_test = env::var_os("CARGO_FEATURE_USB_DEVICE_TEST").is_some();
+    let usb_hs_device_test = env::var_os("CARGO_FEATURE_USB_HS_DEVICE_TEST").is_some();
+    assert!(!(usb_fs_device_test && usb_hs_device_test), "select only one USB device test feature");
+    let usb_device_test = usb_fs_device_test || usb_hs_device_test;
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR not set"));
     let deps = out_dir.join("usb-deps");
     fs::create_dir_all(&deps).expect("failed to create USB dependency directory");
@@ -363,7 +368,12 @@ fn main() {
 
     // Keep role-specific diagnostics out of the inactive TinyUSB driver.
     if usb_device_test {
-        instrument_tinyusb_dcd(&tinyusb);
+        if usb_hs_device_test {
+            // Keep the existing DCD instrumentation but read GCCFG from OTG_HS1.
+            instrument_tinyusb_dcd(&tinyusb, true);
+        } else {
+            instrument_tinyusb_dcd(&tinyusb, false);
+        }
     } else {
         instrument_tinyusb_hcd(&tinyusb);
     }
@@ -398,6 +408,7 @@ fn main() {
     if usb_device_test {
         build
             .define("USB_DEVICE_TEST", None)
+            .define_if(usb_hs_device_test, "USB_HS_DEVICE_TEST", None)
             .file(tinyusb.join("src/device/usbd.c"))
             .file(tinyusb.join("src/class/cdc/cdc_device.c"))
             .file(tinyusb.join("src/portable/synopsys/dwc2/dwc2_common.c"))
