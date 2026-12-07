@@ -84,6 +84,7 @@ impl<D: embedded_sdmmc::BlockDevice> Browser<D> {
             let scroll = self.scroll;
             let selected = self.selected;
             self.controller.iterate_dir(&volume, &directory, |entry| {
+                if is_dot_entry(entry) { return; }
                 let index = count;
                 count += 1;
                 let is_dir = entry.attributes.is_directory();
@@ -184,10 +185,12 @@ impl<D: embedded_sdmmc::BlockDevice> Browser<D> {
         let mut index = 0usize;
         let mut selected = None;
         let _ = self.controller.iterate_dir(&volume, &directory, |entry| {
-            if index == self.selected && entry.attributes.is_directory() {
-                selected = Some(entry.name.clone());
+            if !is_dot_entry(entry) {
+                if index == self.selected && entry.attributes.is_directory() {
+                    selected = Some(entry.name.clone());
+                }
+                index += 1;
             }
-            index += 1;
         });
         self.controller.close_dir(&volume, directory);
         selected
@@ -201,6 +204,11 @@ fn draw_frame() {
     for row in 36..41 { fill_row(row, LEFT, RIGHT - LEFT, HEADER); }
     fill_row(2, LEFT, RIGHT - LEFT, CYAN);
     fill_row(42, LEFT, RIGHT - LEFT, CYAN);
+}
+
+fn is_dot_entry(entry: &embedded_sdmmc::DirEntry) -> bool {
+    let base = entry.name.base_name();
+    base == b"." || base == b".."
 }
 
 fn short_name_latin1<'a>(name: &ShortFileName, buffer: &'a mut [u8; 26]) -> Option<&'a str> {
