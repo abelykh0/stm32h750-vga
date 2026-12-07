@@ -19,10 +19,10 @@ bool stm32_usb_host_init(void) {
   };
 
   stm32_usb_host_diag(8);
-  const bool initialized = tuh_rhport_init(0, &rh_init);
+  const bool initialized = tuh_rhport_init(1, &rh_init);
   if (initialized) {
     // TinyUSB has completed host initialization and enabled the root port.
-    // The VBUS-valid override is applied earlier, before HPRT.PPWR, in build.rs.
+    // Host root port 1 is the STM32H750 OTG_HS1 controller.
     stm32_usb_host_diag(9);
   }
   return initialized;
@@ -31,7 +31,7 @@ bool stm32_usb_host_init(void) {
 // Bit 0: physical root-port connection; bit 1: enumeration reached
 // TinyUSB's default device address (before configuration/mount).
 uint32_t stm32_usb_host_gintsts(void) {
-  return DWC2_REG(0)->gintsts;
+  return DWC2_REG(1)->gintsts;
 }
 
 uint32_t stm32_usb_host_hprt(void) {
@@ -67,19 +67,19 @@ uint32_t stm32_usb_host_ghwcfg2(void) {
 }
 
 uint8_t stm32_usb_host_port_state(void) {
-  uint8_t state = hcd_port_connect_status(0) ? 0x01u : 0u;
-  if (tuh_connected(0)) {
+  uint8_t state = hcd_port_connect_status(1) ? 0x01u : 0u;
+  if (tuh_connected(1)) {
     state |= 0x02u;
   }
   return state;
 }
 
 void stm32_usb_host_task(void) {
-  tuh_task_ext(0, false);
+  tuh_task_ext(1, false);
 }
 
 void stm32_usb_host_irq(void) {
-  hcd_int_handler(0, true);
+  hcd_int_handler(1, true);
 }
 
 uint8_t stm32_usb_hid_interface_protocol(uint8_t dev_addr, uint8_t instance) {
