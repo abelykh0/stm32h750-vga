@@ -41,7 +41,7 @@ fn configure_usb_fs_host_pins() {
 }
 
 pub(crate) fn init(nvic: &mut NVIC) -> bool {
-    crate::sdcard::show_usb_hal_host_status(0, 0, false, 0, 0);
+    crate::sdcard::show_usb_hal_host_status(4, 0, false, 0, 0);
 
     let pwr = unsafe { &*pac::PWR::ptr() };
     pwr.cr3.modify(|_, w| w.usb33den().set_bit());
@@ -54,7 +54,7 @@ pub(crate) fn init(nvic: &mut NVIC) -> bool {
         core::hint::spin_loop();
     }
     if !supply_ready {
-        crate::sdcard::show_usb_hal_host_status(0, 0, false, 0, 0);
+        crate::sdcard::show_usb_hal_host_status(3, 0, false, 0, 0);
         return false;
     }
 
