@@ -3,16 +3,22 @@
 //! The foreground loop mirrors the reference PS2_PROCESS(): latch DATA while
 //! CLK is low and consume it once when CLK returns high. No extra IRQ or timer.
 
-use core::sync::atomic::{AtomicU8, Ordering};
+use core::sync::atomic::{AtomicU8, AtomicU16, Ordering};
 use stm32h7xx_hal::pac;
 
 const CLK_PIN: u32 = 1 << 15;
 const DATA_PIN: u32 = 1 << 14;
 const QUEUE_CAPACITY: u8 = 16;
+pub(crate) const KEY_UP: u16 = 0x100;
+pub(crate) const KEY_DOWN: u16 = 0x101;
+pub(crate) const KEY_LEFT: u16 = 0x102;
+pub(crate) const KEY_RIGHT: u16 = 0x103;
+pub(crate) const KEY_ENTER: u16 = 0x104;
+pub(crate) const KEY_ESCAPE: u16 = 0x105;
 const QUEUE_MASK: u8 = QUEUE_CAPACITY - 1;
 
-static KEY_QUEUE: [AtomicU8; QUEUE_CAPACITY as usize] =
-    [const { AtomicU8::new(0) }; QUEUE_CAPACITY as usize];
+static KEY_QUEUE: [AtomicU16; QUEUE_CAPACITY as usize] =
+    [const { AtomicU16::new(0) }; QUEUE_CAPACITY as usize];
 static QUEUE_HEAD: AtomicU8 = AtomicU8::new(0);
 static QUEUE_TAIL: AtomicU8 = AtomicU8::new(0);
 
@@ -80,7 +86,7 @@ pub(crate) fn init() {
 }
 
 #[inline]
-fn queue_key(key: u8) {
+fn queue_key(key: u16) {
     let head = QUEUE_HEAD.load(Ordering::Relaxed);
     let tail = QUEUE_TAIL.load(Ordering::Acquire);
     if head.wrapping_sub(tail) >= QUEUE_CAPACITY {
@@ -90,7 +96,7 @@ fn queue_key(key: u8) {
     QUEUE_HEAD.store(head.wrapping_add(1), Ordering::Release);
 }
 
-pub(crate) fn take_key_event() -> Option<u8> {
+pub(crate) fn take_key_event() -> Option<u16> {
     let tail = QUEUE_TAIL.load(Ordering::Relaxed);
     if tail == QUEUE_HEAD.load(Ordering::Acquire) {
         return None;
@@ -120,6 +126,20 @@ fn handle_scan_code(code: u8) {
 
     let extended = EXTENDED.swap(0, Ordering::Relaxed) != 0;
     let released = BREAK_CODE.swap(0, Ordering::Relaxed) != 0;
+    if released { return; }
+    if extended {
+        let navigation = match code {
+            0x75 => Some(KEY_UP),
+            0x72 => Some(KEY_DOWN),
+            0x6B => Some(KEY_LEFT),
+            0x74 => Some(KEY_RIGHT),
+            _ => None,
+        };
+        if let Some(key) = navigation { queue_key(key); }
+        return;
+    }
+    if code == 0x76 { queue_key(KEY_ESCAPE); return; }
+    if code == 0x5A { queue_key(KEY_ENTER); return; }
     if !extended {
         let lock_bit = match code {
             0x7E => 0x01, // Scroll Lock
@@ -145,10 +165,6 @@ fn handle_scan_code(code: u8) {
             return;
         }
     }
-    if released {
-        return;
-    }
-
     let shifted = SHIFT_DOWN.load(Ordering::Relaxed) != 0;
     let locks = LOCK_STATE.load(Ordering::Relaxed);
     let caps = locks & 0x04 != 0;
