@@ -126,7 +126,6 @@ fn handle_scan_code(code: u8) {
 
     let extended = EXTENDED.swap(0, Ordering::Relaxed) != 0;
     let released = BREAK_CODE.swap(0, Ordering::Relaxed) != 0;
-    if released { return; }
     if extended {
         let navigation = match code {
             0x75 => Some(KEY_UP),
@@ -135,12 +134,14 @@ fn handle_scan_code(code: u8) {
             0x74 => Some(KEY_RIGHT),
             _ => None,
         };
-        if let Some(key) = navigation { queue_key(key); }
+        if !released {
+            if let Some(key) = navigation { queue_key(key); }
+        }
         return;
     }
-    if code == 0x76 { queue_key(KEY_ESCAPE); return; }
-    if code == 0x5A { queue_key(KEY_ENTER); return; }
-    if !extended {
+    if code == 0x76 { if !released { queue_key(KEY_ESCAPE); } return; }
+    if code == 0x5A { if !released { queue_key(KEY_ENTER); } return; }
+    {
         let lock_bit = match code {
             0x7E => 0x01, // Scroll Lock
             0x77 => 0x02, // Num Lock
@@ -165,6 +166,7 @@ fn handle_scan_code(code: u8) {
             return;
         }
     }
+    if released { return; }
     let shifted = SHIFT_DOWN.load(Ordering::Relaxed) != 0;
     let locks = LOCK_STATE.load(Ordering::Relaxed);
     let caps = locks & 0x04 != 0;
