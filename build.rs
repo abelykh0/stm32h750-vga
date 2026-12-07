@@ -42,34 +42,18 @@ fn checkout_repo(url: &str, revision: &str, destination: &Path) {
     }
 }
 
-fn add_stm32_vbus_settle_delay(source: &mut String) {
-    if source.contains("tusb_time_delay_ms_api(200);") {
-        return;
-    }
-
-    let marker = "dwc2->hprt = HPRT_POWER; // turn on VBUS";
-    let count = source.matches(marker).count();
-    assert_eq!(count, 1, "expected one TinyUSB VBUS power insertion point, found {count}");
-    *source = source.replacen(
-        marker,
-        "dwc2->hprt = HPRT_POWER; // turn on VBUS\n  // Match STM32H7 HAL: allow 200 ms for host VBUS to stabilize.\n  tusb_time_delay_ms_api(200);",
-        1,
+fn remove_stm32_host_experiments(source: &mut String) {
+    *source = source.replace(
+        "  // Board has no OTG_FS VBUS-sense connection: force A-session-valid.\n  // This does not source +5 V; the connector still needs real VBUS.\n  dwc2->gotgctl |= (1u << 4) | (1u << 5); // AVALOEN | AVALOVAL\n",
+        "",
     );
-}
-
-
-fn add_stm32_fs_host_clock_config(source: &mut String) {
-    if source.contains("dwc2->hfir = 48000u;") {
-        return;
-    }
-
-    let marker = "    dwc2->hcfg |= HCFG_FSLS_ONLY;  // disable high speed mode";
-    let count = source.matches(marker).count();
-    assert_eq!(count, 1, "expected one TinyUSB FS-only HCFG insertion point, found {count}");
-    *source = source.replacen(
-        marker,
-        "    dwc2->hcfg |= HCFG_FSLS_ONLY;  // disable high speed mode\n    // STM32H750 embedded FS PHY runs at 48 MHz: select 48 MHz and set 1 ms frame interval.\n    dwc2->hcfg = (dwc2->hcfg & ~0x3u) | 0x1u;\n    dwc2->hfir = 48000u;",
-        1,
+    *source = source.replace(
+        "  // Match STM32H7 HAL: allow 200 ms for host VBUS to stabilize.\n  tusb_time_delay_ms_api(200);\n",
+        "",
+    );
+    *source = source.replace(
+        "    // STM32H750 embedded FS PHY runs at 48 MHz: select 48 MHz and set 1 ms frame interval.\n    dwc2->hcfg = (dwc2->hcfg & ~0x3u) | 0x1u;\n    dwc2->hfir = 48000u;\n",
+        "",
     );
 }
 
@@ -77,20 +61,9 @@ fn instrument_tinyusb_hcd(tinyusb: &Path) {
     let path = tinyusb.join("src/portable/synopsys/dwc2/hcd_dwc2.c");
     let mut source = fs::read_to_string(&path).expect("failed to read TinyUSB DWC2 host source");
     if source.contains("stm32_usb_host_diag(10);") {
-        // Upgrade a previously instrumented source in a reused Cargo OUT_DIR.
-        add_stm32_vbus_settle_delay(&mut source);
-        add_stm32_fs_host_clock_config(&mut source);
-        if !source.contains("AVALOEN | AVALOVAL") {
-            let marker = "stm32_usb_host_diag(14);";
-            let count = source.matches(marker).count();
-            assert_eq!(count, 1, "expected one host-mode diagnostic marker, found {count}");
-            source = source.replacen(
-                marker,
-                "stm32_usb_host_diag(14);\n  // Board has no OTG_FS VBUS-sense connection: force A-session-valid.\n  // This does not source +5 V; the connector still needs real VBUS.\n  dwc2->gotgctl |= (1u << 4) | (1u << 5); // AVALOEN | AVALOVAL",
-                1,
-            );
-        }
-        fs::write(path, source).expect("failed to update instrumented TinyUSB DWC2 host source");
+        // Keep diagnostic hooks, but restore TinyUSB's stock host setup.
+        remove_stm32_host_experiments(&mut source);
+        fs::write(path, source).expect("failed to normalize TinyUSB DWC2 host source");
         return;
     }
 
@@ -123,8 +96,7 @@ fn instrument_tinyusb_hcd(tinyusb: &Path) {
         source = source.replacen(old, new, 1);
     }
 
-    add_stm32_vbus_settle_delay(&mut source);
-    add_stm32_fs_host_clock_config(&mut source);
+    remove_stm32_host_experiments(&mut source);
     fs::write(path, source).expect("failed to write instrumented TinyUSB DWC2 host source");
 }
 
