@@ -266,7 +266,7 @@ pub(crate) fn show_usb_runtime_status(state: u8) {
 }
 /// Show the raw DWC2 host-port and OTG-session registers when they change.
 pub(crate) fn show_usb_host_registers(
-    hprt: u32, gintsts: u32, gintmsk: u32, gotgctl: u32, gccfg: u32, gusbcfg: u32, hcfg: u32, pcgcctl: u32, cid: u32, gsnpsid: u32, ghwcfg2: u32,
+    hprt: u32, gintsts: u32, gintmsk: u32, pad_levels: u32, gotgctl: u32, gccfg: u32, gusbcfg: u32, hcfg: u32, pcgcctl: u32, cid: u32, gsnpsid: u32, ghwcfg2: u32,
 ) {
     fill_row(11, 18, 110, HEADER);
     write(11, 18, b"HPRT", MUTED, HEADER);
@@ -307,6 +307,10 @@ pub(crate) fn show_usb_host_registers(
     fill_row(14, 18, 110, HEADER);
     write(14, 18, b"GINTMSK", MUTED, HEADER);
     write_hex(14, 26, gintmsk, WHITE, HEADER);
+
+    fill_row(15, 18, 110, HEADER);
+    write(15, 18, b"DP/DM", MUTED, HEADER);
+    write_hex(15, 26, pad_levels, WHITE, HEADER);
 }
 
 /// Show USB host initialization or keyboard connection state in the spare header row.
