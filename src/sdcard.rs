@@ -56,7 +56,7 @@ impl<D: embedded_sdmmc::BlockDevice> Browser<D> {
         column += 1;
         for i in 0..self.depth {
             if column >= 140 { break; }
-            let name = self.path[i];
+            let name = self.path[i].clone();
             column += write_short_name(8, column, &name, WHITE, HEADER);
             if i + 1 < self.depth && column < 140 {
                 write(8, column, b"/", MUTED, HEADER);
@@ -70,7 +70,7 @@ impl<D: embedded_sdmmc::BlockDevice> Browser<D> {
             let volume = self.controller.get_volume(VolumeIdx(0))?;
             let mut directory = self.controller.open_root_dir(&volume)?;
             for i in 0..self.depth {
-                let child = self.controller.open_dir(&volume, &directory, self.path[i])?;
+                let child = self.controller.open_dir(&volume, &directory, self.path[i].clone())?;
                 self.controller.close_dir(&volume, directory)?;
                 directory = child;
             }
@@ -113,11 +113,15 @@ impl<D: embedded_sdmmc::BlockDevice> Browser<D> {
                 }
             })?;
             self.controller.close_dir(&volume, directory)?;
+            self.controller.close_volume(volume)?;
             Ok((count, files + directories))
         })();
 
         match result {
             Ok((count, total)) => {
+                self.entry_count = count;
+                if self.entry_count == 0 { self.selected = 0; self.scroll = 0; }
+                else if self.selected >= self.entry_count { self.selected = self.entry_count - 1; }
                 if total == 0 { write(20, 48, b"DIRECTORY IS EMPTY", MUTED, PANEL); }
                 write(38, 18, b"ITEMS", MUTED, HEADER);
                 write_decimal(38, 24, count, CYAN, HEADER);
@@ -169,7 +173,7 @@ impl<D: embedded_sdmmc::BlockDevice> Browser<D> {
         let volume = self.controller.get_volume(VolumeIdx(0)).ok()?;
         let mut directory = self.controller.open_root_dir(&volume).ok()?;
         for i in 0..self.depth {
-            let child = self.controller.open_dir(&volume, &directory, self.path[i]).ok()?;
+            let child = self.controller.open_dir(&volume, &directory, self.path[i].clone()).ok()?;
             let _ = self.controller.close_dir(&volume, directory);
             directory = child;
         }
@@ -182,6 +186,7 @@ impl<D: embedded_sdmmc::BlockDevice> Browser<D> {
             index += 1;
         });
         let _ = self.controller.close_dir(&volume, directory);
+        let _ = self.controller.close_volume(volume);
         selected
     }
 }
@@ -199,7 +204,7 @@ fn write_short_name(row: usize, column: usize, name: &ShortFileName, foreground:
     let mut col = column;
     for byte in name.base_name().iter().copied() {
         if byte == b' ' { break; }
-        write_cp1251(row, col, byte, foreground, background);
+        col += write_cp1251(row, col, byte, foreground, background);
     }
     let extension = name.extension();
     if !extension.is_empty() && extension.iter().any(|b| *b != b' ') {
@@ -207,24 +212,19 @@ fn write_short_name(row: usize, column: usize, name: &ShortFileName, foreground:
         col += 1;
         for byte in extension.iter().copied() {
             if byte == b' ' { break; }
-            if byte == 0x98 {
-                write(row, col, b"??", foreground, background);
-                col += 2;
-            } else {
-                write(row, col, &[byte], foreground, background);
-                col += 1;
-            }
+            col += write_cp1251(row, col, byte, foreground, background);
         }
     }
     col - column
 }
 
-fn write_cp1251(row: usize, column: usize, byte: u8, foreground: u16, background: u16) {
+fn write_cp1251(row: usize, column: usize, byte: u8, foreground: u16, background: u16) -> usize {
     if byte == 0x98 {
-        write(row, column, b"?", foreground, background);
-        write(row, column + 1, b"?", foreground, background);
+        write(row, column, b"??", foreground, background);
+        2
     } else {
         write(row, column, &[byte], foreground, background);
+        1
     }
 }
 
