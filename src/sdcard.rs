@@ -362,7 +362,7 @@ pub(crate) fn show_usb_device_diag(status: u32) {
 }
 
 /// Display DWC2 RX-FIFO activity and the last GRXSTSP status word.
-pub(crate) fn show_usb_device_rx_diag(count: u32, raw: u32) {
+pub(crate) fn show_usb_device_rx_diag(count: u32, raw: u32, peek: u32) {
     let packet_status = (raw >> 17) & 0x0f;
     let endpoint = raw & 0x0f;
     let byte_count = (raw >> 4) & 0x07ff;
@@ -376,6 +376,8 @@ pub(crate) fn show_usb_device_rx_diag(count: u32, raw: u32) {
     write_decimal(12, 50, endpoint as usize, WHITE, HEADER);
     write(12, 54, b"BYTES", MUTED, HEADER);
     write_decimal(12, 60, byte_count as usize, WHITE, HEADER);
+    write(12, 67, b"PEEK", MUTED, HEADER);
+    write_hex(12, 72, peek, WHITE, HEADER);
 }
 
 fn write_hex(row: usize, column: usize, value: u32, foreground: u16, background: u16) {
