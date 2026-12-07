@@ -1,7 +1,8 @@
 //! PS/2 keyboard receive-only host on PB15 (CLK) and PB14 (DATA).
 //!
-//! The keyboard supplies the clock. The foreground loop polls CLK and samples
-//! DATA on each falling edge, validating frames and queueing navigation-key make codes.
+//! The foreground loop continuously samples GPIOB, like the reference
+//! PS2_PROCESS() routine: latch DATA while CLK is low, then consume that
+//! sampled bit when CLK returns high. No additional interrupt or timer is used.
 //! PS/2 scan-code set 2 is assumed (the common keyboard power-on default).
 
 use core::sync::atomic::{AtomicU8, Ordering};
@@ -12,7 +13,7 @@ const DATA_PIN: u32 = 1 << 14;
 const QUEUE_CAPACITY: u8 = 16;
 const QUEUE_MASK: u8 = QUEUE_CAPACITY - 1;
 
-// Single-producer (EXTI ISR), single-consumer (foreground) event queue.
+// Single-producer (foreground poller), single-consumer (foreground) event queue.
 static KEY_QUEUE: [AtomicU8; QUEUE_CAPACITY as usize] =
     [const { AtomicU8::new(0) }; QUEUE_CAPACITY as usize];
 static QUEUE_HEAD: AtomicU8 = AtomicU8::new(0);
@@ -25,6 +26,7 @@ static RX_ONES: AtomicU8 = AtomicU8::new(0);
 static EXTENDED: AtomicU8 = AtomicU8::new(0);
 static BREAK_CODE: AtomicU8 = AtomicU8::new(0);
 static PREVIOUS_CLK: AtomicU8 = AtomicU8::new(1);
+static LAST_DATA: AtomicU8 = AtomicU8::new(1);
 static CLOCK_EDGES: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 static VALID_FRAMES: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 
@@ -46,10 +48,11 @@ pub(crate) fn init() {
         w.bits((r.bits() & !((0b11 << 28) | (0b11 << 30))) | (0b01 << 28) | (0b01 << 30))
     });
 
-    // Seed the edge detector from the current idle clock level. No EXTI
+    // Seed the level tracker from the current idle clock level. No EXTI
     // line or additional interrupt is enabled; poll() runs in the foreground.
     let levels = gpiob.idr.read().bits();
     PREVIOUS_CLK.store(((levels & CLK_PIN) != 0) as u8, Ordering::Relaxed);
+    LAST_DATA.store(((levels & DATA_PIN) != 0) as u8, Ordering::Relaxed);
 }
 
 #[inline]
@@ -63,7 +66,7 @@ fn queue_key(key: u8) {
     QUEUE_HEAD.store(head.wrapping_add(1), Ordering::Release);
 }
 
-/// Return one translated navigation-key event, if available.
+/// Return the number of observed clock cycles and valid PS/2 frames.
 pub(crate) fn diagnostics() -> (u32, u32) {
     (CLOCK_EDGES.load(Ordering::Relaxed), VALID_FRAMES.load(Ordering::Relaxed))
 }
@@ -106,23 +109,28 @@ fn handle_scan_code(code: u8) {
     queue_key(key);
 }
 
-/// Poll the PS/2 clock from the foreground loop. Call continuously; do not
-/// call from the video timer ISR, whose 2.25 kHz cadence is too slow for PS/2.
+/// Poll the PS/2 lines continuously from the foreground loop.
+///
+/// DATA is latched throughout the CLK-low phase. The latched bit is passed to
+/// the frame decoder on the following CLK rising edge, matching the reference
+/// implementation's sampling sequence while keeping video IRQs unchanged.
 #[inline]
 pub(crate) fn poll() {
     let levels = unsafe { (&*pac::GPIOB::ptr()).idr.read().bits() };
     let clock = ((levels & CLK_PIN) != 0) as u8;
-    let previous = PREVIOUS_CLK.swap(clock, Ordering::Relaxed);
-    if previous == 1 && clock == 0 {
+
+    if clock == 0 {
+        LAST_DATA.store(((levels & DATA_PIN) != 0) as u8, Ordering::Relaxed);
+        PREVIOUS_CLK.store(0, Ordering::Relaxed);
+    } else if PREVIOUS_CLK.swap(1, Ordering::Relaxed) == 0 {
         CLOCK_EDGES.fetch_add(1, Ordering::Relaxed);
-        process_data_bit(((levels & DATA_PIN) != 0) as u8);
+        process_data_bit(LAST_DATA.load(Ordering::Relaxed));
     }
 }
 
 #[inline]
 fn process_data_bit(bit: u8) {
     let count = BIT_COUNT.load(Ordering::Relaxed);
-
 
     match count {
         0 => {
