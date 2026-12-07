@@ -72,6 +72,21 @@ fn enable_stm32_fs_phy_after_core_reset(source: &mut String) {
     }
 }
 
+fn restart_stm32_fs_phy_clock(source: &mut String) {
+    // STM32H7 HAL USB_HostInit() starts by clearing PCGCCTL so the PHY clock
+    // is ungated. TinyUSB's DWC2 host init does not perform this STM32 step.
+    let target = "  stm32_usb_host_diag(14);";
+    if !source.contains("Restart the STM32H7 FS PHY clock before port power") {
+        let count = source.matches(target).count();
+        assert_eq!(count, 1, "expected one host-mode transition point for PHY clock restart, found {count}");
+        *source = source.replacen(
+            target,
+            "  stm32_usb_host_diag(14);\n  // Restart the STM32H7 FS PHY clock before port power.\n  dwc2->pcgcctl = 0;",
+            1,
+        );
+    }
+}
+
 fn force_host_vbus_valid_before_port_power(source: &mut String) {
     // The override must be active before TinyUSB sets HPRT.PPWR below.
     // This bypasses the PHY VBUS-valid comparator without enabling VBUS sensing.
@@ -94,6 +109,8 @@ fn instrument_tinyusb_hcd(tinyusb: &Path) {
         // Keep diagnostic hooks, but restore TinyUSB's stock host setup.
         remove_stm32_host_experiments(&mut source);
         enable_stm32_fs_phy_after_core_reset(&mut source);
+    restart_stm32_fs_phy_clock(&mut source);
+        restart_stm32_fs_phy_clock(&mut source);
         force_host_vbus_valid_before_port_power(&mut source);
         fs::write(path, source).expect("failed to normalize TinyUSB DWC2 host source");
         return;
