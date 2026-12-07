@@ -36,9 +36,26 @@ fn checkout_repo(url: &str, revision: &str, destination: &Path) {
         run(Command::new("git")
             .current_dir(destination)
             .args(["fetch", "--depth", "1", "origin", revision]));
+        // Fetch writes the requested commit/tag to FETCH_HEAD, but a
+        // fetched tag name is not necessarily created as a local tag.
+        // Resolve FETCH_HEAD to an object ID before detached checkout; this
+        // works for both pinned commit hashes and release tags on older Git.
+        let output = Command::new("git")
+            .current_dir(destination)
+            .args(["rev-parse", "--verify", "FETCH_HEAD^{commit}"])
+            .output()
+            .expect("failed to resolve fetched dependency revision");
+        assert!(
+            output.status.success(),
+            "failed to resolve fetched dependency revision {revision}"
+        );
+        let commit = String::from_utf8(output.stdout)
+            .expect("git returned a non-UTF8 commit ID")
+            .trim()
+            .to_owned();
         run(Command::new("git")
             .current_dir(destination)
-            .args(["checkout", "--detach", revision]));
+            .args(["checkout", "--detach", &commit]));
         fs::write(marker, revision).expect("failed to record dependency revision");
     }
 }
