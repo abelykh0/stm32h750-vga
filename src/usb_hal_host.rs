@@ -13,6 +13,11 @@ unsafe extern "C" {
     fn stm32_hal_host_connect_callbacks() -> u32;
     fn stm32_hal_host_hprt() -> u32;
     fn stm32_hal_host_gintsts() -> u32;
+    fn stm32_hal_host_gintmsk() -> u32;
+    fn stm32_hal_host_gccfg() -> u32;
+    fn stm32_hal_host_gusbcfg() -> u32;
+    fn stm32_hal_host_pcgcctl() -> u32;
+    fn stm32_hal_host_hcfg() -> u32;
     fn stm32_hal_host_port_connected() -> u8;
 }
 
@@ -20,6 +25,7 @@ static LAST_STATUS: AtomicU32 = AtomicU32::new(u32::MAX);
 static LAST_CALLBACKS: AtomicU32 = AtomicU32::new(u32::MAX);
 static LAST_HPRT: AtomicU32 = AtomicU32::new(u32::MAX);
 static LAST_GINTSTS: AtomicU32 = AtomicU32::new(u32::MAX);
+static LAST_REGS: AtomicU32 = AtomicU32::new(u32::MAX);
 
 fn configure_usb_fs_host_pins() {
     let rcc = unsafe { &*pac::RCC::ptr() };
@@ -86,12 +92,14 @@ pub(crate) fn init(nvic: &mut NVIC) -> bool {
 
     let hprt = unsafe { stm32_hal_host_hprt() };
     let gintsts = unsafe { stm32_hal_host_gintsts() };
+    let regs = unsafe { [stm32_hal_host_gintmsk(), stm32_hal_host_gccfg(), stm32_hal_host_gusbcfg(), stm32_hal_host_pcgcctl(), stm32_hal_host_hcfg()] };
     crate::sdcard::show_usb_hal_host_status(
         status,
         unsafe { stm32_hal_host_connect_callbacks() },
         unsafe { stm32_hal_host_port_connected() != 0 },
         hprt,
         gintsts,
+        regs,
     );
     initialized
 }
@@ -102,13 +110,16 @@ pub(crate) fn task() {
     let connected = unsafe { stm32_hal_host_port_connected() != 0 };
     let hprt = unsafe { stm32_hal_host_hprt() };
     let gintsts = unsafe { stm32_hal_host_gintsts() };
+    let regs = unsafe { [stm32_hal_host_gintmsk(), stm32_hal_host_gccfg(), stm32_hal_host_gusbcfg(), stm32_hal_host_pcgcctl(), stm32_hal_host_hcfg()] };
+    let regs_key = regs[0] ^ regs[1].rotate_left(5) ^ regs[2].rotate_left(11) ^ regs[3].rotate_left(17) ^ regs[4].rotate_left(23);
 
     if LAST_STATUS.swap(status, Ordering::AcqRel) != status
         || LAST_CALLBACKS.swap(callbacks, Ordering::AcqRel) != callbacks
         || LAST_HPRT.swap(hprt, Ordering::AcqRel) != hprt
         || LAST_GINTSTS.swap(gintsts, Ordering::AcqRel) != gintsts
+        || LAST_REGS.swap(regs_key, Ordering::AcqRel) != regs_key
     {
-        crate::sdcard::show_usb_hal_host_status(status as u8, callbacks, connected, hprt, gintsts);
+        crate::sdcard::show_usb_hal_host_status(status as u8, callbacks, connected, hprt, gintsts, regs);
     }
 }
 
