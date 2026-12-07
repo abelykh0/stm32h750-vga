@@ -158,7 +158,7 @@ fn process_data_bit(bit: u8) {
         }
         9 => {
             // Reference rejects when data XOR parity is even.
-            let odd = (RX_ONES.load(Ordering::Relaxed) ^ bit) == 1;
+            let odd = ((RX_ONES.load(Ordering::Relaxed) + bit) & 1) == 1;
             RX_FRAME_OK.store(odd as u8, Ordering::Relaxed);
             LAST_PARITY.store(bit, Ordering::Relaxed);
             BIT_COUNT.store(10, Ordering::Relaxed);
