@@ -171,6 +171,7 @@ fn instrument_tinyusb_hcd(tinyusb: &Path) {
     remove_stm32_host_experiments(&mut source);
     enable_stm32_fs_phy_after_core_reset(&mut source);
     restart_stm32_fs_phy_clock(&mut source);
+    match_stm32_fs_phy_host_speed(&mut source);
     force_host_vbus_valid_before_port_power(&mut source);
     fs::write(path, source).expect("failed to write instrumented TinyUSB DWC2 host source");
 }
