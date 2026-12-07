@@ -30,6 +30,10 @@ bool stm32_usb_host_init(void) {
 
 // Bit 0: physical root-port connection; bit 1: enumeration reached
 // TinyUSB's default device address (before configuration/mount).
+uint32_t stm32_usb_host_gintsts(void) {
+  return DWC2_REG(0)->gintsts;
+}
+
 uint32_t stm32_usb_host_hprt(void) {
   return DWC2_REG(0)->hprt;
 }
