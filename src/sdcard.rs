@@ -132,6 +132,9 @@ impl<D: embedded_sdmmc::BlockDevice> Browser<D> {
                 write(41, 18, b"FILES ARE NOT OPENED", AMBER, HEADER);
             }
             Err(_) => {
+                self.entry_count = 0;
+                self.selected = 0;
+                self.scroll = 0;
                 write(18, 34, b"UNABLE TO READ DIRECTORY", RED, PANEL);
                 write(40, 18, b"SDMMC1  /  READ ONLY", MUTED, HEADER);
             }
