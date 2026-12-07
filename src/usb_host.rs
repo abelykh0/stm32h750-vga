@@ -26,6 +26,7 @@ unsafe extern "C" {
     fn stm32_usb_host_gusbcfg() -> u32;
     fn stm32_usb_host_hcfg() -> u32;
     fn stm32_usb_host_gintsts() -> u32;
+    fn stm32_usb_host_gpio_pads() -> u8;
     fn stm32_usb_hid_interface_protocol(dev_addr: u8, instance: u8) -> u8;
     fn stm32_usb_hid_get_protocol(dev_addr: u8, instance: u8) -> u8;
     fn stm32_usb_hid_set_protocol(dev_addr: u8, instance: u8, protocol: u8) -> bool;
@@ -54,6 +55,7 @@ static LAST_GCCFG: AtomicU32 = AtomicU32::new(u32::MAX);
 static LAST_GUSBCFG: AtomicU32 = AtomicU32::new(u32::MAX);
 static LAST_HCFG: AtomicU32 = AtomicU32::new(u32::MAX);
 static LAST_GINTSTS: AtomicU32 = AtomicU32::new(u32::MAX);
+static LAST_GPIO_PADS: AtomicU8 = AtomicU8::new(u8::MAX);
 
 fn queue_clear() {
     let head = KEY_QUEUE_HEAD.load(Ordering::Acquire);
@@ -167,14 +169,17 @@ pub(crate) fn task() {
     let gusbcfg = unsafe { stm32_usb_host_gusbcfg() };
     let hcfg = unsafe { stm32_usb_host_hcfg() };
     let gintsts = unsafe { stm32_usb_host_gintsts() };
+    // Bit 0 = PA11/DM pad, bit 1 = PA12/DP pad (sampled at the MCU pins). 
+    let gpio_pads = unsafe { stm32_usb_host_gpio_pads() };
     if LAST_HPRT.swap(hprt, Ordering::AcqRel) != hprt
         || LAST_GOTGCTL.swap(gotgctl, Ordering::AcqRel) != gotgctl
         || LAST_GCCFG.swap(gccfg, Ordering::AcqRel) != gccfg
         || LAST_GUSBCFG.swap(gusbcfg, Ordering::AcqRel) != gusbcfg
         || LAST_HCFG.swap(hcfg, Ordering::AcqRel) != hcfg
         || LAST_GINTSTS.swap(gintsts, Ordering::AcqRel) != gintsts
+        || LAST_GPIO_PADS.swap(gpio_pads, Ordering::AcqRel) != gpio_pads
     {
-        crate::sdcard::show_usb_host_registers(hprt, gotgctl, gccfg, gusbcfg, hcfg, gintsts);
+        crate::sdcard::show_usb_host_registers(hprt, gotgctl, gccfg, gusbcfg, hcfg, gintsts, gpio_pads);
     }
     let state = if KEYBOARD_CONNECTED.load(Ordering::Acquire) { 3 }
         else if port_state & 0x02 != 0 { 2 }
