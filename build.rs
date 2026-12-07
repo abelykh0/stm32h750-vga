@@ -57,12 +57,28 @@ fn remove_stm32_host_experiments(source: &mut String) {
     );
 }
 
+fn force_host_vbus_valid_before_port_power(source: &mut String) {
+    // The override must be active before TinyUSB sets HPRT.PPWR below.
+    // This bypasses the PHY VBUS-valid comparator without enabling VBUS sensing.
+    let target = "  stm32_usb_host_diag(14);";
+    if !source.contains("VBVALOEN | VBVALOVAL") {
+        let count = source.matches(target).count();
+        assert_eq!(count, 1, "expected one host-mode transition point for VBUS-valid override, found {count}");
+        *source = source.replacen(
+            target,
+            "  stm32_usb_host_diag(14);\n  // Fixed-VBUS board: force the DWC2 VBUS-valid input before port power.\n  dwc2->gotgctl |= (1u << 2) | (1u << 3); // VBVALOEN | VBVALOVAL",
+            1,
+        );
+    }
+}
+
 fn instrument_tinyusb_hcd(tinyusb: &Path) {
     let path = tinyusb.join("src/portable/synopsys/dwc2/hcd_dwc2.c");
     let mut source = fs::read_to_string(&path).expect("failed to read TinyUSB DWC2 host source");
     if source.contains("stm32_usb_host_diag(10);") {
         // Keep diagnostic hooks, but restore TinyUSB's stock host setup.
         remove_stm32_host_experiments(&mut source);
+        force_host_vbus_valid_before_port_power(&mut source);
         fs::write(path, source).expect("failed to normalize TinyUSB DWC2 host source");
         return;
     }
@@ -97,6 +113,7 @@ fn instrument_tinyusb_hcd(tinyusb: &Path) {
     }
 
     remove_stm32_host_experiments(&mut source);
+    force_host_vbus_valid_before_port_power(&mut source);
     fs::write(path, source).expect("failed to write instrumented TinyUSB DWC2 host source");
 }
 
