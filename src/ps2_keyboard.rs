@@ -1,9 +1,7 @@
 //! PS/2 keyboard receive-only host on PB15 (CLK) and PB14 (DATA).
 //!
-//! The foreground loop continuously samples GPIOB, like the reference
-//! PS2_PROCESS() routine: latch DATA while CLK is low, then consume that
-//! sampled bit when CLK returns high. No additional interrupt or timer is used.
-//! PS/2 scan-code set 2 is assumed (the common keyboard power-on default).
+//! The foreground loop mirrors the reference PS2_PROCESS(): latch DATA while
+//! CLK is low and consume it once when CLK returns high. No extra IRQ or timer.
 
 use core::sync::atomic::{AtomicU8, Ordering};
 use stm32h7xx_hal::pac;
@@ -13,7 +11,6 @@ const DATA_PIN: u32 = 1 << 14;
 const QUEUE_CAPACITY: u8 = 16;
 const QUEUE_MASK: u8 = QUEUE_CAPACITY - 1;
 
-// Single-producer (foreground poller), single-consumer (foreground) event queue.
 static KEY_QUEUE: [AtomicU8; QUEUE_CAPACITY as usize] =
     [const { AtomicU8::new(0) }; QUEUE_CAPACITY as usize];
 static QUEUE_HEAD: AtomicU8 = AtomicU8::new(0);
@@ -23,6 +20,7 @@ static QUEUE_TAIL: AtomicU8 = AtomicU8::new(0);
 static BIT_COUNT: AtomicU8 = AtomicU8::new(0);
 static RX_BYTE: AtomicU8 = AtomicU8::new(0);
 static RX_ONES: AtomicU8 = AtomicU8::new(0);
+static RX_FRAME_OK: AtomicU8 = AtomicU8::new(1);
 static EXTENDED: AtomicU8 = AtomicU8::new(0);
 static BREAK_CODE: AtomicU8 = AtomicU8::new(0);
 static PREVIOUS_CLK: AtomicU8 = AtomicU8::new(1);
@@ -42,14 +40,10 @@ pub(crate) fn init() {
     gpiob.moder.modify(|r, w| unsafe {
         w.bits(r.bits() & !((0b11 << 28) | (0b11 << 30)))
     });
-    // Weak internal pull-ups provide an idle-high fallback. External pull-ups
-    // to 3.3 V are preferred for reliable PS/2 edges.
     gpiob.pupdr.modify(|r, w| unsafe {
         w.bits((r.bits() & !((0b11 << 28) | (0b11 << 30))) | (0b01 << 28) | (0b01 << 30))
     });
 
-    // Seed the level tracker from the current idle clock level. No EXTI
-    // line or additional interrupt is enabled; poll() runs in the foreground.
     let levels = gpiob.idr.read().bits();
     PREVIOUS_CLK.store(((levels & CLK_PIN) != 0) as u8, Ordering::Relaxed);
     LAST_DATA.store(((levels & DATA_PIN) != 0) as u8, Ordering::Relaxed);
@@ -97,7 +91,6 @@ fn handle_scan_code(code: u8) {
         return;
     }
 
-    // Emit the same key identifiers used by the previous USB-HID display path.
     let key = match (extended, code) {
         (true, 0x75) => 0x52,  // Up
         (true, 0x72) => 0x51,  // Down
@@ -109,11 +102,7 @@ fn handle_scan_code(code: u8) {
     queue_key(key);
 }
 
-/// Poll the PS/2 lines continuously from the foreground loop.
-///
-/// DATA is latched throughout the CLK-low phase. The latched bit is passed to
-/// the frame decoder on the following CLK rising edge, matching the reference
-/// implementation's sampling sequence while keeping video IRQs unchanged.
+/// Sample DATA throughout CLK-low; decode exactly once on the rising edge.
 #[inline]
 pub(crate) fn poll() {
     let levels = unsafe { (&*pac::GPIOB::ptr()).idr.read().bits() };
@@ -128,17 +117,20 @@ pub(crate) fn poll() {
     }
 }
 
+/// Match the reference C++ Update() state sequence:
+/// IDLE consumes the start slot without testing it, then 8 LSB-first data
+/// bits, parity, and stop. Parity failure is remembered until the stop slot
+/// so frame alignment is preserved. The reference does not test stop level.
 #[inline]
 fn process_data_bit(bit: u8) {
     let count = BIT_COUNT.load(Ordering::Relaxed);
 
     match count {
         0 => {
-            if bit == 0 {
-                RX_BYTE.store(0, Ordering::Relaxed);
-                RX_ONES.store(0, Ordering::Relaxed);
-                BIT_COUNT.store(1, Ordering::Relaxed);
-            }
+            RX_BYTE.store(0, Ordering::Relaxed);
+            RX_ONES.store(0, Ordering::Relaxed);
+            RX_FRAME_OK.store(1, Ordering::Relaxed);
+            BIT_COUNT.store(1, Ordering::Relaxed);
         }
         1..=8 => {
             let value = RX_BYTE.load(Ordering::Relaxed) | (bit << (count - 1));
@@ -147,15 +139,13 @@ fn process_data_bit(bit: u8) {
             BIT_COUNT.store(count + 1, Ordering::Relaxed);
         }
         9 => {
-            // Data plus parity must contain an odd number of set bits.
-            if (RX_ONES.load(Ordering::Relaxed) ^ bit) == 1 {
-                BIT_COUNT.store(10, Ordering::Relaxed);
-            } else {
-                BIT_COUNT.store(0, Ordering::Relaxed);
-            }
+            // Reference rejects when data XOR parity is even.
+            let odd = (RX_ONES.load(Ordering::Relaxed) ^ bit) == 1;
+            RX_FRAME_OK.store(odd as u8, Ordering::Relaxed);
+            BIT_COUNT.store(10, Ordering::Relaxed);
         }
         10 => {
-            if bit == 1 {
+            if RX_FRAME_OK.load(Ordering::Relaxed) != 0 {
                 VALID_FRAMES.fetch_add(1, Ordering::Relaxed);
                 handle_scan_code(RX_BYTE.load(Ordering::Relaxed));
             }
