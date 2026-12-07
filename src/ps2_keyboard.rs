@@ -75,7 +75,7 @@ pub(crate) fn init() {
     PREVIOUS_CLK.store(((levels & CLK_PIN) != 0) as u8, Ordering::Relaxed);
     LAST_DATA.store(((levels & DATA_PIN) != 0) as u8, Ordering::Relaxed);
     LAST_BUS_ACTIVITY.store(cortex_m::peripheral::DWT::cycle_count(), Ordering::Relaxed);
-    LED_SENT.store(0xFF, Ordering::Relaxed);
+    // Start with the keyboard's default LEDs-off state; do not transmit at boot.
 }
 
 #[inline]
