@@ -95,7 +95,7 @@ pub extern "C" fn stm32_usb_host_diag(stage: u8) {
     crate::sdcard::show_usb_host_stage(stage);
 }
 
-/// Configure PA11/PA12 for the dedicated USB_OTG_FS controller (AF10).
+/// Configure PB14/PB15 for OTG_HS1 using its embedded FS PHY (AF12).
 fn configure_usb_hs_host_pins() {
     let rcc = unsafe { &*pac::RCC::ptr() };
     rcc.ahb4enr.modify(|r, w| unsafe { w.bits(r.bits() | (1 << 1)) });
@@ -146,16 +146,16 @@ pub(crate) fn init(nvic: &mut NVIC) -> bool {
 
     unsafe {
         nvic.set_priority(pac::Interrupt::OTG_HS, 3);
-        NVIC::unpend(pac::Interrupt::OTG_FS);
-        NVIC::mask(pac::Interrupt::OTG_FS);
+        NVIC::unpend(pac::Interrupt::OTG_HS);
+        NVIC::mask(pac::Interrupt::OTG_HS);
     }
 
     let initialized = unsafe { stm32_usb_host_init() };
     crate::sdcard::show_usb_host_stage(if initialized { 3 } else { 5 });
     if initialized {
         unsafe {
-            NVIC::unpend(pac::Interrupt::OTG_FS);
-            NVIC::unmask(pac::Interrupt::OTG_FS);
+            NVIC::unpend(pac::Interrupt::OTG_HS);
+            NVIC::unmask(pac::Interrupt::OTG_HS);
         }
     }
     initialized
