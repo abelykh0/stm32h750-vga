@@ -103,11 +103,17 @@ fn configure_usb_hs_host_pins() {
     rcc.ahb4enr.modify(|r, w| unsafe { w.bits(r.bits() | (1 << 1)) });
     let _ = rcc.ahb4enr.read();
     let gpiob = unsafe { &*pac::GPIOB::ptr() };
-    // PB14 = OTG_HS_DM, PB15 = OTG_HS_DP, AF12, very-high speed, no pulls.
-    gpiob.moder.modify(|r, w| unsafe { w.bits((r.bits() & !((0b11 << 28) | (0b11 << 30))) | (0b10 << 28) | (0b10 << 30)) });
+    // PB13 = OTG_HS_VBUS (dedicated input: analog mode), PB14 = DM,
+    // PB15 = DP (AF12). The VBUS pin is distinct from the connector's +5 V supply.
+    gpiob.moder.modify(|r, w| unsafe {
+        w.bits(
+            (r.bits() & !((0b11 << 26) | (0b11 << 28) | (0b11 << 30)))
+                | (0b11 << 26) | (0b10 << 28) | (0b10 << 30)
+        )
+    });
     gpiob.otyper.modify(|r, w| unsafe { w.bits(r.bits() & !((1 << 14) | (1 << 15))) });
     gpiob.ospeedr.modify(|r, w| unsafe { w.bits((r.bits() & !((0b11 << 28) | (0b11 << 30))) | (0b11 << 28) | (0b11 << 30)) });
-    gpiob.pupdr.modify(|r, w| unsafe { w.bits(r.bits() & !((0b11 << 28) | (0b11 << 30))) });
+    gpiob.pupdr.modify(|r, w| unsafe { w.bits(r.bits() & !((0b11 << 26) | (0b11 << 28) | (0b11 << 30))) });
     gpiob.afrh.modify(|r, w| unsafe { w.bits((r.bits() & !((0xF << 24) | (0xF << 28))) | (0xC << 24) | (0xC << 28)) });
 }
 /// Enable the USB supply detector, OTG_HS1 clock/reset, and TinyUSB host stack.
