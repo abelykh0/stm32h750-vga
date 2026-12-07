@@ -18,7 +18,6 @@ unsafe extern "C" {
         doeptsiz0: *mut u32, diepctl0: *mut u32, gccfg: *mut u32);
 }
 
-/// Configure PA11/PA12 for the dedicated OTG_FS controller (AF10).
 /// Configure PB14/PB15 for OTG_HS1 using its embedded FS PHY (AF12).
 #[cfg(feature = "usb-hs-device-test")]
 fn configure_usb_hs_pins() {
@@ -265,6 +264,7 @@ fn OTG_FS() {
     unsafe { stm32_usb_device_irq() };
 }
 
+#[allow(non_snake_case)]
 #[cfg(feature = "usb-hs-device-test")]
 #[interrupt]
 fn OTG_HS() {
