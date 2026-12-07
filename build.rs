@@ -108,7 +108,7 @@ fn match_stm32_fs_phy_host_speed(source: &mut String) {
     // speed-selection branch so its FSLS_ONLY assignment cannot override us.
     let previous_patch = "  // Embedded FS PHY: keep full/low-speed-only host mode enabled.\\n  if (!is_hs_phy) dwc2->hcfg |= HCFG_FSLS_ONLY;\\n\\n";
     let old_patch = "  // Embedded FS PHY: match STM32H7 HAL host configuration.\\n  if (!is_hs_phy) dwc2->hcfg &= ~HCFG_FSLS_ONLY;\\n\\n";
-    let new_patch = "  // STM32H750 dedicated FS PHY: match STM32 HAL host configuration.\\n  if (!is_hs_phy) {\\n    dwc2->hcfg &= ~HCFG_FSLS_ONLY;\\n    dwc2->hcfg = (dwc2->hcfg & ~0x3u) | 0x1u; // 48 MHz FS/LS clock\\n    dwc2->hfir = 48000u;\\n  }\\n\\n";
+    let new_patch = "  // STM32H750 dedicated FS PHY: match STM32 HAL host configuration.\\n  if (!is_hs_phy) {\\n    dwc2->hcfg |= HCFG_FSLS_ONLY;\\n    dwc2->hcfg = (dwc2->hcfg & ~0x3u) | 0x1u; // 48 MHz FS/LS clock\\n    dwc2->hfir = 48000u;\\n  }\\n\\n";
     if source.contains(previous_patch) {
         *source = source.replace(previous_patch, new_patch);
     } else if source.contains(old_patch) {
