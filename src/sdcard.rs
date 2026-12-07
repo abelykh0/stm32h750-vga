@@ -70,8 +70,8 @@ impl<D: embedded_sdmmc::BlockDevice> Browser<D> {
             let volume = self.controller.get_volume(VolumeIdx(0))?;
             let mut directory = self.controller.open_root_dir(&volume)?;
             for i in 0..self.depth {
-                let mut name_buffer = [0u8; 13];
-                let name = short_name_ascii(&self.path[i], &mut name_buffer)
+                let mut name_buffer = [0u8; 26];
+                let name = short_name_latin1(&self.path[i], &mut name_buffer)
                     .ok_or(embedded_sdmmc::Error::FileNotFound)?;
                 let child = self.controller.open_dir(&volume, &directory, name)?;
                 self.controller.close_dir(&volume, directory);
@@ -175,8 +175,8 @@ impl<D: embedded_sdmmc::BlockDevice> Browser<D> {
         let volume = self.controller.get_volume(VolumeIdx(0)).ok()?;
         let mut directory = self.controller.open_root_dir(&volume).ok()?;
         for i in 0..self.depth {
-            let mut name_buffer = [0u8; 13];
-            let name = short_name_ascii(&self.path[i], &mut name_buffer)?;
+            let mut name_buffer = [0u8; 26];
+            let name = short_name_latin1(&self.path[i], &mut name_buffer)?;
             let child = self.controller.open_dir(&volume, &directory, name).ok()?;
             self.controller.close_dir(&volume, directory);
             directory = child;
@@ -203,22 +203,24 @@ fn draw_frame() {
     fill_row(42, LEFT, RIGHT - LEFT, CYAN);
 }
 
-fn short_name_ascii<'a>(name: &ShortFileName, buffer: &'a mut [u8; 13]) -> Option<&'a str> {
+fn short_name_latin1<'a>(name: &ShortFileName, buffer: &'a mut [u8; 26]) -> Option<&'a str> {
     let mut len = 0usize;
     for byte in name.base_name().iter().copied() {
         if byte == b' ' { break; }
-        if !byte.is_ascii() { return None; }
-        buffer[len] = byte;
-        len += 1;
+        let mut encoded = [0u8; 4];
+        let text = char::from(byte).encode_utf8(&mut encoded);
+        buffer[len..len + text.len()].copy_from_slice(text.as_bytes());
+        len += text.len();
     }
     if name.extension().iter().any(|b| *b != b' ') {
         buffer[len] = b'.';
         len += 1;
         for byte in name.extension().iter().copied() {
             if byte == b' ' { break; }
-            if !byte.is_ascii() { return None; }
-            buffer[len] = byte;
-            len += 1;
+            let mut encoded = [0u8; 4];
+            let text = char::from(byte).encode_utf8(&mut encoded);
+            buffer[len..len + text.len()].copy_from_slice(text.as_bytes());
+            len += text.len();
         }
     }
     core::str::from_utf8(&buffer[..len]).ok()
