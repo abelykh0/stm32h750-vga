@@ -391,7 +391,8 @@ pub(crate) fn poll() {
         }
     }
 
-    if TX_STATE.load(Ordering::Acquire) == TX_WAIT_ACK
+    let tx_state = TX_STATE.load(Ordering::Acquire);
+    if (tx_state == TX_BITS || tx_state == TX_WAIT_ACK)
         && now.wrapping_sub(TX_STARTED.load(Ordering::Relaxed)) >= TX_TIMEOUT_CYCLES
     {
         retry_or_fail_led_byte();
