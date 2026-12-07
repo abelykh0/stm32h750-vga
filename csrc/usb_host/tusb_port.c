@@ -21,12 +21,6 @@ bool stm32_usb_host_init(void) {
   stm32_usb_host_diag(8);
   const bool initialized = tuh_rhport_init(0, &rh_init);
   if (initialized) {
-    // Force the DWC2 VBUS-valid input high in software. The connector's
-    // VBUS pin is supplied directly from +5 V, but no VBUS-sense input is
-    // routed to the MCU. GOTGCTL.VBVALOEN enables the override and
-    // GOTGCTL.VBVALOVAL supplies the valid level.
-    DWC2_REG(0)->gotgctl |= (1u << 2) | (1u << 3);
-
     // TinyUSB has completed host initialization and enabled the root port.
     // Host root port 0 is the STM32H750 dedicated OTG_FS controller.
     stm32_usb_host_diag(9);
