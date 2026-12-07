@@ -349,7 +349,9 @@ fn main() {
         &cmsis_device,
     );
 
-    enable_stm32h7_otg_hs_controller(&tinyusb);\n\n    // Keep role-specific diagnostics out of the inactive TinyUSB driver.
+    enable_stm32h7_otg_hs_controller(&tinyusb);
+
+    // Keep role-specific diagnostics out of the inactive TinyUSB driver.
     if usb_device_test {
         instrument_tinyusb_dcd(&tinyusb);
     } else {
