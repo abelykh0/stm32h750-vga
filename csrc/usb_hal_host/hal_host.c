@@ -112,6 +112,18 @@ uint32_t stm32_hal_host_hfir(void) {
   return host->HFIR;
 }
 
+uint32_t stm32_hal_host_gpioa_idr(void) {
+  return GPIOA->IDR;
+}
+
+uint32_t stm32_hal_host_gpioa_afrh(void) {
+  return GPIOA->AFR[1];
+}
+
+uint32_t stm32_hal_host_usbsel(void) {
+  return RCC->D2CCIP2R & (3U << 20);
+}
+
 uint8_t stm32_hal_host_port_connected(void) {
   return (stm32_hal_host_hprt() & USB_OTG_HPRT_PCSTS) != 0U;
 }
