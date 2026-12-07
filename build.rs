@@ -298,7 +298,7 @@ extern void stm32_usb_device_core_diag(uint32_t raw_status, uint32_t mask, uint3
         assert_eq!(count, 1, "expected one TinyUSB DCD IRQ insertion point, found {count}");
         source = source.replacen(
             irq_target,
-            "  const uint32_t gintsts = dwc2->gintsts & gintmask;\n  stm32_usb_device_core_diag(dwc2->gintsts, gintmask, dwc2->dsts,\n      dwc2->grxfsiz, dwc2->gusbcfg, dwc2->gotgctl,\n      dwc2->dctl, dwc2->gahbcfg);",
+            "  const uint32_t gintsts = dwc2->gintsts & gintmask;\n  stm32_usb_device_core_diag(dwc2->gintsts, gintmask, dwc2->dsts,\n      dwc2->grxfsiz, dwc2->gusbcfg, dwc2->gotgctl,\n      dwc2->dctl, dwc2->gahbcfg, dwc2->epout[0].doepctl,\n      dwc2->epout[0].doeptsiz, dwc2->epin[0].diepctl, dwc2->stm32_gccfg);",
             1,
         );
     }
