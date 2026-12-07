@@ -303,7 +303,7 @@ fn retry_or_fail_led_byte() {
             TX_STAGE.load(Ordering::Relaxed),
         );
     } else {
-        LED_FAILED.store(LED_DESIRED.load(Ordering::Relaxed), Ordering::Relaxed);
+        LED_FAILED.store(TX_MASK.load(Ordering::Relaxed), Ordering::Relaxed);
         TX_STAGE.store(0, Ordering::Relaxed);
         TX_STATE.store(TX_IDLE, Ordering::Release);
     }
