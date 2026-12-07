@@ -403,38 +403,47 @@ pub(crate) fn show_ps2_keyboard_status() {
     write(9, 24, b"READY - WAITING FOR KEY", GREEN, HEADER);
 }
 
-/// Display PS/2 activity and the last completed 11-bit frame.
-pub(crate) fn show_ps2_keyboard_diag(
-    edges: u32,
-    frames: u32,
-    raw: u32,
-    byte: u8,
-    parity: u8,
-    parity_ok: u8,
-    stop: u8,
-    parity_errors: u32,
-) {
-    fill_row(11, 18, 110, HEADER);
-    write(11, 18, b"PS2 EDGES", MUTED, HEADER);
-    write_decimal(11, 28, edges as usize, WHITE, HEADER);
-    write(11, 40, b"FRAMES", MUTED, HEADER);
-    write_decimal(11, 47, frames as usize, WHITE, HEADER);
-    write(11, 58, b"PERR", MUTED, HEADER);
-    write_decimal(11, 63, parity_errors as usize, WHITE, HEADER);
+/// Append a typed PS/2 character to the keyboard test line.
+pub(crate) fn show_ps2_keyboard_char(ch: u8) {
+    static COLUMN: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(18);
+    const ROW: usize = 11;
+    const FIRST_COLUMN: u8 = 18;
+    const LAST_COLUMN: u8 = 158;
 
-    fill_row(12, 18, 110, HEADER);
-    write(12, 18, b"RAW 11", MUTED, HEADER);
-    write_hex(12, 25, raw, WHITE, HEADER);
-    write(12, 38, b"BYTE", MUTED, HEADER);
-    write_hex(12, 43, byte as u32, WHITE, HEADER);
-
-    fill_row(13, 18, 110, HEADER);
-    write(13, 18, b"PARITY", MUTED, HEADER);
-    write_decimal(13, 25, parity as usize, WHITE, HEADER);
-    write(13, 29, b"OK", MUTED, HEADER);
-    write_decimal(13, 32, parity_ok as usize, if parity_ok != 0 { GREEN } else { RED }, HEADER);
-    write(13, 36, b"STOP", MUTED, HEADER);
-    write_decimal(13, 41, stop as usize, WHITE, HEADER);
+    let mut column = COLUMN.load(core::sync::atomic::Ordering::Relaxed);
+    match ch {
+        0x08 => {
+            if column > FIRST_COLUMN {
+                column -= 1;
+                crate::text::set_cell(
+                    ROW * crate::text::TEXT_COLUMNS + column as usize,
+                    b' ',
+                    WHITE,
+                    HEADER,
+                );
+            }
+        }
+        b'\\n' => {
+            fill_row(ROW, FIRST_COLUMN as usize, (LAST_COLUMN - FIRST_COLUMN + 1) as usize, HEADER);
+            column = FIRST_COLUMN;
+        }
+        byte if byte.is_ascii_graphic() || byte == b' ' => {
+            crate::text::set_cell(
+                ROW * crate::text::TEXT_COLUMNS + column as usize,
+                byte,
+                WHITE,
+                HEADER,
+            );
+            if column < LAST_COLUMN {
+                column += 1;
+            } else {
+                fill_row(ROW, FIRST_COLUMN as usize, (LAST_COLUMN - FIRST_COLUMN + 1) as usize, HEADER);
+                column = FIRST_COLUMN;
+            }
+        }
+        _ => {}
+    }
+    COLUMN.store(column, core::sync::atomic::Ordering::Relaxed);
 }
 
 /// Display the last navigation key received from the keyboard interface.
