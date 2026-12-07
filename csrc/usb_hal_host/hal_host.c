@@ -73,6 +73,26 @@ uint32_t stm32_hal_host_gintsts(void) {
   return USB_OTG_FS->GINTSTS;
 }
 
+uint32_t stm32_hal_host_gintmsk(void) {
+  return USB_OTG_FS->GINTMSK;
+}
+
+uint32_t stm32_hal_host_gccfg(void) {
+  return USB_OTG_FS->GCCFG;
+}
+
+uint32_t stm32_hal_host_gusbcfg(void) {
+  return USB_OTG_FS->GUSBCFG;
+}
+
+uint32_t stm32_hal_host_pcgcctl(void) {
+  return USB_OTG_FS->PCGCCTL;
+}
+
+uint32_t stm32_hal_host_hcfg(void) {
+  return USB_OTG_FS_HOST->HCFG;
+}
+
 uint8_t stm32_hal_host_port_connected(void) {
   return (stm32_hal_host_hprt() & USB_OTG_HPRT_PCSTS) != 0U;
 }
