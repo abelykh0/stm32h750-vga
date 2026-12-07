@@ -103,21 +103,21 @@ fn restart_stm32_fs_phy_clock(source: &mut String) {
 }
 
 fn match_stm32_fs_phy_host_speed(source: &mut String) {
-    // STM32H7 HAL clears FSLSS whenever GUSBCFG.PHYSEL selects the embedded
-    // FS PHY. Keep the 48 MHz frame clock, but do not force FS/LS-only mode.
+    // The dedicated FS PHY is used at full speed. Match STM32H7 HAL:
+    // FSLSS is set for a full-speed host; FSLSPCS selects its 48 MHz clock.
     let previous_patch = "  // Embedded FS PHY: keep full/low-speed-only host mode enabled.\\n  if (!is_hs_phy) dwc2->hcfg |= HCFG_FSLS_ONLY;\\n\\n";
     let old_patch = "  // Embedded FS PHY: match STM32H7 HAL host configuration.\\n  if (!is_hs_phy) dwc2->hcfg &= ~HCFG_FSLS_ONLY;\\n\\n";
-    let new_patch = "  // STM32H750 dedicated FS PHY: match STM32 HAL host configuration.\\n  if (!is_hs_phy) {\\n    dwc2->hcfg &= ~HCFG_FSLS_ONLY;\\n    dwc2->hcfg = (dwc2->hcfg & ~0x3u) | 0x1u; // 48 MHz FS/LS clock\\n    dwc2->hfir = 48000u;\\n  }\\n\\n";
+    let new_patch = "  // STM32H750 dedicated FS PHY: match STM32 HAL host configuration.\\n  if (!is_hs_phy) {\\n    dwc2->hcfg |= HCFG_FSLS_ONLY;\\n    dwc2->hcfg = (dwc2->hcfg & ~0x3u) | 0x1u; // 48 MHz FS/LS clock\\n    dwc2->hfir = 48000u;\\n  }\\n\\n";
     if source.contains("STM32H750 dedicated FS PHY: match STM32 HAL host configuration") {
         // Normalize an already-patched OUT_DIR from earlier builds.
-        *source = source.replace("dwc2->hcfg |= HCFG_FSLS_ONLY;", "dwc2->hcfg &= ~HCFG_FSLS_ONLY;");
+        *source = source.replace("dwc2->hcfg &= ~HCFG_FSLS_ONLY;", "dwc2->hcfg |= HCFG_FSLS_ONLY;");
     } else if source.contains(previous_patch) {
         *source = source.replace(previous_patch, new_patch);
     } else if source.contains(old_patch) {
         *source = source.replace(old_patch, new_patch);
     } else {
         let target = "  // configure a fixed-allocated fifo scheme";
-        let count = source.matches(target).count();
+        const count = source.matches(target).count();
         assert_eq!(count, 1, "expected one DWC2 host FIFO initialization point, found {count}");
         *source = source.replacen(target, &format!("{}{}", new_patch, target), 1);
     }
