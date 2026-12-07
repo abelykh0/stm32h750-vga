@@ -86,7 +86,8 @@ uint32_t stm32_hal_host_gusbcfg(void) {
 }
 
 uint32_t stm32_hal_host_pcgcctl(void) {
-  return USB_OTG_FS->PCGCCTL;
+  volatile uint32_t *pcgcctl = (volatile uint32_t *)((uint32_t)USB_OTG_FS + USB_OTG_PCGCCTL_BASE);
+  return *pcgcctl;
 }
 
 uint32_t stm32_hal_host_hcfg(void) {
