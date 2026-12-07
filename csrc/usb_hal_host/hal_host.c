@@ -43,6 +43,18 @@ uint8_t stm32_hal_host_init(void) {
     return initialization_status;
   }
 
+  /*
+   * STM32H7 HAL HCD initialization does not call USB_InitFSLSPClkSel().
+   * Select the embedded FS PHY's 48 MHz host clock and matching 1 ms
+   * frame interval explicitly (HCFG.FSLSPCS=01, HFIR=48000).
+   */
+  {
+    USB_OTG_HostTypeDef *host =
+        (USB_OTG_HostTypeDef *)((uint32_t)USB_OTG_FS + USB_OTG_HOST_BASE);
+    host->HCFG = (host->HCFG & ~0x3U) | 0x1U;
+    host->HFIR = 48000U;
+  }
+
   initialization_status = 1U;
   if (HAL_HCD_Start(&hcd_fs) != HAL_OK) {
     return initialization_status;
