@@ -65,7 +65,7 @@ fn configure_usb_fs_pins() {
     });
 }
 
-/// Enable OTG_FS and start TinyUSB on root port 0 in device mode.
+/// Enable the selected USB controller and start TinyUSB in device mode.
 pub(crate) fn init(nvic: &mut NVIC) -> bool {
     // The integrated PHY requires the USB supply detector to report ready.
     let pwr = unsafe { &*pac::PWR::ptr() };
