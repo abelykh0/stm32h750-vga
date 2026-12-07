@@ -103,8 +103,8 @@ fn configure_host_without_vbus_sensing(source: &mut String) {
     // HNP/SRP are disabled and GCCFG.VBDEN is clear. RM0433 says the VBUS
     // sense pin is not required in this fixed-host configuration; do not
     // force either A-session-valid or VBUS-valid through GOTGCTL.
-    source = &mut source.replace(
-        "  // Fixed-VBUS board: force the DWC2 VBUS-valid input before port power.\\n  dwc2->gotgctl |= (1u << 2) | (1u << 3); // VBVALOEN | VBVALOVAL",
+    *source = source.replace(
+        "  // Fixed-VBUS board: force the DWC2 VBUS-valid input before port power.\n  dwc2->gotgctl |= (1u << 2) | (1u << 3); // VBVALOEN | VBVALOVAL",
         "",
     );
     let target = "  stm32_usb_host_diag(14);";
@@ -113,7 +113,7 @@ fn configure_host_without_vbus_sensing(source: &mut String) {
         assert_eq!(count, 1, "expected one host-mode transition point for VBUS configuration, found {count}");
         *source = source.replacen(
             target,
-            "  stm32_usb_host_diag(14);\\n  // No VBUS sensing: leave DWC2 session overrides disabled.\\n  dwc2->gotgctl &= ~((1u << 2) | (1u << 3) | (1u << 4) | (1u << 5)); // VBVALOEN/OVAL, AVALOEN/OVAL",
+            "  stm32_usb_host_diag(14);\n  // No VBUS sensing: leave DWC2 session overrides disabled.\n  dwc2->gotgctl &= ~((1u << 2) | (1u << 3) | (1u << 4) | (1u << 5)); // VBVALOEN/OVAL, AVALOEN/OVAL",
             1,
         );
     }
