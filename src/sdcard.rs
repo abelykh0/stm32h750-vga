@@ -403,14 +403,38 @@ pub(crate) fn show_ps2_keyboard_status() {
     write(9, 24, b"READY - WAITING FOR KEY", GREEN, HEADER);
 }
 
-/// Display PS/2 polling activity: detected clock edges and valid frames.
-pub(crate) fn show_ps2_keyboard_diag(edges: u32, frames: u32) {
-    fill_row(11, 18, 72, HEADER);
-    write(11, 18, b"PS/2 RX", CYAN, HEADER);
-    write(11, 27, b"EDGES", MUTED, HEADER);
-    write_decimal(11, 33, edges as usize, WHITE, HEADER);
-    write(11, 44, b"FRAMES", MUTED, HEADER);
-    write_decimal(11, 51, frames as usize, WHITE, HEADER);
+/// Display PS/2 activity and the last completed 11-bit frame.
+pub(crate) fn show_ps2_keyboard_diag(
+    edges: u32,
+    frames: u32,
+    raw: u32,
+    byte: u8,
+    parity: u8,
+    parity_ok: u8,
+    stop: u8,
+    parity_errors: u32,
+) {
+    fill_row(11, 18, 110, HEADER);
+    write(11, 18, b"PS2 EDGES", MUTED, HEADER);
+    write_decimal(11, 28, edges as usize, WHITE, HEADER);
+    write(11, 40, b"FRAMES", MUTED, HEADER);
+    write_decimal(11, 47, frames as usize, WHITE, HEADER);
+    write(11, 58, b"PERR", MUTED, HEADER);
+    write_decimal(11, 63, parity_errors as usize, WHITE, HEADER);
+
+    fill_row(12, 18, 110, HEADER);
+    write(12, 18, b"RAW 11", MUTED, HEADER);
+    write_hex(12, 25, raw, WHITE, HEADER);
+    write(12, 38, b"BYTE", MUTED, HEADER);
+    write_hex(12, 43, byte as u32, WHITE, HEADER);
+
+    fill_row(13, 18, 110, HEADER);
+    write(13, 18, b"PARITY", MUTED, HEADER);
+    write_decimal(13, 25, parity as usize, WHITE, HEADER);
+    write(13, 29, b"OK", MUTED, HEADER);
+    write_decimal(13, 32, parity_ok as usize, if parity_ok != 0 { GREEN } else { RED }, HEADER);
+    write(13, 36, b"STOP", MUTED, HEADER);
+    write_decimal(13, 41, stop as usize, WHITE, HEADER);
 }
 
 /// Display the last navigation key received from the keyboard interface.
