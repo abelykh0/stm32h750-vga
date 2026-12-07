@@ -13,16 +13,6 @@ uint32_t SystemCoreClock = 480000000UL;
 extern void stm32_usb_host_diag(uint8_t stage);
 
 bool stm32_usb_host_init(void) {
-  const tuh_configure_dwc2_t dwc2_config = {
-    .use_hs_phy = false
-  };
-
-  stm32_usb_host_diag(6);
-  if (!tuh_configure(0, TUH_CFGID_DWC2, &dwc2_config)) {
-    return false;
-  }
-  stm32_usb_host_diag(7);
-
   const tusb_rhport_init_t rh_init = {
     .role = TUSB_ROLE_HOST,
     .speed = TUSB_SPEED_FULL
