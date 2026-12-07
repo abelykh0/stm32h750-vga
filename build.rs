@@ -91,7 +91,7 @@ fn match_stm32_fs_phy_host_speed(source: &mut String) {
     // ST's HAL clears HCFG.FSLSS when the embedded FS PHY is selected.
     // TinyUSB sets it for non-HS-PHY configurations; correct it before port power.
     let target = "  // configure a fixed-allocated fifo scheme";
-    let patch = "  // Embedded FS PHY: match STM32H7 HAL host configuration.\\n  if (!is_hs_phy) dwc2->hcfg &= ~HCFG_FSLS_ONLY;\\n\\n  // configure a fixed-allocated fifo scheme";
+    let patch = "  // Embedded FS PHY: match STM32H7 HAL host configuration.\n  if (!is_hs_phy) dwc2->hcfg &= ~HCFG_FSLS_ONLY;\\n\\n  // configure a fixed-allocated fifo scheme";
     if !source.contains("Embedded FS PHY: match STM32H7 HAL host configuration") {
         let count = source.matches(target).count();
         assert_eq!(count, 1, "expected one DWC2 host FIFO initialization point, found {count}");
