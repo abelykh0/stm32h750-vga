@@ -1,4 +1,4 @@
-//! Temporary USB CDC device test using the dedicated OTG_FS controller and PHY on PA11/PA12.
+//! Temporary USB CDC device test using either OTG_FS (PA11/PA12) or OTG_HS1 embedded FS PHY (PB14/PB15).
 
 use cortex_m::peripheral::NVIC;
 use stm32h7xx_hal::{interrupt, pac};
@@ -19,6 +19,29 @@ unsafe extern "C" {
 }
 
 /// Configure PA11/PA12 for the dedicated OTG_FS controller (AF10).
+/// Configure PB14/PB15 for OTG_HS1 using its embedded FS PHY (AF12).
+#[cfg(feature = "usb-hs-device-test")]
+fn configure_usb_hs_pins() {
+    let rcc = unsafe { &*pac::RCC::ptr() };
+    rcc.ahb4enr.modify(|r, w| unsafe { w.bits(r.bits() | (1 << 1)) });
+    let _ = rcc.ahb4enr.read();
+    let gpiob = unsafe { &*pac::GPIOB::ptr() };
+    gpiob.moder.modify(|r, w| unsafe {
+        w.bits((r.bits() & !((0b11 << 28) | (0b11 << 30))) | (0b10 << 28) | (0b10 << 30))
+    });
+    gpiob.otyper.modify(|r, w| unsafe { w.bits(r.bits() & !((1 << 14) | (1 << 15))) });
+    gpiob.ospeedr.modify(|r, w| unsafe {
+        w.bits((r.bits() & !((0b11 << 28) | (0b11 << 30))) | (0b11 << 28) | (0b11 << 30))
+    });
+    gpiob.pupdr.modify(|r, w| unsafe {
+        w.bits(r.bits() & !((0b11 << 28) | (0b11 << 30)))
+    });
+    gpiob.afrh.modify(|r, w| unsafe {
+        w.bits((r.bits() & !((0xF << 24) | (0xF << 28))) | (0xC << 24) | (0xC << 28))
+    });
+}
+
+#[cfg(not(feature = "usb-hs-device-test"))]
 fn configure_usb_fs_pins() {
     let rcc = unsafe { &*pac::RCC::ptr() };
     rcc.ahb4enr.modify(|_, w| w.gpioaen().set_bit());
@@ -60,29 +83,57 @@ pub(crate) fn init(nvic: &mut NVIC) -> bool {
         return false;
     }
 
+    #[cfg(feature = "usb-hs-device-test")]
+    configure_usb_hs_pins();
+    #[cfg(not(feature = "usb-hs-device-test"))]
     configure_usb_fs_pins();
 
     let rcc = unsafe { &*pac::RCC::ptr() };
-    rcc.ahb1enr.modify(|_, w| w.usb2otgen().set_bit());
-    let _ = rcc.ahb1enr.read();
-
-    rcc.ahb1rstr.modify(|_, w| w.usb2otgrst().set_bit());
-    for _ in 0..32 {
-        cortex_m::asm::nop();
+    #[cfg(feature = "usb-hs-device-test")]
+    {
+        rcc.ahb1enr.modify(|r, w| unsafe { w.bits(r.bits() | (1 << 25)) });
+        let _ = rcc.ahb1enr.read();
+        rcc.ahb1rstr.modify(|r, w| unsafe { w.bits(r.bits() | (1 << 25)) });
+        for _ in 0..32 { cortex_m::asm::nop(); }
+        rcc.ahb1rstr.modify(|r, w| unsafe { w.bits(r.bits() & !(1 << 25)) });
     }
-    rcc.ahb1rstr.modify(|_, w| w.usb2otgrst().clear_bit());
+    #[cfg(not(feature = "usb-hs-device-test"))]
+    {
+        rcc.ahb1enr.modify(|_, w| w.usb2otgen().set_bit());
+        let _ = rcc.ahb1enr.read();
+        rcc.ahb1rstr.modify(|_, w| w.usb2otgrst().set_bit());
+        for _ in 0..32 { cortex_m::asm::nop(); }
+        rcc.ahb1rstr.modify(|_, w| w.usb2otgrst().clear_bit());
+    }
 
     unsafe {
-        nvic.set_priority(pac::Interrupt::OTG_FS, 3);
-        NVIC::unpend(pac::Interrupt::OTG_FS);
-        NVIC::mask(pac::Interrupt::OTG_FS);
+        #[cfg(feature = "usb-hs-device-test")]
+        {
+            nvic.set_priority(pac::Interrupt::OTG_HS, 3);
+            NVIC::unpend(pac::Interrupt::OTG_HS);
+            NVIC::mask(pac::Interrupt::OTG_HS);
+        }
+        #[cfg(not(feature = "usb-hs-device-test"))]
+        {
+            nvic.set_priority(pac::Interrupt::OTG_FS, 3);
+            NVIC::unpend(pac::Interrupt::OTG_FS);
+            NVIC::mask(pac::Interrupt::OTG_FS);
+        }
     }
 
     let initialized = unsafe { stm32_usb_device_init() };
     if initialized {
         unsafe {
-            NVIC::unpend(pac::Interrupt::OTG_FS);
-            NVIC::unmask(pac::Interrupt::OTG_FS);
+            #[cfg(feature = "usb-hs-device-test")]
+            {
+                NVIC::unpend(pac::Interrupt::OTG_HS);
+                NVIC::unmask(pac::Interrupt::OTG_HS);
+            }
+            #[cfg(not(feature = "usb-hs-device-test"))]
+            {
+                NVIC::unpend(pac::Interrupt::OTG_FS);
+                NVIC::unmask(pac::Interrupt::OTG_FS);
+            }
         }
     }
     initialized
@@ -208,7 +259,14 @@ pub(crate) fn task() {
 }
 
 #[allow(non_snake_case)]
+#[cfg(not(feature = "usb-hs-device-test"))]
 #[interrupt]
 fn OTG_FS() {
+    unsafe { stm32_usb_device_irq() };
+}
+
+#[cfg(feature = "usb-hs-device-test")]
+#[interrupt]
+fn OTG_HS() {
     unsafe { stm32_usb_device_irq() };
 }
