@@ -77,7 +77,7 @@ fn main() -> ! {
 
     // Default input: PS/2 keyboard on PB15 (CLK) and PB14 (DATA).
     #[cfg(feature = "ps2-keyboard")]
-    ps2_keyboard::init(&mut core.NVIC);
+    ps2_keyboard::init();
     #[cfg(feature = "ps2-keyboard")]
     sdcard::show_ps2_keyboard_status();
 
@@ -90,6 +90,7 @@ fn main() -> ! {
 
     #[cfg(all(not(feature = "cpu-measurement"), feature = "ps2-keyboard"))]
     loop {
+        ps2_keyboard::poll();
         while let Some(key) = ps2_keyboard::take_key_event() {
             sdcard::show_keyboard_key(key);
         }
