@@ -11,6 +11,7 @@ cc = "1.2.0"
 default = []
 cpu-measurement = []
 usb-device-test = []
+usb-hs-device-test = []
 
 [dependencies]
 cortex-m = "0.7.7"
