@@ -31,7 +31,7 @@ static LAST_DATA: AtomicU8 = AtomicU8::new(1);
 static LOCK_STATE: AtomicU8 = AtomicU8::new(0);
 static LOCK_KEYS_DOWN: AtomicU8 = AtomicU8::new(0);
 static LED_DESIRED: AtomicU8 = AtomicU8::new(0);
-static LED_SENT: AtomicU8 = AtomicU8::new(0xFF);
+static LED_SENT: AtomicU8 = AtomicU8::new(0);
 static LED_FAILED: AtomicU8 = AtomicU8::new(0xFF);
 
 // Non-blocking host-to-keyboard LED command transmitter.
