@@ -202,6 +202,7 @@ fn instrument_tinyusb_dcd(tinyusb: &Path) {
     let mut source = fs::read_to_string(&path).expect("failed to read TinyUSB DWC2 device source");
     // Normalize older generated instrumentation when Cargo reuses OUT_DIR.
     source = source.replace("dwc2->gccfg", "dwc2->stm32_gccfg");
+    source = source.replace("USB2_OTG_FS->GCCFG", "dwc2->stm32_gccfg");
     source = source.replace(
         "dwc2->grxfsiz, dwc2->gusbcfg, dwc2->stm32_gccfg, dwc2->gotgctl,",
         "dwc2->grxfsiz, dwc2->gusbcfg, dwc2->gotgctl,",
