@@ -381,6 +381,12 @@ fn main() {
     println!("cargo:rerun-if-env-changed=CARGO_FEATURE_USB_DEVICE_TEST");
     println!("cargo:rerun-if-env-changed=CARGO_FEATURE_USB_HS_DEVICE_TEST");
     println!("cargo:rerun-if-env-changed=CARGO_FEATURE_USB_HAL_HOST_TEST");
+    println!("cargo:rerun-if-env-changed=CARGO_FEATURE_PS2_KEYBOARD");
+
+    // The PS/2 default build has no USB dependency or USB interrupt path.
+    if env::var_os("CARGO_FEATURE_PS2_KEYBOARD").is_some() {
+        return;
+    }
 
     let usb_fs_device_test = env::var_os("CARGO_FEATURE_USB_DEVICE_TEST").is_some();
     let usb_hs_device_test = env::var_os("CARGO_FEATURE_USB_HS_DEVICE_TEST").is_some();
