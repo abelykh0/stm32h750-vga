@@ -283,6 +283,8 @@ pub(crate) fn show_usb_host_registers(
     }
     write(11, 44, b"GOTGCTL", MUTED, HEADER);
     write_hex(11, 52, gotgctl, WHITE, HEADER);
+    write(11, 70, b"GINTSTS", MUTED, HEADER);
+    write_hex(11, 78, gintsts, WHITE, HEADER);
 
     fill_row(12, 18, 110, HEADER);
     write(12, 18, b"GCCFG", MUTED, HEADER);
