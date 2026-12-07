@@ -1,4 +1,4 @@
-//! TinyUSB Full-Speed host on dedicated OTG_FS controller and Full-Speed PHY on PA11/PA12 (TinyUSB root port 0).
+//! TinyUSB Full-Speed host on OTG_HS1 using its embedded Full-Speed PHY on PB14/PB15 (TinyUSB root port 1).
 
 use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 
@@ -96,19 +96,19 @@ pub extern "C" fn stm32_usb_host_diag(stage: u8) {
 }
 
 /// Configure PA11/PA12 for the dedicated USB_OTG_FS controller (AF10).
-fn configure_usb_fs_host_pins() {
+fn configure_usb_hs_host_pins() {
     let rcc = unsafe { &*pac::RCC::ptr() };
-    rcc.ahb4enr.modify(|_, w| w.gpioaen().set_bit());
+    rcc.ahb4enr.modify(|r, w| unsafe { w.bits(r.bits() | (1 << 1)) });
     let _ = rcc.ahb4enr.read();
-    let gpioa = unsafe { &*pac::GPIOA::ptr() };
-    // PA11 = USB_DM, PA12 = USB_DP, AF10, very-high speed, no pulls.
-    gpioa.moder.modify(|r, w| unsafe { w.bits((r.bits() & !((0b11 << 22) | (0b11 << 24))) | (0b10 << 22) | (0b10 << 24)) });
-    gpioa.otyper.modify(|r, w| unsafe { w.bits(r.bits() & !((1 << 11) | (1 << 12))) });
-    gpioa.ospeedr.modify(|r, w| unsafe { w.bits((r.bits() & !((0b11 << 22) | (0b11 << 24))) | (0b11 << 22) | (0b11 << 24)) });
-    gpioa.pupdr.modify(|r, w| unsafe { w.bits(r.bits() & !((0b11 << 22) | (0b11 << 24))) });
-    gpioa.afrh.modify(|r, w| unsafe { w.bits((r.bits() & !((0xF << 12) | (0xF << 16))) | (0xA << 12) | (0xA << 16)) });
+    let gpiob = unsafe { &*pac::GPIOB::ptr() };
+    // PB14 = OTG_HS_DM, PB15 = OTG_HS_DP, AF12, very-high speed, no pulls.
+    gpiob.moder.modify(|r, w| unsafe { w.bits((r.bits() & !((0b11 << 28) | (0b11 << 30))) | (0b10 << 28) | (0b10 << 30)) });
+    gpiob.otyper.modify(|r, w| unsafe { w.bits(r.bits() & !((1 << 14) | (1 << 15))) });
+    gpiob.ospeedr.modify(|r, w| unsafe { w.bits((r.bits() & !((0b11 << 28) | (0b11 << 30))) | (0b11 << 28) | (0b11 << 30)) });
+    gpiob.pupdr.modify(|r, w| unsafe { w.bits(r.bits() & !((0b11 << 28) | (0b11 << 30))) });
+    gpiob.afrh.modify(|r, w| unsafe { w.bits((r.bits() & !((0xF << 24) | (0xF << 28))) | (0xC << 24) | (0xC << 28)) });
 }
-/// Enable the USB supply detector, OTG_FS clock/reset, and TinyUSB host stack.
+/// Enable the USB supply detector, OTG_HS1 clock/reset, and TinyUSB host stack.
 pub(crate) fn init(nvic: &mut NVIC) -> bool {
     crate::sdcard::show_usb_host_stage(0);
     let pwr = unsafe { &*pac::PWR::ptr() };
@@ -127,17 +127,17 @@ pub(crate) fn init(nvic: &mut NVIC) -> bool {
     }
     crate::sdcard::show_usb_host_stage(1);
 
-    configure_usb_fs_host_pins();
+    configure_usb_hs_host_pins();
 
     let rcc = unsafe { &*pac::RCC::ptr() };
-    rcc.ahb1enr.modify(|_, w| w.usb2otgen().set_bit());
+    rcc.ahb1enr.modify(|r, w| unsafe { w.bits(r.bits() | (1 << 25)) });
     let _ = rcc.ahb1enr.read();
 
-    rcc.ahb1rstr.modify(|_, w| w.usb2otgrst().set_bit());
+    rcc.ahb1rstr.modify(|r, w| unsafe { w.bits(r.bits() | (1 << 25)) });
     for _ in 0..32 {
         cortex_m::asm::nop();
     }
-    rcc.ahb1rstr.modify(|_, w| w.usb2otgrst().clear_bit());
+    rcc.ahb1rstr.modify(|r, w| unsafe { w.bits(r.bits() & !(1 << 25)) });
     crate::sdcard::show_usb_host_stage(2);
 
     LAST_CYCLE.store(cortex_m::peripheral::DWT::cycle_count(), Ordering::Relaxed);
@@ -145,7 +145,7 @@ pub(crate) fn init(nvic: &mut NVIC) -> bool {
     REMAINDER_CYCLES.store(0, Ordering::Relaxed);
 
     unsafe {
-        nvic.set_priority(pac::Interrupt::OTG_FS, 3);
+        nvic.set_priority(pac::Interrupt::OTG_HS, 3);
         NVIC::unpend(pac::Interrupt::OTG_FS);
         NVIC::mask(pac::Interrupt::OTG_FS);
     }
@@ -325,6 +325,6 @@ pub extern "C" fn tuh_hid_report_received_cb(
 
 #[allow(non_snake_case)]
 #[interrupt]
-fn OTG_FS() {
+fn OTG_HS() {
     unsafe { stm32_usb_host_irq() };
 }
