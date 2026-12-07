@@ -1,23 +1,14 @@
-//! Read-only FAT root-directory screen for the on-board SDMMC1 microSD slot.
+//! Read-only FAT file browser for the on-board SDMMC1 microSD slot.
 
-use embedded_sdmmc::{Controller, TimeSource, Timestamp, VolumeIdx};
+use embedded_sdmmc::{Controller, TimeSource, Timestamp, VolumeIdx, ShortFileName};
 
 struct CardTime;
-
 impl TimeSource for CardTime {
     fn get_timestamp(&self) -> Timestamp {
-        Timestamp {
-            year_since_1970: 0,
-            zero_indexed_month: 0,
-            zero_indexed_day: 0,
-            hours: 0,
-            minutes: 0,
-            seconds: 0,
-        }
+        Timestamp { year_since_1970: 0, zero_indexed_month: 0, zero_indexed_day: 0, hours: 0, minutes: 0, seconds: 0 }
     }
 }
 
-// RGB565 palette.
 const BLACK: u16 = 0x0000;
 const PANEL: u16 = 0x1082;
 const PANEL_ALT: u16 = 0x18E3;
@@ -28,171 +19,214 @@ const MUTED: u16 = 0x9CF3;
 const GREEN: u16 = 0x07E0;
 const AMBER: u16 = 0xFD20;
 const RED: u16 = 0xF800;
-
+const SELECTED_BG: u16 = 0x001F;
 const LEFT: usize = 12;
 const RIGHT: usize = 148;
-const FIRST_ENTRY_ROW: usize = 13;
-const ENTRY_LIMIT: usize = 11;
+const FIRST_ENTRY_ROW: usize = 12;
+const VISIBLE_ENTRIES: usize = 23;
+const MAX_DEPTH: usize = 8;
 
-/// Mount the first FAT volume and display its first eleven root entries.
-/// Filesystem access completes before LTDC interrupts are enabled.
-pub(crate) fn show_root<D>(block_device: D)
-where
-    D: embedded_sdmmc::BlockDevice,
-{
-    draw_frame();
-    write(5, 19, b"MICROSD  /  FILE BROWSER", CYAN, HEADER);
-    write(7, 19, b"FAT VOLUME  -  ROOT DIRECTORY", MUTED, HEADER);
-    write(10, 18, b"NAME", MUTED, PANEL_ALT);
-    write(10, 104, b"TYPE", MUTED, PANEL_ALT);
-    write(10, 126, b"SIZE", MUTED, PANEL_ALT);
+pub(crate) struct Browser<D: embedded_sdmmc::BlockDevice> {
+    controller: Controller<D, CardTime>,
+    path: [ShortFileName; MAX_DEPTH],
+    depth: usize,
+    selected: usize,
+    scroll: usize,
+}
 
-    let mut controller = Controller::new(block_device, CardTime);
-    let result: Result<(usize, usize, bool), embedded_sdmmc::Error<D::Error>> = (|| {
-        let volume = controller.get_volume(VolumeIdx(0))?;
-        let root = controller.open_root_dir(&volume)?;
-        let mut shown = 0usize;
-        let mut files = 0usize;
-        let mut directories = 0usize;
-        let mut more_items = false;
+impl<D: embedded_sdmmc::BlockDevice> Browser<D> {
+    pub(crate) fn new(block_device: D) -> Self {
+        Self {
+            controller: Controller::new(block_device, CardTime),
+            path: [ShortFileName::this_dir(); MAX_DEPTH],
+            depth: 0,
+            selected: 0,
+            scroll: 0,
+        }
+    }
 
-        controller.iterate_dir(&volume, &root, |entry| {
-            if shown >= ENTRY_LIMIT {
-                more_items = true;
-                return;
-            }
-
-            let row = FIRST_ENTRY_ROW + shown * 2;
-            let background = if shown & 1 == 0 { PANEL } else { PANEL_ALT };
-            fill_row(row, LEFT + 2, RIGHT - LEFT - 4, background);
-
-            let is_dir = entry.attributes.is_directory();
-            if is_dir {
-                directories += 1;
-                write(row, 18, b"DIR", CYAN, background);
-            } else {
-                files += 1;
-                write(row, 18, b"FILE", GREEN, background);
-            }
-
-            let mut name = [b' '; 13];
-            let mut len = 0usize;
-            for byte in entry.name.base_name().iter().copied() {
-                if byte == b' ' || len == 8 {
-                    break;
-                }
-                name[len] = byte;
-                len += 1;
-            }
-
-            let mut ext_len = 0usize;
-            for byte in entry.name.extension().iter().copied() {
-                if byte == b' ' || ext_len == 3 {
-                    break;
-                }
-                if ext_len == 0 {
-                    name[len] = b'.';
-                    len += 1;
-                }
-                name[len] = byte;
-                len += 1;
-                ext_len += 1;
-            }
-            write(row, 25, &name[..len], WHITE, background);
-
-            if is_dir {
-                write(row, 104, b"FOLDER", CYAN, background);
-                write(row, 126, b"--", MUTED, background);
-            } else {
-                write(row, 104, b"DOCUMENT", MUTED, background);
-                let mut digits = [b' '; 10];
-                let mut value = entry.size;
-                let mut cursor = digits.len();
-                if value == 0 {
-                    cursor -= 1;
-                    digits[cursor] = b'0';
-                } else {
-                    while value != 0 && cursor != 0 {
-                        cursor -= 1;
-                        digits[cursor] = b'0' + (value % 10) as u8;
-                        value /= 10;
-                    }
-                }
-                let len = digits.len() - cursor;
-                write(row, 126 + 10 - len, &digits[cursor..], WHITE, background);
-                write(row, 138, b"B", MUTED, background);
-            }
-
-            shown += 1;
-        })?;
-
-        Ok((files, directories, more_items))
-    })();
-
-    match result {
-        Ok((files, directories, more_items)) => {
-            write(8, 118, b"ONLINE", GREEN, HEADER);
-            if files + directories == 0 {
-                write(16, 34, b"THIS DIRECTORY IS EMPTY", MUTED, PANEL);
-            }
-            write(37, 18, b"ITEMS SHOWN", MUTED, HEADER);
-            write_decimal(37, 31, files + directories, CYAN, HEADER);
-            write(37, 49, b"FILES", MUTED, HEADER);
-            write_decimal(37, 57, files, GREEN, HEADER);
-            write(37, 72, b"FOLDERS", MUTED, HEADER);
-            write_decimal(37, 83, directories, CYAN, HEADER);
-            write(40, 18, b"READ ONLY", AMBER, HEADER);
-            write(40, 34, b"SDMMC1  /  4-BIT BUS", MUTED, HEADER);
-            if more_items {
-                write(40, 111, b"MORE ITEMS", AMBER, HEADER);
+    pub(crate) fn draw(&mut self) {
+        draw_frame();
+        write(5, 18, b"MICROSD  /  FILE BROWSER", CYAN, HEADER);
+        write(8, 18, b"PATH:", MUTED, HEADER);
+        let mut column = 24;
+        write(8, column, b"/", WHITE, HEADER);
+        column += 1;
+        for i in 0..self.depth {
+            if column >= 140 { break; }
+            let name = self.path[i];
+            column += write_short_name(8, column, &name, WHITE, HEADER);
+            if i + 1 < self.depth && column < 140 {
+                write(8, column, b"/", MUTED, HEADER);
+                column += 1;
             }
         }
-        Err(_) => show_mount_error(),
+        write(10, 18, b"NAME", MUTED, PANEL_ALT);
+        write(10, 132, b"SIZE", MUTED, PANEL_ALT);
+
+        let result: Result<(usize, usize), embedded_sdmmc::Error<D::Error>> = (|| {
+            let volume = self.controller.get_volume(VolumeIdx(0))?;
+            let mut directory = self.controller.open_root_dir(&volume)?;
+            for i in 0..self.depth {
+                let child = self.controller.open_dir(&volume, &directory, self.path[i])?;
+                self.controller.close_dir(&volume, directory)?;
+                directory = child;
+            }
+
+            let mut count = 0usize;
+            let mut files = 0usize;
+            let mut directories = 0usize;
+            let scroll = self.scroll;
+            let selected = self.selected;
+            self.controller.iterate_dir(&volume, &directory, |entry| {
+                let index = count;
+                count += 1;
+                let is_dir = entry.attributes.is_directory();
+                if is_dir { directories += 1; } else { files += 1; }
+                if index < scroll || index >= scroll + VISIBLE_ENTRIES { return; }
+
+                let row = FIRST_ENTRY_ROW + index - scroll;
+                let active = index == selected;
+                let background = if active { SELECTED_BG } else if row & 1 == 0 { PANEL } else { PANEL_ALT };
+                fill_row(row, LEFT + 2, RIGHT - LEFT - 4, background);
+                write(row, 18, if is_dir { b">" } else { b" " }, if is_dir { CYAN } else { MUTED }, background);
+                write_short_name(row, 21, &entry.name, WHITE, background);
+
+                if !is_dir {
+                    let mut digits = [b' '; 10];
+                    let mut value = entry.size;
+                    let mut cursor = digits.len();
+                    if value == 0 { cursor -= 1; digits[cursor] = b'0'; }
+                    else {
+                        while value != 0 && cursor != 0 {
+                            cursor -= 1;
+                            digits[cursor] = b'0' + (value % 10) as u8;
+                            value /= 10;
+                        }
+                    }
+                    let len = digits.len() - cursor;
+                    write(row, 137 - len, &digits[cursor..], WHITE, background);
+                } else {
+                    write(row, 136, b"<DIR>", CYAN, background);
+                }
+            })?;
+            self.controller.close_dir(&volume, directory)?;
+            Ok((count, files + directories))
+        })();
+
+        match result {
+            Ok((count, total)) => {
+                if total == 0 { write(20, 48, b"DIRECTORY IS EMPTY", MUTED, PANEL); }
+                write(38, 18, b"ITEMS", MUTED, HEADER);
+                write_decimal(38, 24, count, CYAN, HEADER);
+                write(40, 18, b"UP/DOWN SELECT   ENTER OPEN FOLDER   ESC BACK", WHITE, HEADER);
+                write(41, 18, b"FILES ARE NOT OPENED", AMBER, HEADER);
+            }
+            Err(_) => {
+                write(18, 34, b"UNABLE TO READ DIRECTORY", RED, PANEL);
+                write(40, 18, b"SDMMC1  /  READ ONLY", MUTED, HEADER);
+            }
+        }
+    }
+
+    pub(crate) fn handle_key(&mut self, key: u16) {
+        match key {
+            crate::ps2_keyboard::KEY_UP => {
+                if self.selected > 0 { self.selected -= 1; }
+            }
+            crate::ps2_keyboard::KEY_DOWN => {
+                self.selected = self.selected.saturating_add(1);
+            }
+            crate::ps2_keyboard::KEY_ESCAPE | crate::ps2_keyboard::KEY_LEFT => {
+                if self.depth > 0 {
+                    self.depth -= 1;
+                    self.selected = 0;
+                    self.scroll = 0;
+                }
+            }
+            crate::ps2_keyboard::KEY_ENTER | crate::ps2_keyboard::KEY_RIGHT => {
+                if self.depth < MAX_DEPTH {
+                    if let Some(name) = self.selected_directory() {
+                        self.path[self.depth] = name;
+                        self.depth += 1;
+                        self.selected = 0;
+                        self.scroll = 0;
+                    }
+                }
+            }
+            _ => return,
+        }
+        if self.selected < self.scroll { self.scroll = self.selected; }
+        if self.selected >= self.scroll + VISIBLE_ENTRIES {
+            self.scroll = self.selected + 1 - VISIBLE_ENTRIES;
+        }
+        self.draw();
+    }
+
+    fn selected_directory(&mut self) -> Option<ShortFileName> {
+        let volume = self.controller.get_volume(VolumeIdx(0)).ok()?;
+        let mut directory = self.controller.open_root_dir(&volume).ok()?;
+        for i in 0..self.depth {
+            let child = self.controller.open_dir(&volume, &directory, self.path[i]).ok()?;
+            let _ = self.controller.close_dir(&volume, directory);
+            directory = child;
+        }
+        let mut index = 0usize;
+        let mut selected = None;
+        let _ = self.controller.iterate_dir(&volume, &directory, |entry| {
+            if index == self.selected && entry.attributes.is_directory() {
+                selected = Some(entry.name.clone());
+            }
+            index += 1;
+        });
+        let _ = self.controller.close_dir(&volume, directory);
+        selected
     }
 }
 
-/// Draw the fixed browser frame without allocating a framebuffer.
 fn draw_frame() {
-    for row in 3..42 {
-        fill_row(row, LEFT, RIGHT - LEFT, PANEL);
-    }
-    fill_row(3, LEFT, RIGHT - LEFT, HEADER);
-    fill_row(4, LEFT, RIGHT - LEFT, HEADER);
-    fill_row(5, LEFT, RIGHT - LEFT, HEADER);
-    fill_row(6, LEFT, RIGHT - LEFT, HEADER);
-    fill_row(7, LEFT, RIGHT - LEFT, HEADER);
-    fill_row(8, LEFT, RIGHT - LEFT, HEADER);
-    fill_row(9, LEFT, RIGHT - LEFT, HEADER);
+    for row in 3..42 { fill_row(row, LEFT, RIGHT - LEFT, PANEL); }
+    for row in 3..10 { fill_row(row, LEFT, RIGHT - LEFT, HEADER); }
     fill_row(10, LEFT + 2, RIGHT - LEFT - 4, PANEL_ALT);
-    fill_row(36, LEFT, RIGHT - LEFT, HEADER);
-    fill_row(37, LEFT, RIGHT - LEFT, HEADER);
-    fill_row(38, LEFT, RIGHT - LEFT, HEADER);
-    fill_row(39, LEFT, RIGHT - LEFT, HEADER);
-    fill_row(40, LEFT, RIGHT - LEFT, HEADER);
-
-    // Thin cyan top and bottom rules.
+    for row in 36..41 { fill_row(row, LEFT, RIGHT - LEFT, HEADER); }
     fill_row(2, LEFT, RIGHT - LEFT, CYAN);
     fill_row(42, LEFT, RIGHT - LEFT, CYAN);
 }
 
-pub(crate) fn show_mount_error() {
-    draw_frame();
-    write(5, 19, b"MICROSD  /  FILE BROWSER", CYAN, HEADER);
-    write(8, 19, b"STATUS", MUTED, HEADER);
-    write(8, 29, b"OFFLINE", RED, HEADER);
-    write(18, 34, b"NO FAT VOLUME COULD BE MOUNTED", RED, PANEL);
-    write(20, 34, b"CHECK THE CARD AND FAT16/FAT32 FORMAT", WHITE, PANEL);
-    write(40, 18, b"SDMMC1  /  4-BIT BUS", MUTED, HEADER);
-    write(40, 111, b"READ ONLY", AMBER, HEADER);
+fn write_short_name(row: usize, column: usize, name: &ShortFileName, foreground: u16, background: u16) -> usize {
+    let mut col = column;
+    for byte in name.base_name().iter().copied() {
+        if byte == b' ' { break; }
+        write_cp1251(row, col, byte, foreground, background);
+        col += 1;
+    }
+    let extension = name.extension();
+    if !extension.is_empty() && extension.iter().any(|b| *b != b' ') {
+        write(row, col, b".", foreground, background);
+        col += 1;
+        for byte in extension.iter().copied() {
+            if byte == b' ' { break; }
+            write_cp1251(row, col, byte, foreground, background);
+            col += 1;
+        }
+    }
+    col - column
+}
+
+fn write_cp1251(row: usize, column: usize, byte: u8, foreground: u16, background: u16) {
+    if byte == 0x98 {
+        write(row, column, b"?", foreground, background);
+        write(row, column + 1, b"?", foreground, background);
+    } else {
+        write(row, column, &[byte], foreground, background);
+    }
 }
 
 fn write_decimal(row: usize, column: usize, mut value: usize, foreground: u16, background: u16) {
     let mut digits = [b' '; 10];
     let mut cursor = digits.len();
-    if value == 0 {
-        cursor -= 1;
-        digits[cursor] = b'0';
-    } else {
+    if value == 0 { cursor -= 1; digits[cursor] = b'0'; }
+    else {
         while value != 0 && cursor != 0 {
             cursor -= 1;
             digits[cursor] = b'0' + (value % 10) as u8;
@@ -210,22 +244,13 @@ fn fill_row(row: usize, column: usize, width: usize, background: u16) {
 }
 
 fn write(row: usize, column: usize, bytes: &[u8], foreground: u16, background: u16) {
-    if row >= crate::text::TEXT_ROWS {
-        return;
-    }
+    if row >= crate::text::TEXT_ROWS { return; }
     for (offset, byte) in bytes.iter().copied().enumerate() {
-        if column + offset >= crate::text::TEXT_COLUMNS {
-            break;
-        }
-        crate::text::set_cell(
-            row * crate::text::TEXT_COLUMNS + column + offset,
-            if byte.is_ascii_graphic() || byte == b' ' { byte } else { b'?' },
-            foreground,
-            background,
-        );
+        if column + offset >= crate::text::TEXT_COLUMNS { break; }
+        let character = if byte == 0x98 { b'?' } else { byte };
+        crate::text::set_cell(row * crate::text::TEXT_COLUMNS + column + offset, character, foreground, background);
     }
 }
-
 
 /// Show the last USB host initialization stage; useful when bring-up fails.
 pub(crate) fn show_usb_host_stage(stage: u8) {
