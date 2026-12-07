@@ -7,6 +7,7 @@ use std::{
 const TINYUSB_REV: &str = "dae3f9a366bfcddbf9dcf1b48d7500286a849539";
 const CMSIS_DEVICE_REV: &str = "693f8f0a37e7396b234e177f7570b818de0f45bd";
 const CMSIS_CORE_REV: &str = "2b7495b8535bdcb306dac29b9ded4cfb679d7e5c";
+const STM32_HAL_REV: &str = "v1.11.3";
 
 fn run(command: &mut Command) {
     let status = command.status().expect("failed to execute external build command");
@@ -360,11 +361,14 @@ fn main() {
     println!("cargo:rerun-if-changed=csrc/usb_device/tusb_port.c");
     println!("cargo:rerun-if-env-changed=CARGO_FEATURE_USB_DEVICE_TEST");
     println!("cargo:rerun-if-env-changed=CARGO_FEATURE_USB_HS_DEVICE_TEST");
+    println!("cargo:rerun-if-env-changed=CARGO_FEATURE_USB_HAL_HOST_TEST");
 
     let usb_fs_device_test = env::var_os("CARGO_FEATURE_USB_DEVICE_TEST").is_some();
     let usb_hs_device_test = env::var_os("CARGO_FEATURE_USB_HS_DEVICE_TEST").is_some();
+    let usb_hal_host_test = env::var_os("CARGO_FEATURE_USB_HAL_HOST_TEST").is_some();
     assert!(!(usb_fs_device_test && usb_hs_device_test), "select only one USB device test feature");
     let usb_device_test = usb_fs_device_test || usb_hs_device_test;
+    assert!(!(usb_hal_host_test && usb_device_test), "usb-hal-host-test cannot be combined with a USB device test feature");
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR not set"));
     let deps = out_dir.join("usb-deps");
     fs::create_dir_all(&deps).expect("failed to create USB dependency directory");
@@ -373,6 +377,7 @@ fn main() {
     let tinyusb = deps.join("tinyusb");
     let cmsis_device = deps.join("cmsis-device-h7");
     let cmsis_core = deps.join("cmsis-core");
+    let stm32_hal = deps.join("stm32h7xx-hal-driver");
 
     checkout_repo(
         "https://github.com/hathach/tinyusb.git",
@@ -385,13 +390,21 @@ fn main() {
         &cmsis_device,
     );
 
-    enable_stm32h7_otg_hs_controller(&tinyusb);
-
-    // Keep role-specific diagnostics out of the inactive TinyUSB driver.
-    if usb_device_test {
-        instrument_tinyusb_dcd(&tinyusb);
+    if usb_hal_host_test {
+        checkout_repo(
+            "https://github.com/STMicroelectronics/stm32h7xx-hal-driver.git",
+            STM32_HAL_REV,
+            &stm32_hal,
+        );
     } else {
-        instrument_tinyusb_hcd(&tinyusb);
+        enable_stm32h7_otg_hs_controller(&tinyusb);
+
+        // Keep role-specific diagnostics out of the inactive TinyUSB driver.
+        if usb_device_test {
+            instrument_tinyusb_dcd(&tinyusb);
+        } else {
+            instrument_tinyusb_hcd(&tinyusb);
+        }
     }
 
     checkout_repo(
@@ -421,11 +434,23 @@ fn main() {
         .file(tinyusb.join("src/tusb.c"))
         .file(tinyusb.join("src/common/tusb_fifo.c"));
 
-    if usb_hs_device_test {
+    if usb_hal_host_test {
+        build
+            .include("csrc/usb_hal_host")
+            .include(stm32_hal.join("Inc"))
+            .include(stm32_hal.join("Inc/Legacy"))
+            .define("USE_HAL_DRIVER", None)
+            .file(stm32_hal.join("Src/stm32h7xx_hal_hcd.c"))
+            .file(stm32_hal.join("Src/stm32h7xx_ll_usb.c"))
+            .file("csrc/usb_hal_host/hal_host.c");
+    } else if usb_hs_device_test {
         build.define("USB_HS_DEVICE_TEST", None);
     }
 
-    if usb_device_test {
+    if usb_hal_host_test {
+        // The isolated ST HAL HCD test uses the same OTG_FS hardware and
+        // clocks, but bypasses TinyUSB entirely.
+    } else if usb_device_test {
         build
             .define("USB_DEVICE_TEST", None)
             .file(tinyusb.join("src/device/usbd.c"))
