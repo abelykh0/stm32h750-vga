@@ -252,6 +252,36 @@ pub(crate) fn show_usb_host_stage(stage: u8) {
     }
 }
 
+/// Display the ST HAL HCD initialization result and attach-detection evidence.
+pub(crate) fn show_usb_hal_host_status(
+    init_status: u8,
+    connect_callbacks: u32,
+    port_connected: bool,
+    hprt: u32,
+    gintsts: u32,
+) {
+    fill_row(9, 18, 110, HEADER);
+    write(9, 18, b"USB HAL:", MUTED, HEADER);
+    match init_status {
+        0 => write(9, 27, b"INIT FAILED", RED, HEADER),
+        1 => write(9, 27, b"INIT OK / START FAILED", AMBER, HEADER),
+        2 => write(9, 27, b"HOST STARTED", GREEN, HEADER),
+        _ => write(9, 27, b"UNKNOWN", RED, HEADER),
+    }
+
+    fill_row(10, 18, 110, HEADER);
+    write(10, 18, b"PCSTS:", MUTED, HEADER);
+    write(10, 25, if port_connected { b"1" } else { b"0" }, if port_connected { GREEN } else { AMBER }, HEADER);
+    write(10, 31, b"CONNECT CB:", MUTED, HEADER);
+    write_hex(10, 43, connect_callbacks, WHITE, HEADER);
+
+    fill_row(11, 18, 110, HEADER);
+    write(11, 18, b"HPRT:", MUTED, HEADER);
+    write_hex(11, 24, hprt, WHITE, HEADER);
+    write(11, 42, b"GINTSTS:", MUTED, HEADER);
+    write_hex(11, 51, gintsts, WHITE, HEADER);
+}
+
 /// Show live USB port and enumeration state in the header.
 pub(crate) fn show_usb_runtime_status(state: u8) {
     fill_row(9, 18, 110, HEADER);
