@@ -21,11 +21,8 @@ bool stm32_usb_host_init(void) {
   stm32_usb_host_diag(8);
   const bool initialized = tuh_rhport_init(0, &rh_init);
   if (initialized) {
-    // Host-mode VBUS-valid override: bypass the PHY VBUS-valid comparator.
-    // GOTGCTL.VBVALOEN (bit 2) enables the override; VBVALOVAL (bit 3)
-    // forces VBUS-valid high. This is distinct from A-session-valid
-    // override (AVALOEN/AVALOVAL, bits 4/5).
-    DWC2_REG(0)->gotgctl |= (1u << 2) | (1u << 3);
+    // TinyUSB has completed host initialization and enabled the root port.
+    // The VBUS-valid override is applied earlier, before HPRT.PPWR, in build.rs.
     stm32_usb_host_diag(9);
   }
   return initialized;
