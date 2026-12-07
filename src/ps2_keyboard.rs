@@ -39,6 +39,7 @@ const TX_IDLE: u8 = 0;
 const TX_INHIBIT: u8 = 1;
 const TX_BITS: u8 = 2;
 const TX_WAIT_ACK: u8 = 3;
+const TX_WAIT_RESPONSE: u8 = 4;
 const TX_INHIBIT_CYCLES: u32 = 48_000;
 const TX_TIMEOUT_CYCLES: u32 = 9_600_000;
 const BUS_IDLE_CYCLES: u32 = 480_000;
@@ -268,7 +269,7 @@ fn begin_led_byte(byte: u8, stage: u8) {
 }
 
 fn handle_led_ack() {
-    if TX_STATE.load(Ordering::Acquire) != TX_WAIT_ACK {
+    if TX_STATE.load(Ordering::Acquire) != TX_WAIT_RESPONSE {
         return;
     }
     TX_RETRIES.store(0, Ordering::Relaxed);
@@ -289,7 +290,7 @@ fn handle_led_ack() {
 }
 
 fn retry_led_byte() {
-    if TX_STATE.load(Ordering::Acquire) == TX_WAIT_ACK {
+    if TX_STATE.load(Ordering::Acquire) == TX_WAIT_RESPONSE {
         retry_or_fail_led_byte();
     }
 }
@@ -315,14 +316,15 @@ fn tx_falling_edge(now: u32) {
     let byte = TX_BYTE.load(Ordering::Relaxed);
     match edge {
         0 => {} // Start bit was asserted during request-to-send.
-        1..=8 => {
-            let bit = (byte >> (edge - 1)) & 1;
+        0..=7 => {
+            let bit = (byte >> edge) & 1;
             if bit == 0 { drive_line_low(DATA_PIN); } else { release_line(DATA_PIN); }
         }
-        9 => {
-            if byte.count_ones() & 1 == 0 { drive_line_low(DATA_PIN); } else { release_line(DATA_PIN); }
+        8 => {
+            // Odd parity: the parity bit is 1 when the data has an even number of ones.
+            if byte.count_ones() & 1 == 0 { release_line(DATA_PIN); } else { drive_line_low(DATA_PIN); }
         }
-        10 => {
+        9 => {
             release_line(DATA_PIN); // Stop bit.
             IGNORE_STOP_RISE.store(1, Ordering::Relaxed);
             TX_STATE.store(TX_WAIT_ACK, Ordering::Release);
@@ -385,15 +387,23 @@ pub(crate) fn poll() {
     } else if PREVIOUS_CLK.swap(1, Ordering::Relaxed) == 0 {
         LAST_BUS_ACTIVITY.store(now, Ordering::Relaxed);
         let rx_state = TX_STATE.load(Ordering::Acquire);
-        if rx_state == TX_IDLE || rx_state == TX_WAIT_ACK {
-            if IGNORE_STOP_RISE.swap(0, Ordering::Relaxed) == 0 {
+        if IGNORE_STOP_RISE.swap(0, Ordering::Relaxed) == 0 {
+            if rx_state == TX_WAIT_ACK {
+                // The keyboard acknowledges the transmitted byte with one low data bit.
+                if data == 0 {
+                    TX_STATE.store(TX_WAIT_RESPONSE, Ordering::Release);
+                    TX_STARTED.store(now, Ordering::Relaxed);
+                } else {
+                    retry_or_fail_led_byte();
+                }
+            } else if rx_state == TX_IDLE || rx_state == TX_WAIT_RESPONSE {
                 process_data_bit(LAST_DATA.load(Ordering::Relaxed));
             }
         }
     }
 
     let tx_state = TX_STATE.load(Ordering::Acquire);
-    if (tx_state == TX_BITS || tx_state == TX_WAIT_ACK)
+    if (tx_state == TX_BITS || tx_state == TX_WAIT_ACK || tx_state == TX_WAIT_RESPONSE)
         && now.wrapping_sub(TX_STARTED.load(Ordering::Relaxed)) >= TX_TIMEOUT_CYCLES
     {
         retry_or_fail_led_byte();
