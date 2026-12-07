@@ -247,7 +247,7 @@ pub fn init(
     );
     // Initialize the card once, then pass the controller to the foreground
     // FAT filesystem adapter.
-    let _card_init = sdmmc.init(25.MHz());
+    let _card_init = sdmmc.init(10.MHz());
 
     // PE3 is the board LED
     let led = gpioe.pe3.into_push_pull_output();
