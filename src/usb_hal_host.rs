@@ -19,6 +19,9 @@ unsafe extern "C" {
     fn stm32_hal_host_pcgcctl() -> u32;
     fn stm32_hal_host_hcfg() -> u32;
     fn stm32_hal_host_hfir() -> u32;
+    fn stm32_hal_host_gpioa_idr() -> u32;
+    fn stm32_hal_host_gpioa_afrh() -> u32;
+    fn stm32_hal_host_usbsel() -> u32;
     fn stm32_hal_host_port_connected() -> u8;
 }
 
@@ -93,7 +96,7 @@ pub(crate) fn init(nvic: &mut NVIC) -> bool {
 
     let hprt = unsafe { stm32_hal_host_hprt() };
     let gintsts = unsafe { stm32_hal_host_gintsts() };
-    let regs = unsafe { [stm32_hal_host_gintmsk(), stm32_hal_host_gccfg(), stm32_hal_host_gusbcfg(), stm32_hal_host_pcgcctl(), stm32_hal_host_hcfg(), stm32_hal_host_hfir()] };
+    let regs = unsafe { [stm32_hal_host_gintmsk(), stm32_hal_host_gccfg(), stm32_hal_host_gusbcfg(), stm32_hal_host_pcgcctl(), stm32_hal_host_hcfg(), stm32_hal_host_hfir(), stm32_hal_host_gpioa_idr(), stm32_hal_host_gpioa_afrh(), stm32_hal_host_usbsel()] };
     crate::sdcard::show_usb_hal_host_status(
         status,
         unsafe { stm32_hal_host_connect_callbacks() },
@@ -112,7 +115,7 @@ pub(crate) fn task() {
     let hprt = unsafe { stm32_hal_host_hprt() };
     let gintsts = unsafe { stm32_hal_host_gintsts() };
     let regs = unsafe { [stm32_hal_host_gintmsk(), stm32_hal_host_gccfg(), stm32_hal_host_gusbcfg(), stm32_hal_host_pcgcctl(), stm32_hal_host_hcfg(), stm32_hal_host_hfir()] };
-    let regs_key = regs[0] ^ regs[1].rotate_left(5) ^ regs[2].rotate_left(11) ^ regs[3].rotate_left(17) ^ regs[4].rotate_left(23) ^ regs[5].rotate_left(29);
+    let regs_key = regs[0] ^ regs[1].rotate_left(5) ^ regs[2].rotate_left(11) ^ regs[3].rotate_left(17) ^ regs[4].rotate_left(23) ^ regs[5].rotate_left(29) ^ regs[6].rotate_left(3) ^ regs[7].rotate_left(9) ^ regs[8].rotate_left(15);
 
     if LAST_STATUS.swap(status, Ordering::AcqRel) != status
         || LAST_CALLBACKS.swap(callbacks, Ordering::AcqRel) != callbacks
