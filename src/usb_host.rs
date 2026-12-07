@@ -22,6 +22,7 @@ unsafe extern "C" {
     fn stm32_usb_host_port_state() -> u8;
     fn stm32_usb_host_hprt() -> u32;
     fn stm32_usb_host_gintsts() -> u32;
+    fn stm32_usb_host_gintmsk() -> u32;
     fn stm32_usb_host_gotgctl() -> u32;
     fn stm32_usb_host_gccfg() -> u32;
     fn stm32_usb_host_gusbcfg() -> u32;
@@ -54,6 +55,7 @@ static REMAINDER_CYCLES: AtomicU32 = AtomicU32::new(0);
 static LAST_RUNTIME_STATE: AtomicU8 = AtomicU8::new(0xFF);
 static LAST_HPRT: AtomicU32 = AtomicU32::new(u32::MAX);
 static LAST_GINTSTS: AtomicU32 = AtomicU32::new(u32::MAX);
+static LAST_GINTMSK: AtomicU32 = AtomicU32::new(u32::MAX);
 static LAST_GOTGCTL: AtomicU32 = AtomicU32::new(u32::MAX);
 static LAST_GCCFG: AtomicU32 = AtomicU32::new(u32::MAX);
 static LAST_GUSBCFG: AtomicU32 = AtomicU32::new(u32::MAX);
@@ -170,6 +172,7 @@ pub(crate) fn task() {
     let port_state = unsafe { stm32_usb_host_port_state() };
     let hprt = unsafe { stm32_usb_host_hprt() };
     let gintsts = unsafe { stm32_usb_host_gintsts() };
+    let gintmsk = unsafe { stm32_usb_host_gintmsk() };
     let gotgctl = unsafe { stm32_usb_host_gotgctl() };
     let gccfg = unsafe { stm32_usb_host_gccfg() };
     let gusbcfg = unsafe { stm32_usb_host_gusbcfg() };
@@ -180,6 +183,7 @@ pub(crate) fn task() {
     let ghwcfg2 = unsafe { stm32_usb_host_ghwcfg2() };
     if LAST_HPRT.swap(hprt, Ordering::AcqRel) != hprt
         || LAST_GINTSTS.swap(gintsts, Ordering::AcqRel) != gintsts
+        || LAST_GINTMSK.swap(gintmsk, Ordering::AcqRel) != gintmsk
         || LAST_GOTGCTL.swap(gotgctl, Ordering::AcqRel) != gotgctl
         || LAST_GCCFG.swap(gccfg, Ordering::AcqRel) != gccfg
         || LAST_GUSBCFG.swap(gusbcfg, Ordering::AcqRel) != gusbcfg
@@ -189,7 +193,7 @@ pub(crate) fn task() {
         || LAST_GSNPSID.swap(gsnpsid, Ordering::AcqRel) != gsnpsid
         || LAST_GHWCFG2.swap(ghwcfg2, Ordering::AcqRel) != ghwcfg2
     {
-        crate::sdcard::show_usb_host_registers(hprt, gintsts, gotgctl, gccfg, gusbcfg, hcfg, pcgcctl, cid, gsnpsid, ghwcfg2);
+        crate::sdcard::show_usb_host_registers(hprt, gintsts, gintmsk, gotgctl, gccfg, gusbcfg, hcfg, pcgcctl, cid, gsnpsid, ghwcfg2);
     }
     let state = if KEYBOARD_CONNECTED.load(Ordering::Acquire) { 3 }
         else if port_state & 0x02 != 0 { 2 }
