@@ -78,6 +78,8 @@ fn main() -> ! {
     // Default input: PS/2 keyboard on PB15 (CLK) and PB14 (DATA).
     #[cfg(feature = "ps2-keyboard")]
     ps2_keyboard::init(&mut core.NVIC);
+    #[cfg(feature = "ps2-keyboard")]
+    sdcard::show_ps2_keyboard_status();
 
     #[cfg(all(not(feature = "ps2-keyboard"), feature = "usb-hal-host-test"))]
     let usb_ready = usb_hal_host::init(&mut core.NVIC);
