@@ -39,7 +39,7 @@ impl<D: embedded_sdmmc::BlockDevice> Browser<D> {
     pub(crate) fn new(block_device: D) -> Self {
         Self {
             controller: Controller::new(block_device, CardTime),
-            path: [ShortFileName::this_dir(); MAX_DEPTH],
+            path: core::array::from_fn(|_| ShortFileName::this_dir()),
             depth: 0,
             selected: 0,
             scroll: 0,
