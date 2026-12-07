@@ -403,6 +403,16 @@ pub(crate) fn show_ps2_keyboard_status() {
     write(9, 24, b"READY - WAITING FOR KEY", GREEN, HEADER);
 }
 
+/// Display PS/2 polling activity: detected clock edges and valid frames.
+pub(crate) fn show_ps2_keyboard_diag(edges: u32, frames: u32) {
+    fill_row(11, 18, 72, HEADER);
+    write(11, 18, b"PS/2 RX", CYAN, HEADER);
+    write(11, 27, b"EDGES", MUTED, HEADER);
+    write_decimal(11, 33, edges as usize, WHITE, HEADER);
+    write(11, 44, b"FRAMES", MUTED, HEADER);
+    write_decimal(11, 51, frames as usize, WHITE, HEADER);
+}
+
 /// Display the last navigation key received from the keyboard interface.
 pub(crate) fn show_keyboard_key(key: u8) {
     fill_row(9, 92, 18, HEADER);
