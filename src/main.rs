@@ -62,7 +62,7 @@ fn main() -> ! {
     cpu::calibrate();
 
     // Initialize video before USB so the display is already running during USB bring-up.
-    let _led = ltdc::init(
+    let (_led, block_device) = ltdc::init(
         dp.GPIOA,
         dp.GPIOB,
         dp.GPIOC,
@@ -79,7 +79,11 @@ fn main() -> ! {
     #[cfg(feature = "ps2-keyboard")]
     ps2_keyboard::init();
     #[cfg(feature = "ps2-keyboard")]
-    sdcard::show_ps2_keyboard_status();
+    let mut browser = sdcard::Browser::new(block_device);
+    #[cfg(feature = "ps2-keyboard")]
+    browser.draw();
+    #[cfg(not(feature = "ps2-keyboard"))]
+    let _block_device = block_device;
 
     #[cfg(all(not(feature = "ps2-keyboard"), feature = "usb-hal-host-test"))]
     let usb_ready = usb_hal_host::init(&mut core.NVIC);
@@ -91,8 +95,8 @@ fn main() -> ! {
     #[cfg(all(not(feature = "cpu-measurement"), feature = "ps2-keyboard"))]
     loop {
         ps2_keyboard::poll();
-        while let Some(ch) = ps2_keyboard::take_key_event() {
-            sdcard::show_ps2_keyboard_char(ch);
+        while let Some(key) = ps2_keyboard::take_key_event() {
+            browser.handle_key(key);
         }
         core::hint::spin_loop();
     }
