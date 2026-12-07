@@ -25,31 +25,29 @@ const SAMPLE_INTERVAL_CYCLES: u32 = CORE_CLOCK_HZ / 10;
 /// The same batch instruction sequence is used by the permanent foreground loop.
 pub fn calibrate() {
     let counter = &BENCHMARK_ITERATIONS as *const AtomicU32 as *const u32;
-    let elapsed = cortex_m::interrupt::free(|_| {
-        BENCHMARK_ITERATIONS.store(0, Ordering::Relaxed);
-        let start = cortex_m::peripheral::DWT::cycle_count();
-        unsafe {
-            asm!(
-                "2:",
-                "movw r1, #256",
-                "3:",
-                "nop",
-                "subs r1, r1, #1",
-                "bne 3b",
-                "ldr r2, [{counter}]",
-                "adds r2, r2, #256",
-                "str r2, [{counter}]",
-                "subs r0, r0, #1",
-                "bne 2b",
-                counter = in(reg) counter,
-                inout("r0") CALIBRATION_BATCHES => _,
-                out("r1") _,
-                out("r2") _,
-                options(nostack),
-            );
-        }
-        cortex_m::peripheral::DWT::cycle_count().wrapping_sub(start)
-    });
+    BENCHMARK_ITERATIONS.store(0, Ordering::Relaxed);
+    let start = cortex_m::peripheral::DWT::cycle_count();
+    unsafe {
+        asm!(
+            "2:",
+            "movw r1, #256",
+            "3:",
+            "nop",
+            "subs r1, r1, #1",
+            "bne 3b",
+            "ldr r2, [{counter}]",
+            "adds r2, r2, #256",
+            "str r2, [{counter}]",
+            "subs r0, r0, #1",
+            "bne 2b",
+            counter = in(reg) counter,
+            inout("r0") CALIBRATION_BATCHES => _,
+            out("r1") _,
+            out("r2") _,
+            options(nostack),
+        );
+    }
+    let elapsed = cortex_m::peripheral::DWT::cycle_count().wrapping_sub(start);
 
     CALIBRATION_CYCLES.store(elapsed, Ordering::Release);
     BENCHMARK_ITERATIONS.store(0, Ordering::Relaxed);
