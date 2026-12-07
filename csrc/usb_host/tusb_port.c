@@ -54,6 +54,10 @@ uint32_t stm32_usb_host_hcfg(void) {
   return DWC2_REG(1)->hcfg;
 }
 
+uint32_t stm32_usb_host_pcgcctl(void) {
+  return DWC2_REG(1)->pcgcctl;
+}
+
 uint32_t stm32_usb_host_cid(void) {
   return DWC2_REG(1)->guid;
 }
