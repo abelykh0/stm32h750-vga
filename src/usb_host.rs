@@ -26,6 +26,7 @@ unsafe extern "C" {
     fn stm32_usb_host_gccfg() -> u32;
     fn stm32_usb_host_gusbcfg() -> u32;
     fn stm32_usb_host_hcfg() -> u32;
+    fn stm32_usb_host_pcgcctl() -> u32;
     fn stm32_usb_host_cid() -> u32;
     fn stm32_usb_host_gsnpsid() -> u32;
     fn stm32_usb_host_ghwcfg2() -> u32;
@@ -57,6 +58,7 @@ static LAST_GOTGCTL: AtomicU32 = AtomicU32::new(u32::MAX);
 static LAST_GCCFG: AtomicU32 = AtomicU32::new(u32::MAX);
 static LAST_GUSBCFG: AtomicU32 = AtomicU32::new(u32::MAX);
 static LAST_HCFG: AtomicU32 = AtomicU32::new(u32::MAX);
+static LAST_PCGCCTL: AtomicU32 = AtomicU32::new(u32::MAX);
 static LAST_CID: AtomicU32 = AtomicU32::new(u32::MAX);
 static LAST_GSNPSID: AtomicU32 = AtomicU32::new(u32::MAX);
 static LAST_GHWCFG2: AtomicU32 = AtomicU32::new(u32::MAX);
@@ -173,6 +175,7 @@ pub(crate) fn task() {
     let gccfg = unsafe { stm32_usb_host_gccfg() };
     let gusbcfg = unsafe { stm32_usb_host_gusbcfg() };
     let hcfg = unsafe { stm32_usb_host_hcfg() };
+    let pcgcctl = unsafe { stm32_usb_host_pcgcctl() };
     let cid = unsafe { stm32_usb_host_cid() };
     let gsnpsid = unsafe { stm32_usb_host_gsnpsid() };
     let ghwcfg2 = unsafe { stm32_usb_host_ghwcfg2() };
@@ -182,11 +185,12 @@ pub(crate) fn task() {
         || LAST_GCCFG.swap(gccfg, Ordering::AcqRel) != gccfg
         || LAST_GUSBCFG.swap(gusbcfg, Ordering::AcqRel) != gusbcfg
         || LAST_HCFG.swap(hcfg, Ordering::AcqRel) != hcfg
+        || LAST_PCGCCTL.swap(pcgcctl, Ordering::AcqRel) != pcgcctl
         || LAST_CID.swap(cid, Ordering::AcqRel) != cid
         || LAST_GSNPSID.swap(gsnpsid, Ordering::AcqRel) != gsnpsid
         || LAST_GHWCFG2.swap(ghwcfg2, Ordering::AcqRel) != ghwcfg2
     {
-        crate::sdcard::show_usb_host_registers(hprt, gintsts, gotgctl, gccfg, gusbcfg, hcfg, cid, gsnpsid, ghwcfg2);
+        crate::sdcard::show_usb_host_registers(hprt, gintsts, gotgctl, gccfg, gusbcfg, hcfg, pcgcctl, cid, gsnpsid, ghwcfg2);
     }
     let state = if KEYBOARD_CONNECTED.load(Ordering::Acquire) { 3 }
         else if port_state & 0x02 != 0 { 2 }
