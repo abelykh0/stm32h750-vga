@@ -413,13 +413,21 @@ impl Browser {
         }
     }
 
+    fn recolor_entry_row(index: usize, selected: bool) {
+        let row = FIRST_ENTRY_ROW + index - self::Browser::row_scroll_placeholder();
+    }
+
     pub(crate) fn handle_key(&mut self, key: u16) {
-        match key {
+        let old_selected = self.selected;
+        let old_scroll = self.scroll;
+        let vertical = match key {
             crate::ps2_keyboard::KEY_UP => {
                 if self.selected > 0 { self.selected -= 1; }
+                true
             }
             crate::ps2_keyboard::KEY_DOWN => {
                 if self.selected + 1 < self.entry_count { self.selected += 1; }
+                true
             }
             crate::ps2_keyboard::KEY_ESCAPE | crate::ps2_keyboard::KEY_LEFT => {
                 if self.depth > 0 {
@@ -429,19 +437,33 @@ impl Browser {
                     self.selected = 0;
                     self.scroll = 0;
                 }
+                false
             }
             crate::ps2_keyboard::KEY_ENTER | crate::ps2_keyboard::KEY_RIGHT => {
                 if let Some((units, length)) = self.selected_directory_name() {
                     self.push_path_component(&units[..length]);
                 }
+                false
             }
             _ => return,
-        }
+        };
+
         if self.selected < self.scroll { self.scroll = self.selected; }
         if self.selected >= self.scroll + VISIBLE_ENTRIES {
             self.scroll = self.selected + 1 - VISIBLE_ENTRIES;
         }
-        self.draw();
+
+        if vertical && self.scroll == old_scroll {
+            if old_selected != self.selected {
+                let old_row = FIRST_ENTRY_ROW + old_selected - self.scroll;
+                let new_row = FIRST_ENTRY_ROW + self.selected - self.scroll;
+                let old_background = if old_row & 1 == 0 { PANEL } else { PANEL_ALT };
+                crate::text::set_row_colors(old_row, LEFT + 2, RIGHT - LEFT - 4, WHITE, old_background);
+                crate::text::set_row_colors(new_row, LEFT + 2, RIGHT - LEFT - 4, WHITE, SELECTED_BG);
+            }
+        } else {
+            self.draw();
+        }
     }
 }
 
