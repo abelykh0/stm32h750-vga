@@ -384,7 +384,8 @@ pub(crate) fn poll() {
         }
     } else if PREVIOUS_CLK.swap(1, Ordering::Relaxed) == 0 {
         LAST_BUS_ACTIVITY.store(now, Ordering::Relaxed);
-        if TX_STATE.load(Ordering::Acquire) == TX_WAIT_ACK {
+        let rx_state = TX_STATE.load(Ordering::Acquire);
+        if rx_state == TX_IDLE || rx_state == TX_WAIT_ACK {
             if IGNORE_STOP_RISE.swap(0, Ordering::Relaxed) == 0 {
                 process_data_bit(LAST_DATA.load(Ordering::Relaxed));
             }
