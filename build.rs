@@ -89,24 +89,13 @@ fn restart_stm32_fs_phy_clock(source: &mut String) {
 
 fn match_stm32_fs_phy_host_speed(source: &mut String) {
     // ST's HAL clears HCFG.FSLSS when the embedded FS PHY is selected.
-    // TinyUSB sets it for every non-HS-PHY configuration; mirror HAL for this STM32 FS port.
-    let old = r#"  if (is_hs_phy && (rh_init->speed == TUSB_SPEED_HIGH || rh_init->speed == TUSB_SPEED_AUTO)) {
-    dwc2->hcfg &= ~HCFG_FSLS_ONLY; // max speed
-  } else {
-    dwc2->hcfg |= HCFG_FSLS_ONLY;  // disable high speed mode
-  }"#;
-    let new = r#"  if (is_hs_phy && (rh_init->speed == TUSB_SPEED_HIGH || rh_init->speed == TUSB_SPEED_AUTO)) {
-    dwc2->hcfg &= ~HCFG_FSLS_ONLY; // max speed
-  } else if (is_hs_phy) {
-    dwc2->hcfg |= HCFG_FSLS_ONLY;  // external HS PHY limited to FS/LS
-  } else {
-    // Embedded FS PHY: ST HAL clears FSLSS for this PHY selection.
-    dwc2->hcfg &= ~HCFG_FSLS_ONLY;
-  }"#;
-    if !source.contains("Embedded FS PHY: ST HAL clears FSLSS") {
-        let count = source.matches(old).count();
-        assert_eq!(count, 1, "expected one TinyUSB host speed-selection block, found {count}");
-        *source = source.replacen(old, new, 1);
+    // TinyUSB sets it for non-HS-PHY configurations; correct it before port power.
+    let target = "  // configure a fixed-allocated fifo scheme";
+    let patch = "  // Embedded FS PHY: match STM32H7 HAL host configuration.\\n  if (!is_hs_phy) dwc2->hcfg &= ~HCFG_FSLS_ONLY;\\n\\n  // configure a fixed-allocated fifo scheme";
+    if !source.contains("Embedded FS PHY: match STM32H7 HAL host configuration") {
+        let count = source.matches(target).count();
+        assert_eq!(count, 1, "expected one DWC2 host FIFO initialization point, found {count}");
+        *source = source.replacen(target, patch, 1);
     }
 }
 
