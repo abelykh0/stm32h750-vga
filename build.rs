@@ -197,12 +197,11 @@ fn instrument_tinyusb_hcd(tinyusb: &Path) {
 }
 
 
-fn instrument_tinyusb_dcd(tinyusb: &Path, hs_device_test: bool) {
-    let gccfg_register = if hs_device_test { "USB1_OTG_HS->GCCFG" } else { "USB2_OTG_FS->GCCFG" };
+fn instrument_tinyusb_dcd(tinyusb: &Path) {
     let path = tinyusb.join("src/portable/synopsys/dwc2/dcd_dwc2.c");
     let mut source = fs::read_to_string(&path).expect("failed to read TinyUSB DWC2 device source");
     // Normalize older generated instrumentation when Cargo reuses OUT_DIR.
-    source = source.replace("dwc2->gccfg", gccfg_register);
+    source = source.replace("dwc2->gccfg", "dwc2->stm32_gccfg");
     source = source.replace(
         "dwc2->grxfsiz, dwc2->gusbcfg, dwc2->stm32_gccfg, dwc2->gotgctl,",
         "dwc2->grxfsiz, dwc2->gusbcfg, dwc2->gotgctl,",
@@ -213,7 +212,7 @@ fn instrument_tinyusb_dcd(tinyusb: &Path, hs_device_test: bool) {
     );
     source = source.replace(
         "dwc2->dctl, dwc2->gahbcfg);",
-        "dwc2->dctl, dwc2->gahbcfg, dwc2->epout[0].doepctl,\n      dwc2->epout[0].doeptsiz, dwc2->epin[0].diepctl, USB2_OTG_FS->GCCFG);",
+        "dwc2->dctl, dwc2->gahbcfg, dwc2->epout[0].doepctl,\n      dwc2->epout[0].doeptsiz, dwc2->epin[0].diepctl, dwc2->stm32_gccfg);",
     );
     source = source.replace(
         "stm32_usb_device_core_diag(dwc2->gintsts, gintmask, dwc2->dsts);",
@@ -322,7 +321,7 @@ extern void stm32_usb_device_core_diag(uint32_t raw_status, uint32_t mask, uint3
         assert_eq!(count, 1, "expected one bus-reset handler call, found {count}");
         source = source.replacen(
             reset_target,
-            "    handle_bus_reset(rhport);\n    // Post-reset snapshot: TinyUSB has now configured GRXFSIZ and EP0.\n    stm32_usb_device_core_diag(dwc2->gintsts, dwc2->gintmsk, dwc2->dsts,\n        dwc2->grxfsiz, dwc2->gusbcfg, dwc2->gotgctl,\n        dwc2->dctl, dwc2->gahbcfg, dwc2->epout[0].doepctl,\n        dwc2->epout[0].doeptsiz, dwc2->epin[0].diepctl, USB2_OTG_FS->GCCFG);",
+            "    handle_bus_reset(rhport);\n    // Post-reset snapshot: TinyUSB has now configured GRXFSIZ and EP0.\n    stm32_usb_device_core_diag(dwc2->gintsts, dwc2->gintmsk, dwc2->dsts,\n        dwc2->grxfsiz, dwc2->gusbcfg, dwc2->gotgctl,\n        dwc2->dctl, dwc2->gahbcfg, dwc2->epout[0].doepctl,\n        dwc2->epout[0].doeptsiz, dwc2->epin[0].diepctl, dwc2->stm32_gccfg);",
             1,
         );
     }
@@ -368,12 +367,7 @@ fn main() {
 
     // Keep role-specific diagnostics out of the inactive TinyUSB driver.
     if usb_device_test {
-        if usb_hs_device_test {
-            // Keep the existing DCD instrumentation but read GCCFG from OTG_HS1.
-            instrument_tinyusb_dcd(&tinyusb, true);
-        } else {
-            instrument_tinyusb_dcd(&tinyusb, false);
-        }
+        instrument_tinyusb_dcd(&tinyusb);
     } else {
         instrument_tinyusb_hcd(&tinyusb);
     }
@@ -405,10 +399,13 @@ fn main() {
         .file(tinyusb.join("src/tusb.c"))
         .file(tinyusb.join("src/common/tusb_fifo.c"));
 
+    if usb_hs_device_test {
+        build.define("USB_HS_DEVICE_TEST", None);
+    }
+
     if usb_device_test {
         build
             .define("USB_DEVICE_TEST", None)
-            .define_if(usb_hs_device_test, "USB_HS_DEVICE_TEST", None)
             .file(tinyusb.join("src/device/usbd.c"))
             .file(tinyusb.join("src/class/cdc/cdc_device.c"))
             .file(tinyusb.join("src/portable/synopsys/dwc2/dwc2_common.c"))
