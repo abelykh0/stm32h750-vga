@@ -19,10 +19,10 @@ bool stm32_usb_host_init(void) {
   };
 
   stm32_usb_host_diag(8);
-  const bool initialized = tuh_rhport_init(1, &rh_init);
+  const bool initialized = tuh_rhport_init(0, &rh_init);
   if (initialized) {
     // TinyUSB has completed host initialization and enabled the root port.
-    // Host root port 1 is the STM32H750 OTG_HS1 controller.
+    // Host root port 0 is the STM32H750 dedicated OTG_FS controller.
     stm32_usb_host_diag(9);
   }
   return initialized;
@@ -31,48 +31,48 @@ bool stm32_usb_host_init(void) {
 // Bit 0: physical root-port connection; bit 1: enumeration reached
 // TinyUSB's default device address (before configuration/mount).
 uint32_t stm32_usb_host_gintsts(void) {
-  return DWC2_REG(1)->gintsts;
+  return DWC2_REG(0)->gintsts;
 }
 
 uint32_t stm32_usb_host_hprt(void) {
-  return DWC2_REG(1)->hprt;
+  return DWC2_REG(0)->hprt;
 }
 
 uint32_t stm32_usb_host_gotgctl(void) {
-  return DWC2_REG(1)->gotgctl;
+  return DWC2_REG(0)->gotgctl;
 }
 
 uint32_t stm32_usb_host_gccfg(void) {
-  return DWC2_REG(1)->stm32_gccfg;
+  return DWC2_REG(0)->stm32_gccfg;
 }
 
 uint32_t stm32_usb_host_gusbcfg(void) {
-  return DWC2_REG(1)->gusbcfg;
+  return DWC2_REG(0)->gusbcfg;
 }
 
 uint32_t stm32_usb_host_hcfg(void) {
-  return DWC2_REG(1)->hcfg;
+  return DWC2_REG(0)->hcfg;
 }
 
 uint32_t stm32_usb_host_pcgcctl(void) {
-  return DWC2_REG(1)->pcgcctl;
+  return DWC2_REG(0)->pcgcctl;
 }
 
 uint32_t stm32_usb_host_cid(void) {
-  return DWC2_REG(1)->guid;
+  return DWC2_REG(0)->guid;
 }
 
 uint32_t stm32_usb_host_gsnpsid(void) {
-  return DWC2_REG(1)->gsnpsid;
+  return DWC2_REG(0)->gsnpsid;
 }
 
 uint32_t stm32_usb_host_ghwcfg2(void) {
-  return DWC2_REG(1)->ghwcfg2;
+  return DWC2_REG(0)->ghwcfg2;
 }
 
 uint8_t stm32_usb_host_port_state(void) {
-  uint8_t state = hcd_port_connect_status(1) ? 0x01u : 0u;
-  if (tuh_connected(1)) {
+  uint8_t state = hcd_port_connect_status(0) ? 0x01u : 0u;
+  if (tuh_connected(0)) {
     state |= 0x02u;
   }
   return state;
