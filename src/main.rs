@@ -11,9 +11,9 @@ mod dma2d;
 mod mdma;
 mod rtc;
 mod sdcard;
-#[cfg(feature = "usb-device-test")]
+#[cfg(any(feature = "usb-device-test", feature = "usb-hs-device-test"))]
 mod usb_device;
-#[cfg(not(feature = "usb-device-test"))]
+#[cfg(not(any(feature = "usb-device-test", feature = "usb-hs-device-test")))]
 mod usb_host;
 #[cfg(feature = "cpu-measurement")]
 mod cpu;
@@ -71,18 +71,18 @@ fn main() -> ! {
         &mut core.NVIC,
     );
 
-    #[cfg(feature = "usb-device-test")]
+    #[cfg(any(feature = "usb-device-test", feature = "usb-hs-device-test"))]
     let usb_ready = usb_device::init(&mut core.NVIC);
-    #[cfg(not(feature = "usb-device-test"))]
+    #[cfg(not(any(feature = "usb-device-test", feature = "usb-hs-device-test")))]
     let usb_ready = usb_host::init(&mut core.NVIC);
 
     #[cfg(not(feature = "cpu-measurement"))]
     loop {
         if usb_ready {
-            #[cfg(feature = "usb-device-test")]
+            #[cfg(any(feature = "usb-device-test", feature = "usb-hs-device-test"))]
             usb_device::task();
 
-            #[cfg(not(feature = "usb-device-test"))]
+            #[cfg(not(any(feature = "usb-device-test", feature = "usb-hs-device-test")))]
             {
                 usb_host::task();
                 while let Some(key) = usb_host::take_key_event() {
