@@ -72,7 +72,7 @@ impl<D: embedded_sdmmc::BlockDevice> Browser<D> {
             for i in 0..self.depth {
                 let mut name_buffer = [0u8; 13];
                 let name = short_name_ascii(&self.path[i], &mut name_buffer)
-                    .ok_or(embedded_sdmmc::Error::NotFound)?;
+                    .ok_or(embedded_sdmmc::Error::FileNotFound)?;
                 let child = self.controller.open_dir(&volume, &directory, name)?;
                 self.controller.close_dir(&volume, directory);
                 directory = child;
