@@ -248,7 +248,7 @@ fn handle_scan_code(code: u8) {
         }
     };
     if let Some(ch) = ch {
-        queue_key(ch);
+        queue_key(ch as u16);
     }
 }
 
@@ -333,7 +333,6 @@ fn tx_falling_edge(now: u32) {
     let edge = TX_FALLS.load(Ordering::Relaxed);
     let byte = TX_BYTE.load(Ordering::Relaxed);
     match edge {
-        0 => {} // Start bit was asserted during request-to-send.
         0 => {} // Start bit was asserted during request-to-send.
         1..=8 => {
             let bit = (byte >> (edge - 1)) & 1;
