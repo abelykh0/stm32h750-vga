@@ -25,6 +25,8 @@ static RX_ONES: AtomicU8 = AtomicU8::new(0);
 static EXTENDED: AtomicU8 = AtomicU8::new(0);
 static BREAK_CODE: AtomicU8 = AtomicU8::new(0);
 static PREVIOUS_CLK: AtomicU8 = AtomicU8::new(1);
+static CLOCK_EDGES: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static VALID_FRAMES: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 
 /// Configure PB15 as PS/2 CLK and PB14 as PS/2 DATA, both input-only.
 pub(crate) fn init() {
@@ -62,6 +64,10 @@ fn queue_key(key: u8) {
 }
 
 /// Return one translated navigation-key event, if available.
+pub(crate) fn diagnostics() -> (u32, u32) {
+    (CLOCK_EDGES.load(Ordering::Relaxed), VALID_FRAMES.load(Ordering::Relaxed))
+}
+
 pub(crate) fn take_key_event() -> Option<u8> {
     let tail = QUEUE_TAIL.load(Ordering::Relaxed);
     if tail == QUEUE_HEAD.load(Ordering::Acquire) {
@@ -108,6 +114,7 @@ pub(crate) fn poll() {
     let clock = ((levels & CLK_PIN) != 0) as u8;
     let previous = PREVIOUS_CLK.swap(clock, Ordering::Relaxed);
     if previous == 1 && clock == 0 {
+        CLOCK_EDGES.fetch_add(1, Ordering::Relaxed);
         process_data_bit(((levels & DATA_PIN) != 0) as u8);
     }
 }
@@ -141,6 +148,7 @@ fn process_data_bit(bit: u8) {
         }
         10 => {
             if bit == 1 {
+                VALID_FRAMES.fetch_add(1, Ordering::Relaxed);
                 handle_scan_code(RX_BYTE.load(Ordering::Relaxed));
             }
             BIT_COUNT.store(0, Ordering::Relaxed);
