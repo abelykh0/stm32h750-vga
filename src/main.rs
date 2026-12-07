@@ -89,8 +89,15 @@ fn main() -> ! {
     let usb_ready = usb_host::init(&mut core.NVIC);
 
     #[cfg(all(not(feature = "cpu-measurement"), feature = "ps2-keyboard"))]
+    let mut last_ps2_diag = cortex_m::peripheral::DWT::cycle_count();
     loop {
         ps2_keyboard::poll();
+        let now = cortex_m::peripheral::DWT::cycle_count();
+        if now.wrapping_sub(last_ps2_diag) >= 48_000_000 {
+            last_ps2_diag = now;
+            let (edges, frames) = ps2_keyboard::diagnostics();
+            sdcard::show_ps2_keyboard_diag(edges, frames);
+        }
         while let Some(key) = ps2_keyboard::take_key_event() {
             sdcard::show_keyboard_key(key);
         }
