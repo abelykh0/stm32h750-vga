@@ -90,7 +90,8 @@ uint32_t stm32_hal_host_pcgcctl(void) {
 }
 
 uint32_t stm32_hal_host_hcfg(void) {
-  return USB_OTG_FS_HOST->HCFG;
+  USB_OTG_HostTypeDef *host = (USB_OTG_HostTypeDef *)((uint32_t)USB_OTG_FS + USB_OTG_HOST_BASE);
+  return host->HCFG;
 }
 
 uint8_t stm32_hal_host_port_connected(void) {
