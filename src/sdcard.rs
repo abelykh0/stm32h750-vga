@@ -259,6 +259,7 @@ pub(crate) fn show_usb_hal_host_status(
     port_connected: bool,
     hprt: u32,
     gintsts: u32,
+    regs: [u32; 5],
 ) {
     fill_row(9, 18, 110, HEADER);
     write(9, 18, b"USB HAL:", MUTED, HEADER);
@@ -282,6 +283,22 @@ pub(crate) fn show_usb_hal_host_status(
     write_hex(11, 24, hprt, WHITE, HEADER);
     write(11, 42, b"GINTSTS:", MUTED, HEADER);
     write_hex(11, 51, gintsts, WHITE, HEADER);
+
+    fill_row(12, 18, 110, HEADER);
+    write(12, 18, b"GINTMSK:", MUTED, HEADER);
+    write_hex(12, 27, regs[0], WHITE, HEADER);
+    write(12, 45, b"GCCFG:", MUTED, HEADER);
+    write_hex(12, 52, regs[1], WHITE, HEADER);
+
+    fill_row(13, 18, 110, HEADER);
+    write(13, 18, b"GUSBCFG:", MUTED, HEADER);
+    write_hex(13, 27, regs[2], WHITE, HEADER);
+    write(13, 45, b"PCGCCTL:", MUTED, HEADER);
+    write_hex(13, 54, regs[3], WHITE, HEADER);
+
+    fill_row(14, 18, 110, HEADER);
+    write(14, 18, b"HCFG:", MUTED, HEADER);
+    write_hex(14, 24, regs[4], WHITE, HEADER);
 }
 
 /// Show live USB port and enumeration state in the header.
