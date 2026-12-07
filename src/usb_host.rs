@@ -56,6 +56,7 @@ static LAST_RUNTIME_STATE: AtomicU8 = AtomicU8::new(0xFF);
 static LAST_HPRT: AtomicU32 = AtomicU32::new(u32::MAX);
 static LAST_GINTSTS: AtomicU32 = AtomicU32::new(u32::MAX);
 static LAST_GINTMSK: AtomicU32 = AtomicU32::new(u32::MAX);
+static LAST_USB_PAD: AtomicU32 = AtomicU32::new(u32::MAX);
 static LAST_GOTGCTL: AtomicU32 = AtomicU32::new(u32::MAX);
 static LAST_GCCFG: AtomicU32 = AtomicU32::new(u32::MAX);
 static LAST_GUSBCFG: AtomicU32 = AtomicU32::new(u32::MAX);
@@ -173,6 +174,9 @@ pub(crate) fn task() {
     let hprt = unsafe { stm32_usb_host_hprt() };
     let gintsts = unsafe { stm32_usb_host_gintsts() };
     let gintmsk = unsafe { stm32_usb_host_gintmsk() };
+    // GPIO IDR reads the physical pad levels independently of the DWC2 PHY's line-state decoder.
+    let gpioa = unsafe { &*pac::GPIOA::ptr() };
+    let pad_levels = (gpioa.idr.read().bits() >> 11) & 0x03; // bit 1 = PA12/DP, bit 0 = PA11/DM
     let gotgctl = unsafe { stm32_usb_host_gotgctl() };
     let gccfg = unsafe { stm32_usb_host_gccfg() };
     let gusbcfg = unsafe { stm32_usb_host_gusbcfg() };
@@ -184,6 +188,7 @@ pub(crate) fn task() {
     if LAST_HPRT.swap(hprt, Ordering::AcqRel) != hprt
         || LAST_GINTSTS.swap(gintsts, Ordering::AcqRel) != gintsts
         || LAST_GINTMSK.swap(gintmsk, Ordering::AcqRel) != gintmsk
+        || LAST_USB_PAD.swap(pad_levels, Ordering::AcqRel) != pad_levels
         || LAST_GOTGCTL.swap(gotgctl, Ordering::AcqRel) != gotgctl
         || LAST_GCCFG.swap(gccfg, Ordering::AcqRel) != gccfg
         || LAST_GUSBCFG.swap(gusbcfg, Ordering::AcqRel) != gusbcfg
@@ -193,7 +198,7 @@ pub(crate) fn task() {
         || LAST_GSNPSID.swap(gsnpsid, Ordering::AcqRel) != gsnpsid
         || LAST_GHWCFG2.swap(ghwcfg2, Ordering::AcqRel) != ghwcfg2
     {
-        crate::sdcard::show_usb_host_registers(hprt, gintsts, gintmsk, gotgctl, gccfg, gusbcfg, hcfg, pcgcctl, cid, gsnpsid, ghwcfg2);
+        crate::sdcard::show_usb_host_registers(hprt, gintsts, gintmsk, pad_levels, gotgctl, gccfg, gusbcfg, hcfg, pcgcctl, cid, gsnpsid, ghwcfg2);
     }
     let state = if KEYBOARD_CONNECTED.load(Ordering::Acquire) { 3 }
         else if port_state & 0x02 != 0 { 2 }
