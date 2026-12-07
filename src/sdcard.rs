@@ -70,8 +70,11 @@ impl<D: embedded_sdmmc::BlockDevice> Browser<D> {
             let volume = self.controller.get_volume(VolumeIdx(0))?;
             let mut directory = self.controller.open_root_dir(&volume)?;
             for i in 0..self.depth {
-                let child = self.controller.open_dir(&volume, &directory, self.path[i].clone())?;
-                self.controller.close_dir(&volume, directory)?;
+                let mut name_buffer = [0u8; 13];
+                let name = short_name_ascii(&self.path[i], &mut name_buffer)
+                    .ok_or(embedded_sdmmc::Error::NotFound)?;
+                let child = self.controller.open_dir(&volume, &directory, name)?;
+                self.controller.close_dir(&volume, directory);
                 directory = child;
             }
 
@@ -112,8 +115,7 @@ impl<D: embedded_sdmmc::BlockDevice> Browser<D> {
                     write(row, 136, b"<DIR>", CYAN, background);
                 }
             })?;
-            self.controller.close_dir(&volume, directory)?;
-            self.controller.close_volume(volume)?;
+            self.controller.close_dir(&volume, directory);
             Ok((count, files + directories))
         })();
 
@@ -173,8 +175,10 @@ impl<D: embedded_sdmmc::BlockDevice> Browser<D> {
         let volume = self.controller.get_volume(VolumeIdx(0)).ok()?;
         let mut directory = self.controller.open_root_dir(&volume).ok()?;
         for i in 0..self.depth {
-            let child = self.controller.open_dir(&volume, &directory, self.path[i].clone()).ok()?;
-            let _ = self.controller.close_dir(&volume, directory);
+            let mut name_buffer = [0u8; 13];
+            let name = short_name_ascii(&self.path[i], &mut name_buffer)?;
+            let child = self.controller.open_dir(&volume, &directory, name).ok()?;
+            self.controller.close_dir(&volume, directory);
             directory = child;
         }
         let mut index = 0usize;
@@ -185,8 +189,7 @@ impl<D: embedded_sdmmc::BlockDevice> Browser<D> {
             }
             index += 1;
         });
-        let _ = self.controller.close_dir(&volume, directory);
-        let _ = self.controller.close_volume(volume);
+        self.controller.close_dir(&volume, directory);
         selected
     }
 }
@@ -198,6 +201,27 @@ fn draw_frame() {
     for row in 36..41 { fill_row(row, LEFT, RIGHT - LEFT, HEADER); }
     fill_row(2, LEFT, RIGHT - LEFT, CYAN);
     fill_row(42, LEFT, RIGHT - LEFT, CYAN);
+}
+
+fn short_name_ascii<'a>(name: &ShortFileName, buffer: &'a mut [u8; 13]) -> Option<&'a str> {
+    let mut len = 0usize;
+    for byte in name.base_name().iter().copied() {
+        if byte == b' ' { break; }
+        if !byte.is_ascii() { return None; }
+        buffer[len] = byte;
+        len += 1;
+    }
+    if name.extension().iter().any(|b| *b != b' ') {
+        buffer[len] = b'.';
+        len += 1;
+        for byte in name.extension().iter().copied() {
+            if byte == b' ' { break; }
+            if !byte.is_ascii() { return None; }
+            buffer[len] = byte;
+            len += 1;
+        }
+    }
+    core::str::from_utf8(&buffer[..len]).ok()
 }
 
 fn write_short_name(row: usize, column: usize, name: &ShortFileName, foreground: u16, background: u16) -> usize {
