@@ -201,7 +201,7 @@ fn arm_slave_ep0_setup(source: &mut String) {
     // In slave-FIFO mode, TinyUSB programs STUPCNT but does not activate EP0 OUT.
     // The DWC2 device needs EPENA/USBAEP set to accept the host's first SETUP.
     let target = "  dwc2->epout[0].doeptsiz |= (3 << DOEPTSIZ_STUPCNT_Pos);";
-    let patch = "  dwc2->epout[0].doeptsiz |= (3 << DOEPTSIZ_STUPCNT_Pos);\\n  // Arm EP0 OUT for SETUP reception in slave-FIFO mode.\\n  dwc2->epout[0].doepctl &= ~DOEPCTL_STALL;\\n  dwc2->epout[0].doepctl |= DOEPCTL_EPENA | DOEPCTL_USBAEP | DOEPCTL_CNAK;";
+    let patch = "  dwc2->epout[0].doeptsiz |= (3 << DOEPTSIZ_STUPCNT_Pos);\n  // Arm EP0 OUT for SETUP reception in slave-FIFO mode.\n  dwc2->epout[0].doepctl &= ~DOEPCTL_STALL;\n  dwc2->epout[0].doepctl |= DOEPCTL_EPENA | DOEPCTL_USBAEP | DOEPCTL_CNAK;";
     if source.contains("Arm EP0 OUT for SETUP reception in slave-FIFO mode") {
         return;
     }
