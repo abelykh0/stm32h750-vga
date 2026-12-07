@@ -413,10 +413,6 @@ impl Browser {
         }
     }
 
-    fn recolor_entry_row(index: usize, selected: bool) {
-        let row = FIRST_ENTRY_ROW + index - self::Browser::row_scroll_placeholder();
-    }
-
     pub(crate) fn handle_key(&mut self, key: u16) {
         let old_selected = self.selected;
         let old_scroll = self.scroll;
