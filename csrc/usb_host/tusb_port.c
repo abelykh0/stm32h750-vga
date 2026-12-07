@@ -35,35 +35,35 @@ uint32_t stm32_usb_host_gintsts(void) {
 }
 
 uint32_t stm32_usb_host_hprt(void) {
-  return DWC2_REG(0)->hprt;
+  return DWC2_REG(1)->hprt;
 }
 
 uint32_t stm32_usb_host_gotgctl(void) {
-  return DWC2_REG(0)->gotgctl;
+  return DWC2_REG(1)->gotgctl;
 }
 
 uint32_t stm32_usb_host_gccfg(void) {
-  return DWC2_REG(0)->stm32_gccfg;
+  return DWC2_REG(1)->stm32_gccfg;
 }
 
 uint32_t stm32_usb_host_gusbcfg(void) {
-  return DWC2_REG(0)->gusbcfg;
+  return DWC2_REG(1)->gusbcfg;
 }
 
 uint32_t stm32_usb_host_hcfg(void) {
-  return DWC2_REG(0)->hcfg;
+  return DWC2_REG(1)->hcfg;
 }
 
 uint32_t stm32_usb_host_cid(void) {
-  return DWC2_REG(0)->guid;
+  return DWC2_REG(1)->guid;
 }
 
 uint32_t stm32_usb_host_gsnpsid(void) {
-  return DWC2_REG(0)->gsnpsid;
+  return DWC2_REG(1)->gsnpsid;
 }
 
 uint32_t stm32_usb_host_ghwcfg2(void) {
-  return DWC2_REG(0)->ghwcfg2;
+  return DWC2_REG(1)->ghwcfg2;
 }
 
 uint8_t stm32_usb_host_port_state(void) {
