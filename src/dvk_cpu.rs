@@ -291,7 +291,8 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
 
         // Update one compact diagnostic line periodically, not on every slice.
         diagnostic_divider = diagnostic_divider.wrapping_add(1);
-        if diagnostic_divider == 0 {
+        // Refresh often enough to show early bootstrap progress on the display.
+        if diagnostic_divider & 0x07 == 0 {
             let pc = program_counter();
             let writes = crate::dvk_qbus::console_write_count();
             write_hex_diagnostic(4, pc, writes);
