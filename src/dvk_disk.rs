@@ -202,6 +202,9 @@ impl DiskImages {
             ).map_err(|_| ())?;
             let fs_ptr = core::ptr::addr_of_mut!(FILESYSTEM).cast::<FatFileSystem>();
             fs_ptr.write(filesystem);
+            // Mark storage initialized before creating the borrowed file handle;
+            // even a later open/validation failure must not reinitialize it.
+            *core::ptr::addr_of_mut!(FILESYSTEM_MOUNTED) = true;
             let fs: &'static FatFileSystem = &*fs_ptr;
             let file = fs.root_dir().open_file(KMD0_IMAGE).map_err(|_| ())?;
             let mut result = Self { file: core::cell::UnsafeCell::new(file) };
@@ -209,7 +212,6 @@ impl DiskImages {
             if image_length != IMAGE_SIZE {
                 return Err(());
             }
-            *core::ptr::addr_of_mut!(FILESYSTEM_MOUNTED) = true;
             Ok(result)
         }
     }
