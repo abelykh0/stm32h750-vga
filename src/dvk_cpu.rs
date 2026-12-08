@@ -298,7 +298,8 @@ fn queue_console_byte(byte: u8) {
 
 /// Poll PS/2 and enqueue translated characters for the guest DL11 receiver.
 fn service_keyboard_input() {
-    crate::ps2_keyboard::poll();
+    // TIM3 performs the time-critical bit sampling. This foreground consumer
+    // translates completed key events and forwards bytes to the guest DL11.
     while let Some(key) = crate::ps2_keyboard::take_key_event() {
         LAST_KEY_EVENT.store(key, core::sync::atomic::Ordering::Relaxed);
         match key {
