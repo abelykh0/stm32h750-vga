@@ -6,6 +6,8 @@
 
 static LAST_KEY_EVENT: core::sync::atomic::AtomicU16 = core::sync::atomic::AtomicU16::new(0xFFFF);
 static LAST_CONSOLE_BYTE: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0xFF);
+// KOI-7 N0/N1 character-set selection, controlled by the RUS/LAT key.
+static RUSSIAN_MODE: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
 
 unsafe extern "C" {
     fn cpu_reset(device: *mut core::ffi::c_void) -> i32;
@@ -317,8 +319,23 @@ fn service_keyboard_input() {
             }
             crate::ps2_keyboard::KEY_ENTER => queue_console_byte(0x0D),
             crate::ps2_keyboard::KEY_ESCAPE => queue_console_byte(0x1B),
+            crate::ps2_keyboard::KEY_RUS_LAT => {
+                // KOI-7: SO selects Cyrillic N1; SI restores Latin N0.
+                let russian = RUSSIAN_MODE.fetch_xor(1, core::sync::atomic::Ordering::Relaxed) == 0;
+                queue_console_byte(if russian { 0x0E } else { 0x0F });
+            }
             byte if byte <= 0xFF => {
-                let byte = byte as u8;
+                let mut byte = byte as u8;
+                if RUSSIAN_MODE.load(core::sync::atomic::Ordering::Relaxed) != 0 {
+                    // KOI-7 N1 puts lowercase Cyrillic at 0x40..0x5F and
+                    // uppercase Cyrillic at 0x60..0x7E: invert Latin case
+                    // so ordinary unshifted/shifted typing keeps its case.
+                    byte = match byte {
+                        b'a'..=b'z' => byte - 0x20,
+                        b'A'..=b'Z' => byte + 0x20,
+                        _ => byte,
+                    };
+                }
                 queue_console_byte(match byte { 0x0A => 0x0D, 0x08 => 0x7F, _ => byte });
             }
             _ => {}
