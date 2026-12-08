@@ -14,6 +14,7 @@ mod dvk_cpu;
 mod dvk_cpu_memory;
 mod dvk_kmd;
 mod dvk_qbus;
+mod dvk_disk;
 #[cfg(feature = "cpu-measurement")]
 mod cpu;
 
@@ -55,12 +56,13 @@ fn main() -> ! {
     cpu::calibrate();
 
     // VGA scheduling and text updates remain entirely interrupt-driven.
-    let _led = ltdc::init(
+    let (_led, sdmmc) = ltdc::init(
         dp.GPIOA,
         dp.GPIOB,
         dp.GPIOC,
         dp.GPIOD,
         dp.GPIOE,
+        dp.SDMMC1,
         dp.LTDC,
         ccdr,
         rtc_ready,
@@ -80,17 +82,24 @@ fn main() -> ! {
         guest_qbus_read_passed && dvk_cpu::run_qbus_write_smoke_test();
     let kmd_handshake_passed =
         guest_qbus_write_passed && dvk_cpu::run_kmd_command_handshake_smoke_test();
-    let kmd_service_passed =
-        kmd_handshake_passed && dvk_cpu::run_kmd_service_smoke_test();
-    let pdp_test_passed =
+    let pdp_core_passed =
         cpu_test_passed && memory_test_passed && qbus_test_passed
             && guest_qbus_read_passed && guest_qbus_write_passed
-            && kmd_handshake_passed && kmd_service_passed;
+            && kmd_handshake_passed;
+    let (sd_mount_passed, kmd_sd_read_passed) = match dvk_disk::DiskImages::mount(sdmmc) {
+        Ok(disks) => (true, pdp_core_passed && dvk_cpu::run_kmd_service_smoke_test(&disks)),
+        Err(()) => (false, false),
+    };
+    let pdp_test_passed = pdp_core_passed && sd_mount_passed && kmd_sd_read_passed;
 
-    let status = if pdp_test_passed {
-        b"PDP-11 CPU/QBUS: PASS"
-    } else {
+    let status: &[u8] = if !pdp_core_passed {
         b"PDP-11 CPU/QBUS: FAIL"
+    } else if !sd_mount_passed {
+        b"SD CARD MOUNT: FAIL"
+    } else if !kmd_sd_read_passed {
+        b"KMD SD READ: FAIL"
+    } else {
+        b"PDP-11 KMD SD: PASS"
     };
     let status_color = if pdp_test_passed { 0xFFFF } else { 0xF800 };
     for (column, character) in status.iter().copied().enumerate() {
