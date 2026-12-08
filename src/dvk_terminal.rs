@@ -192,11 +192,19 @@ impl Terminal {
 
     fn capture_first_row_byte(&mut self, byte: u8) {
         if self.first_row_complete { return; }
+
+        // Ignore only the boot banner's leading CR/LF. After the first
+        // non-newline byte, retain the next 80 raw bytes, including any
+        // embedded control codes such as SO/SI.
+        if self.first_row_len == 0 && (byte == 0x0D || byte == 0x0A) {
+            return;
+        }
+
         if self.first_row_len < self.first_row_bytes.len() {
             self.first_row_bytes[self.first_row_len] = byte;
             self.first_row_len += 1;
         }
-        if byte == 0x0A || self.first_row_len == self.first_row_bytes.len() {
+        if self.first_row_len == self.first_row_bytes.len() {
             self.first_row_complete = true;
         }
     }
