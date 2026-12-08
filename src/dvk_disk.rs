@@ -188,6 +188,18 @@ impl DiskImages {
         Ok(Self { filesystem })
     }
 
+    /// Verify that the root directory contains the expected 800 KB KMD image.
+    /// This checks metadata and file length only; no image data sector is read.
+    pub(crate) fn validate_kmd0(&self) -> Result<(), ()> {
+        let mut file = self.filesystem.root_dir().open_file(KMD0_IMAGE).map_err(|_| ())?;
+        let image_length = file.seek(SeekFrom::End(0)).map_err(|_| ())?;
+        if image_length == IMAGE_SIZE {
+            Ok(())
+        } else {
+            Err(())
+        }
+    }
+
     /// Read one 512-byte sector from KMD unit 0.
     /// Units 1–3 are not assigned image files yet.
     pub(crate) fn read_sector(
