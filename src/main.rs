@@ -119,6 +119,12 @@ fn main() -> ! {
     // Verify the guest-to-DL11 transmitter path independently before boot.
     // This runs after KMD service, since it resets the emulated device registers.
     let dl11_tto_passed = kmd_read_passed && dvk_cpu::run_dl11_tto_smoke_test();
+    // The DL11 smoke test emits a literal 'A' to verify the transmitter. Clear
+    // that test byte and reset the device before guest boot so it is not shown
+    // as the first character of the RT-11 terminal session.
+    if dl11_tto_passed {
+        dvk_qbus::reset_devices();
+    }
     // Load the real KMD bootstrap sector only after the register/DMA read test.
     // This mirrors SIMH kmd_boot(): sector 0 -> physical 0, R0=unit, PC=0.
     let boot_loaded = if dl11_tto_passed {
