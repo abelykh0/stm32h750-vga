@@ -25,6 +25,7 @@ const BOTTOM_RIGHT: u8 = 0x06;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ParserState {
     Normal,
+    Escape,
     AddressRow,
     AddressColumn { row: usize },
 }
@@ -72,6 +73,10 @@ impl Terminal {
                     self.col = col;
                 }
             }
+            ParserState::Escape => {
+                self.parser = ParserState::Normal;
+                self.process_escape(byte);
+            }
             ParserState::Normal => self.process_normal(byte),
         }
         self.draw_cursor();
@@ -118,15 +123,28 @@ impl Terminal {
             0x0A => self.line_feed(),                       // LF
             0x0C | 0x1F => self.clear_and_home(),            // FF / US
             0x0D => self.col = 0,                           // CR
-            0x18 => self.erase_to_end_of_line(),            // CAN
-            0x19 => self.col = (self.col + 1).min(COLS - 1), // EM
-            0x1A => self.row = self.row.saturating_sub(1),   // SUB
-            0x1B => self.parser = ParserState::AddressRow,   // ESC row col
-            0x1C => {                                       // FS
+            0x18 | 0x1F => {}                              // CAN / US are ignored
+            0x1B => self.parser = ParserState::Escape,       // VT52 command follows
+            0x20..=0x7E => self.put_character(byte),
+            _ => {}
+        }
+    }
+
+    /// Process the command byte following ESC in VT52-compatible scope mode.
+    fn process_escape(&mut self, byte: u8) {
+        match byte {
+            b'A' => self.row = self.row.saturating_sub(1),
+            b'B' => self.row = (self.row + 1).min(ROWS - 1),
+            b'C' => self.col = (self.col + 1).min(COLS - 1),
+            b'D' => self.col = self.col.saturating_sub(1),
+            b'E' => self.clear_and_home(),
+            b'H' => {
                 self.row = 0;
                 self.col = 0;
             }
-            0x20..=0x7E => self.put_character(byte),
+            b'J' => self.erase_to_end_of_screen(),
+            b'K' => self.erase_to_end_of_line(),
+            b'Y' => self.parser = ParserState::AddressRow,
             _ => {}
         }
     }
@@ -204,6 +222,13 @@ impl Terminal {
     fn erase_to_end_of_line(&self) {
         for col in self.col..COLS {
             self.set_cell(self.row, col, b' ');
+        }
+    }
+
+    fn erase_to_end_of_screen(&self) {
+        self.erase_to_end_of_line();
+        for row in (self.row + 1)..ROWS {
+            self.clear_row(row);
         }
     }
 
