@@ -70,7 +70,7 @@ fn main() -> ! {
     );
 
     // Initialize the SD card only after LTDC is running, so card startup cannot delay video.
-    let _card_init = sdmmc.init(10.MHz());
+    let _card_init = sdmmc.init(2.MHz());
 
     // Run the bounded PDP-11 instruction test only after video is active.
     // Guest RAM is reserved in SRAM1; KMD storage is serviced from foreground context.
