@@ -168,6 +168,30 @@ impl FatSeek for SdCardStream {
     }
 }
 
+
+/// Read the FAT READ_ONLY attribute from the root-directory LFN entry.
+/// Both configured KMD image names require long-filename entries.
+fn image_is_read_only(
+    filesystem: &FatFileSystem,
+    target_name: &str,
+) -> Result<bool, ()> {
+    let target = target_name.as_bytes();
+    for result in filesystem.root_dir().iter() {
+        let entry = result.map_err(|_| ())?;
+        let Some(name) = entry.long_file_name_as_ucs2_units() else {
+            continue;
+        };
+        if name.len() == target.len()
+            && name.iter().zip(target.iter()).all(|(unit, byte)| {
+                *unit <= 0x7f && (*unit as u8).eq_ignore_ascii_case(byte)
+            })
+        {
+            return Ok(entry.attributes().bits() & 0x01 != 0);
+        }
+    }
+    Err(())
+}
+
 type FatFileSystem =
     fatfs::FileSystem<SdCardStream, fatfs::DefaultTimeProvider, ImageNameConverter>;
 type KmdFile = fatfs::File<'static, SdCardStream, fatfs::DefaultTimeProvider, ImageNameConverter>;
@@ -183,6 +207,8 @@ static mut FILESYSTEM_MOUNTED: bool = false;
 pub(crate) struct DiskImages {
     file0: core::cell::UnsafeCell<KmdFile>,
     file1: core::cell::UnsafeCell<KmdFile>,
+    read_only0: bool,
+    read_only1: bool,
 }
 
 impl DiskImages {
@@ -208,11 +234,15 @@ impl DiskImages {
             // even a later open/validation failure must not reinitialize it.
             *core::ptr::addr_of_mut!(FILESYSTEM_MOUNTED) = true;
             let fs: &'static FatFileSystem = &*fs_ptr;
+            let read_only0 = image_is_read_only(fs, KMD0_IMAGE)?;
+            let read_only1 = image_is_read_only(fs, KMD1_IMAGE)?;
             let file0 = fs.root_dir().open_file(KMD0_IMAGE).map_err(|_| ())?;
             let file1 = fs.root_dir().open_file(KMD1_IMAGE).map_err(|_| ())?;
             let result = Self {
                 file0: core::cell::UnsafeCell::new(file0),
                 file1: core::cell::UnsafeCell::new(file1),
+                read_only0,
+                read_only1,
             };
             for unit in 0..=1 {
                 let image_length = result.file_mut(unit)?.seek(SeekFrom::End(0)).map_err(|_| ())?;
@@ -278,6 +308,14 @@ impl DiskImages {
 
 
 impl crate::dvk_kmd::KmdDisk for DiskImages {
+    fn is_read_only(&self, unit: u8) -> bool {
+        match unit {
+            0 => self.read_only0,
+            1 => self.read_only1,
+            _ => false,
+        }
+    }
+
     fn read_sector(
         &self,
         unit: u8,
