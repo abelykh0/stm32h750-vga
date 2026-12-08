@@ -186,7 +186,7 @@ impl Terminal {
             self.last_escape[self.last_escape_len] = byte;
             self.last_escape_len += 1;
         }
-        if self.first_escape_len != 0 && self.first_escape_len < self.first_escape.len() {
+        if self.escape_count == 1 && self.first_escape_len != 0 && self.first_escape_len < self.first_escape.len() {
             self.first_escape[self.first_escape_len] = byte;
             self.first_escape_len += 1;
         }
