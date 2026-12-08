@@ -45,9 +45,13 @@ writes over `M` to the Rust `KmdMemory` implementation. The bridge must
 check the full byte range before copying and must not expose the raw pointer to
 untrusted Rust code.
 
-The configured DVK-2 memory size is 56 KB. The embedded memory bridge should
-report the actual configured byte count, not the maximum address width of the
-PDP-11 architecture.
+The configured DVK-2 memory size is 56 KiB. `src/dvk_cpu_ram.rs` now owns a
+56 KiB `uint16` backing array in a dedicated `.sram1` linker section. The
+section is `NOLOAD`, and firmware explicitly clears it during startup before
+any peripheral or CPU service begins. The C ABI declaration is in
+`pdp11_embedded_memory.h`; the embedded CPU port will assign `M` to
+`pdp11_embedded_ram` instead of calling hosted `calloc()`. SRAM2 and SRAM3
+remain unallocated for future use.
 
 ## Qbus dispatch and interrupts
 
@@ -106,7 +110,7 @@ The Rust wrapper is in `src/dvk_cpu_memory.rs`. It implements the existing
 declared in `main.rs` yet, because the C bridge symbols are not linkable until
 the CPU C translation unit is integrated.
 
-No CPU source or build configuration has been changed in this step. In
-particular, upstream `cpu_reset()` still allocates `M` with `calloc()`; the
-embedded CPU port must replace that hosted allocation with static or
-platform-provided storage before the interpreter can run on the target.
+Upstream `cpu_reset()` still allocates `M` with `calloc()`; the embedded CPU
+port must replace that hosted allocation with `pdp11_embedded_ram` before the
+interpreter can run on the target. The static storage is now reserved, but
+`pdp11_cpu.c` is not yet compiled or connected to it.
