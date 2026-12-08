@@ -6,7 +6,7 @@
 
 static LAST_KEY_EVENT: core::sync::atomic::AtomicU16 = core::sync::atomic::AtomicU16::new(0xFFFF);
 static LAST_CONSOLE_BYTE: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0xFF);
-static ETX_INPUT_COUNT: core::sync::atomic::Atomic32 = core::sync::atomic::AtomicU32::new(0);
+static ETX_INPUT_COUNT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 // KOI-7 N0/N1 character-set selection, controlled by the RUS/LAT key.
 static RUSSIAN_MODE: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
 
