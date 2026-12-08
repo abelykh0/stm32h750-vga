@@ -56,8 +56,9 @@ impl Terminal {
             row: 0,
             col: 0,
             parser: ParserState::Normal,
-            // The 15IE-00-013 powers up in its native command set.
-            mode: TerminalMode::Native15Ie,
+            // Preserve the previously working VT52 startup behavior.
+            // Applications can switch to native 15IE with ESC E.
+            mode: TerminalMode::Vt52,
             cursor_drawn: false,
             cursor_saved: text::TextCell { character: b' ', foreground: FG, background: BG },
             output_trace: [0; 128],
