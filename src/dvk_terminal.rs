@@ -10,7 +10,10 @@ const COLS: usize = 80;
 const ROWS: usize = 24;
 const LEFT: usize = (text::TEXT_COLUMNS - (COLS + 2)) / 2;
 const TOP: usize = (text::TEXT_ROWS - (ROWS + 2)) / 2;
-const FG: u16 = 0xFFFF;
+const DEFAULT_FG: u16 = 0x07E0; // Bright phosphor green
+const GREEN_DIM: u16 = 0x0200;
+const GREEN_NORMAL: u16 = 0x03E0;
+const GREEN_BRIGHT: u16 = 0x07E0;
 const BG: u16 = 0x0000;
 const BORDER_FG: u16 = 0x07FF;
 
@@ -38,7 +41,7 @@ enum ParserState {
     AddressRow,
     AddressColumn { row: usize },
     NativeEscape,
-    Csi { private: bool, parameter: u16 },
+    Csi { private: bool, parameters: [u16; 4], count: u8 },
     StringIgnore,
     StringEscape,
 }
@@ -53,6 +56,7 @@ pub struct Terminal {
     cursor_visible: bool,
     // KOI-7 SO/SI selects the Russian N1 or Latin N0 output set.
     koi7_russian: bool,
+    foreground: u16,
     cursor_saved: text::TextCell,
     unknown_escape: [u8; 4],
     unknown_escape_len: usize,
@@ -74,7 +78,8 @@ impl Terminal {
             cursor_drawn: false,
             cursor_visible: true,
             koi7_russian: false,
-            cursor_saved: text::TextCell { character: b' ', foreground: FG, background: BG },
+            foreground: DEFAULT_FG,
+            cursor_saved: text::TextCell { character: b' ', foreground: DEFAULT_FG, background: BG },
             unknown_escape: [0; 4],
             unknown_escape_len: 0,
             first_row_bytes: [0; 80],
@@ -117,7 +122,7 @@ impl Terminal {
                     b'1' => self.cursor_visible = true,  // 15IE: show cursor
                     b'e' => self.cursor_visible = true,  // Legacy compatibility
                     b'f' => self.cursor_visible = false, // Legacy compatibility
-                    b'[' => self.parser = ParserState::Csi { private: false, parameter: 0 },
+                    b'[' => self.parser = ParserState::Csi { private: false, parameters: [0; 4], count: 0 },
                     b'^' => self.parser = ParserState::StringIgnore, // PM: ignore string through ST
                     _ => self.capture_unknown_escape(byte),
                 }
@@ -132,20 +137,31 @@ impl Terminal {
             ParserState::StringEscape => {
                 self.parser = if byte == b'\\' { ParserState::Normal } else { ParserState::StringIgnore };
             }
-            ParserState::Csi { private, parameter } => {
+            ParserState::Csi { private, mut parameters, mut count } => {
                 match byte {
-                    b'?' if !private && parameter == 0 => {
-                        self.parser = ParserState::Csi { private: true, parameter: 0 };
+                    b'?' if !private && count == 0 && parameters[0] == 0 => {
+                        self.parser = ParserState::Csi { private: true, parameters, count };
                     }
                     b'0'..=b'9' => {
-                        let value = parameter.saturating_mul(10).saturating_add((byte - b'0') as u16);
-                        self.parser = ParserState::Csi { private, parameter: value };
+                        let index = (count as usize).min(parameters.len() - 1);
+                        parameters[index] = parameters[index]
+                            .saturating_mul(10)
+                            .saturating_add((byte - b'0') as u16);
+                        self.parser = ParserState::Csi { private, parameters, count };
+                    }
+                    b';' if !private => {
+                        count = (count + 1).min((parameters.len() - 1) as u8);
+                        self.parser = ParserState::Csi { private, parameters, count };
                     }
                     b'l' | b'h' => {
                         self.parser = ParserState::Normal;
-                        if private && parameter == 25 {
+                        if private && parameters[0] == 25 {
                             self.cursor_visible = byte == b'h';
                         }
+                    }
+                    b'm' if !private => {
+                        self.parser = ParserState::Normal;
+                        self.process_sgr(&parameters[..=count as usize]);
                     }
                     0x40..=0x7E => self.parser = ParserState::Normal,
                     _ => self.parser = ParserState::Normal,
@@ -189,6 +205,20 @@ impl Terminal {
     }
 
     pub fn diagnostic_first_row_len(&self) -> usize { self.first_row_len }
+
+    /// Apply ANSI Select Graphic Rendition attributes using three
+    /// phosphor-green intensity levels.
+    fn process_sgr(&mut self, parameters: &[u16]) {
+        for &parameter in parameters {
+            match parameter {
+                0 | 39 => self.foreground = DEFAULT_FG,
+                1 | 92 => self.foreground = GREEN_BRIGHT,
+                2 | 90 => self.foreground = GREEN_DIM,
+                22 | 32 => self.foreground = GREEN_NORMAL,
+                _ => {}
+            }
+        }
+    }
 
     fn capture_first_row_byte(&mut self, byte: u8) {
         if self.first_row_complete { return; }
@@ -468,7 +498,7 @@ impl Terminal {
         text::set_cell(
             (TOP + 1 + row) * TEXT_COLUMNS + LEFT + 1 + col,
             character,
-            FG,
+            self.foreground,
             BG,
         );
     }
