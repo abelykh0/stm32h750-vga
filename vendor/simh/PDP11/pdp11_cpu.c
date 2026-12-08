@@ -359,6 +359,15 @@ uint16_t pdp11_embedded_get_pc (void)
 {
     return (uint16_t) (saved_PC & 0177777);
 }
+
+/* Read a committed general-purpose register from the active register set. */
+int pdp11_embedded_get_register (uint32_t register_number, uint16_t *value)
+{
+    if ((register_number >= 6u) || (value == NULL))
+        return 0;
+    *value = (uint16_t) REGFILE[register_number][rs];
+    return 1;
+}
 #endif
 
 #if defined (PDP11_EMBEDDED)
