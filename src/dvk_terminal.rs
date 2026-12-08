@@ -56,6 +56,8 @@ pub struct Terminal {
     recent_len: usize,
     last_escape: [u8; 4],
     last_escape_len: usize,
+    first_escape: [u8; 4],
+    first_escape_len: usize,
     escape_count: u32,
 }
 
@@ -78,6 +80,8 @@ impl Terminal {
             recent_len: 0,
             last_escape: [0; 4],
             last_escape_len: 0,
+            first_escape: [0; 4],
+            first_escape_len: 0,
             escape_count: 0,
         };
         terminal.draw_frame();
@@ -158,6 +162,10 @@ impl Terminal {
     }
     pub fn diagnostic_escape_len(&self) -> usize { self.last_escape_len }
     pub fn diagnostic_escape_count(&self) -> u32 { self.escape_count }
+    pub fn diagnostic_first_escape_byte(&self, index: usize) -> u8 {
+        if index < self.first_escape_len { self.first_escape[index] } else { 0 }
+    }
+    pub fn diagnostic_first_escape_len(&self) -> usize { self.first_escape_len }
     pub fn diagnostic_mode(&self) -> u8 {
         match self.mode { TerminalMode::Vt52 => b'V', TerminalMode::Native15Ie => b'N' }
     }
@@ -166,6 +174,10 @@ impl Terminal {
         self.last_escape = [0; 4];
         self.last_escape[0] = 0x1B;
         self.last_escape_len = 1;
+        if self.first_escape_len == 0 {
+            self.first_escape[0] = 0x1B;
+            self.first_escape_len = 1;
+        }
         self.escape_count = self.escape_count.saturating_add(1);
     }
 
@@ -173,6 +185,10 @@ impl Terminal {
         if self.last_escape_len < self.last_escape.len() {
             self.last_escape[self.last_escape_len] = byte;
             self.last_escape_len += 1;
+        }
+        if self.first_escape_len != 0 && self.first_escape_len < self.first_escape.len() {
+            self.first_escape[self.first_escape_len] = byte;
+            self.first_escape_len += 1;
         }
     }
 
