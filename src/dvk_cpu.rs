@@ -304,23 +304,39 @@ fn queue_console_byte(byte: u8) {
 }
 
 /// Poll PS/2 and enqueue translated characters for the guest DL11 receiver.
-fn service_keyboard_input() {
+fn service_keyboard_input(terminal: &crate::dvk_terminal::Terminal) {
     // TIM3 performs the time-critical bit sampling. This foreground consumer
     // translates completed key events and forwards bytes to the guest DL11.
     while let Some(key) = crate::ps2_keyboard::take_key_event() {
         LAST_KEY_EVENT.store(key, core::sync::atomic::Ordering::Relaxed);
         match key {
             crate::ps2_keyboard::KEY_UP => {
-                for byte in [0x1B, b'[', b'A'] { queue_console_byte(byte); }
+                if terminal.is_native_15ie() {
+                    queue_console_byte(0x1C);
+                } else {
+                    for byte in [0x1B, b'A'] { queue_console_byte(byte); }
+                }
             }
             crate::ps2_keyboard::KEY_DOWN => {
-                for byte in [0x1B, b'[', b'B'] { queue_console_byte(byte); }
+                if terminal.is_native_15ie() {
+                    queue_console_byte(0x1D);
+                } else {
+                    for byte in [0x1B, b'B'] { queue_console_byte(byte); }
+                }
             }
             crate::ps2_keyboard::KEY_RIGHT => {
-                for byte in [0x1B, b'[', b'C'] { queue_console_byte(byte); }
+                if terminal.is_native_15ie() {
+                    queue_console_byte(0x19);
+                } else {
+                    for byte in [0x1B, b'C'] { queue_console_byte(byte); }
+                }
             }
             crate::ps2_keyboard::KEY_LEFT => {
-                for byte in [0x1B, b'[', b'D'] { queue_console_byte(byte); }
+                if terminal.is_native_15ie() {
+                    queue_console_byte(0x1A);
+                } else {
+                    for byte in [0x1B, b'D'] { queue_console_byte(byte); }
+                }
             }
             crate::ps2_keyboard::KEY_ENTER => queue_console_byte(0x0D),
             crate::ps2_keyboard::KEY_ESCAPE => queue_console_byte(0x1B),
@@ -406,7 +422,7 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
             }
         }
 
-        service_keyboard_input();
+        service_keyboard_input(terminal);
         crate::dvk_qbus::service_console_input();
         crate::dvk_qbus::service_foreground(&mut memory, disks);
         crate::dvk_qbus::drain_console_output(terminal);
