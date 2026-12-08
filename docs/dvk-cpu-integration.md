@@ -177,3 +177,30 @@ compiled by Cargo, the Rust platform does not yet publish KMD interrupts, and
 there has been no firmware build or hardware test. The interrupt bridge must
 be extended to a priority/vector arbiter before enabling more than one
 interrupting peripheral.
+
+
+## Embedded Qbus dispatcher
+
+The PDP-11 physical I/O page is the 8 KiB range beginning at octal
+`017760000` (`IOPAGEBASE`). The CPU passes the full physical address to
+`iopageR(data, addr, access)` and `iopageW(data, addr, access)`; the address
+is not reduced to an offset before dispatch. SIMH access values are
+`READ=0`, `WRITE=2`, and `WRITEB=4`.
+
+The first Rust dispatcher is in `src/dvk_qbus.rs`. It owns a KMD register
+model and accepts a KMD base address as a constructor argument. It validates
+that the four-byte register window is aligned and wholly inside the physical
+I/O page. The dispatcher deliberately has no default KMD base: upstream KMD
+uses `IOBA_AUTO`, and no fixed DVK-2 hardware address/vector has yet been
+verified for this target configuration.
+
+Register selection follows the upstream `kmd_rd`/`kmd_wr` callbacks:
+address bit 1 selects CR or DR; address bit 0 and the access width are not
+used to select a different register or byte lane. A read returns the complete
+16-bit register. Both word and byte writes are passed to the selected register
+as the supplied value, matching the upstream callback behavior.
+
+The module is declared but not instantiated. The next wiring step is to add
+the actual `iopageR`/`iopageW` C ABI shims once the C translation unit is
+being compiled, configure the verified KMD base/vector, and connect foreground
+KMD service and interrupt publication. No guessed address or vector is active.
