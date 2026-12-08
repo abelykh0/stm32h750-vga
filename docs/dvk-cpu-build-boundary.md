@@ -134,3 +134,28 @@ accidentally compile a hosted implementation of `calc_ints` or
 Until that build exists, the Rust Qbus/KMD modules and CPU C seams are
 preparatory source changes; they are not evidence that the PDP-11 core is
 running on the target.
+
+
+## Embedded compatibility layer started
+
+The branch now selects `vendor/simh/embedded/pdp11_embedded_sim_defs.h`
+when `PDP11_EMBEDDED` is defined. The hosted `sim_defs.h` path remains
+unchanged. The minimal header supplies fixed-width SIMH aliases, status codes,
+opaque hosted descriptor types, the small `UNIT.capac` field required by the
+CPU memory-size macro, and a no-op breakpoint-test macro.
+
+The CPU source now excludes the hosted CPU register/modifier/device descriptor
+tables and the SCP examine/deposit, history-display, virtual-display, and
+subroutine-step callbacks. It also excludes hosted history capture and
+breakpoint reporting from the interpreter path. The embedded translation unit
+owns its instruction interval, CPUERR/MAINT state, and a fixed DVK-2 model
+metadata entry. Optional FPP/CIS/FIS entry points are local stubs because the
+DVK-2 option set does not enable those units. The instruction decode and
+execution switch remains shared with the hosted source.
+
+This is not yet a compiler-validated boundary. The C file is still not in the
+Cargo build, and the minimal header may expose additional missing declarations
+or target-runtime issues when first compiled. In particular, the use of
+`setjmp/longjmp` for architectural aborts must be verified against the actual
+ARM embedded C runtime before linking. Do not treat the source guards as a
+successful CPU build.
