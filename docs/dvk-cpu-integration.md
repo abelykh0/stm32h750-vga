@@ -107,12 +107,10 @@ host event polling, breakpoint checks, and the hosted PC-queue/register-display
 updates. This avoids the `pcq_r` dereference: embedded reset intentionally does
 not initialize the hosted register descriptor.
 
-This is not yet a complete embedded CPU port. `calc_ints()` / `get_vector()`
-remain tied to SIMH's interrupt/device infrastructure, and the WAIT instruction
-still reaches SIMH's `sim_idle()` path. Those must be replaced with the
-platform's pending-level/vector and foreground-idle interfaces before the CPU
-can run reliably. `PDP11_EMBEDDED` is not yet enabled by a Cargo C build, and no
-firmware build or execution test has been performed.
+This is not yet a complete embedded CPU port. The embedded
+`calc_ints()`/`get_vector()` bridge and bounded WAIT behavior are implemented,
+but the CPU C translation unit is not yet compiled by Cargo. No firmware build
+or execution test has been performed.
 
 ## Physical-memory bridge added
 
