@@ -16,12 +16,9 @@ const CR_ADDR_MASK: u16 = 0o037400;
 const CR_INIT: u16 = 0o040000;
 const CR_ERR: u16 = 0o100000;
 
-// Upstream SIMH defines the KMD interrupt class as IPL 5, source slot 28.
-// The Qbus autoconfigurator assigns the actual register base and vector.
+// DVK-specific SIMH map: KMD is IPL 5 with fixed vector 0170.
 pub(crate) const INTERRUPT_PRIORITY_LEVEL: u8 = 5;
-pub(crate) const INTERRUPT_SOURCE_SLOT: u8 = 28;
-pub(crate) const INTERRUPT_CLASS: u16 =
-    (INTERRUPT_PRIORITY_LEVEL as u16) * 32 + INTERRUPT_SOURCE_SLOT as u16;
+pub(crate) const INTERRUPT_VECTOR: u16 = 0o170;
 pub(crate) const REGISTER_WINDOW_BYTES: u32 = 4;
 
 const PARAMETER_BYTES: u32 = 8;
