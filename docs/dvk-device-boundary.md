@@ -48,7 +48,12 @@ column 1). Parser state persists across calls.
 ## KMD controller porting notes
 
 The vendored upstream controller exposes two 16-bit registers in a four-byte
-I/O window: control register (CR) and data register (DR). The command parameter
+I/O window: control register (CR) and data register (DR). Its DIB requests
+`IOBA_AUTO` and `VEC_AUTO`, so the Qbus autoconfigurator assigns the actual
+register base and interrupt vector; neither should be hard-coded in the
+firmware. The interrupt class is fixed by the upstream definitions at IPL 5,
+source slot 28 (`IVCL(KMD) = 0274`); this is an interrupt-priority class, not
+the actual vector address. The command parameter
 block is in guest memory at the physical address formed from DR and the CR
 address-extension bits. Its four words describe unit/head, DMA address, CHS,
 and transfer length. Data moves between the emulated 56 KB memory and the
@@ -71,9 +76,12 @@ bounds, and whole-sector transfer length, reads sequential sectors through
 ERR. The memory interface is deliberately abstract until the PDP-11 core's
 physical-memory implementation is integrated.
 
-The CPU integration still needs to dispatch the KMD Qbus register window to
-these accessors, call `service` between instruction batches, and translate
-`interrupt_requested()` into the CPU interrupt request/vector mechanism.
+The CPU integration still needs to dispatch the auto-assigned KMD Qbus register
+window to these accessors, call `service` between instruction batches, and
+translate `interrupt_requested()` into a level-5 request using the
+autoconfigured vector. The source slot and priority class are recorded in
+`src/dvk_kmd.rs`; the actual vector must come from the embedded Qbus
+configuration rather than from the class constant.
 Do not call FatFs from an ISR or from inside the instruction interpreter.
 
 ## CPU boundary
@@ -82,6 +90,14 @@ The CPU core should depend on a narrow embedded interface for physical memory,
 Qbus register dispatch, interrupt requests, and emulated-time/event service.
 It should not depend on PS/2 GPIO, FatFs, the text renderer, hosted file I/O,
 or SIMH's SCP command console.
+
+The upstream CPU's `PReadW`/`PWriteW` paths distinguish physical RAM from
+the Qbus I/O page; KMD DMA belongs on the physical-RAM side and must not use
+virtual-address relocation. The KMD DIB uses automatic Qbus address and vector
+assignment, with IPL 5 and interrupt source slot 28. The generic I/O-page
+dispatch (`iopageR`/`iopageW`) lives outside `pdp11_cpu.c`, so the target
+port needs a small embedded dispatcher rather than importing SIMH's complete
+device table.
 
 The current vendored `pdp11_cpu.c` still contains SIMH device tables,
 breakpoint/control-plane code, and SCP helpers in addition to the instruction
