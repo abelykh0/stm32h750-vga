@@ -8,6 +8,7 @@ mod dvk_terminal;
 mod ps2_keyboard;
 mod dvk_disk;
 mod dvk_kmd;
+mod dvk_qbus;
 mod dvk_cpu_ram;
 mod renderer;
 mod font_data;
