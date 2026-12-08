@@ -362,11 +362,11 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
     let mut diagnostic_divider = 0u8;
 
     // SIMH's embedded instruction budget counts instructions, not PDP-11
-    // hardware clock cycles. Until instruction-specific cycle costs are
-    // modeled, pace the interpreter at a configurable 3.0 M instructions/s.
-    // The DWT runs at the 480 MHz Cortex-M7 core clock.
+    // hardware clock cycles. Use an initial 10-cycle/instruction estimate
+    // for a 3 MHz PDP-11 target; instruction-specific timing can replace this
+    // approximation later. The DWT runs at the 480 MHz Cortex-M7 core clock.
     const SLICE_INSTRUCTIONS: u32 = 16;
-    const TARGET_INSTRUCTIONS_PER_SECOND: u32 = 3_000_000;
+    const TARGET_INSTRUCTIONS_PER_SECOND: u32 = 300_000;
     const CORE_CLOCK_HZ: u32 = 480_000_000;
     const SLICE_CYCLES: u32 =
         CORE_CLOCK_HZ / TARGET_INSTRUCTIONS_PER_SECOND * SLICE_INSTRUCTIONS;
