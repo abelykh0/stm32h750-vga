@@ -56,7 +56,7 @@ fn main() -> ! {
     cpu::calibrate();
 
     // VGA scheduling and text updates remain entirely interrupt-driven.
-    let (_led, sdmmc) = ltdc::init(
+    let (_led, _sdmmc) = ltdc::init(
         dp.GPIOA,
         dp.GPIOB,
         dp.GPIOC,
@@ -88,22 +88,15 @@ fn main() -> ! {
             && guest_qbus_read_passed && guest_qbus_write_passed
             && kmd_handshake_passed;
 
-    let (sd_mount_passed, kmd_sd_read_passed) = match dvk_disk::DiskImages::mount(sdmmc) {
-        Ok(disks) => (true, pdp_core_passed && dvk_cpu::run_kmd_service_smoke_test(&disks)),
-        Err(()) => (false, false),
-    };
-    let pdp_test_passed = pdp_core_passed && sd_mount_passed && kmd_sd_read_passed;
-
-    let status: &[u8] = if !pdp_core_passed {
-        b"PDP-11 CPU/QBUS: FAIL"
-    } else if !sd_mount_passed {
-        b"SD CARD MOUNT: FAIL"
-    } else if !kmd_sd_read_passed {
-        b"KMD SD READ: FAIL"
+    // Isolation stage: SDMMC1 and card initialization are enabled in ltdc::init(),
+    // but do not mount FatFs or perform any filesystem/file I/O yet.
+    let _ = _sdmmc;
+    let status: &[u8] = if pdp_core_passed {
+        b"PDP CORE PASS - SDMMC INIT ONLY"
     } else {
-        b"PDP-11 KMD SD: PASS"
+        b"PDP-11 CPU/QBUS: FAIL"
     };
-    let status_color = if pdp_test_passed { 0xFFFF } else { 0xF800 };
+    let status_color = if pdp_core_passed { 0xFFFF } else { 0xF800 };
     for (column, character) in status.iter().copied().enumerate() {
         text::set_cell(
             3 * text::TEXT_COLUMNS + column,
