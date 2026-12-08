@@ -40,6 +40,8 @@ typedef int32_t t_svalue;
 #define SCPE_REL      6
 
 #define SWMASK(x) (1u << ((int)(x) - (int)'A'))
+/* Breakpoint testing is absent in the embedded interpreter. */
+#define sim_brk_test(addr, type) (0)
 
 /* Opaque hosted descriptors: embedded code does not instantiate them. */
 typedef struct DEVICE DEVICE;
