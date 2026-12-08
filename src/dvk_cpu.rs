@@ -4,6 +4,9 @@
 //! deliberately opt-in: the foreground scheduler must call `run_slice` only
 //! after guest PC/PSW and device-service ordering have been established.
 
+static LAST_KEY_EVENT: core::sync::atomic::AtomicU16 = core::sync::atomic::AtomicU16::new(0xFFFF);
+static LAST_CONSOLE_BYTE: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0xFF);
+
 unsafe extern "C" {
     fn cpu_reset(device: *mut core::ffi::c_void) -> i32;
     fn pdp11_embedded_memory_size() -> u32;
@@ -286,10 +289,18 @@ pub(crate) fn load_boot_sector<D: crate::dvk_kmd::KmdDisk>(disks: &D, unit: u8) 
     }
 }
 
+/// Queue one translated byte and retain it for the on-screen keyboard diagnostic.
+#[inline]
+fn queue_console_byte(byte: u8) {
+    LAST_CONSOLE_BYTE.store(byte, core::sync::atomic::Ordering::Relaxed);
+    queue_console_byte(byte);
+}
+
 /// Poll PS/2 and enqueue translated characters for the guest DL11 receiver.
 fn service_keyboard_input() {
     crate::ps2_keyboard::poll();
     while let Some(key) = crate::ps2_keyboard::take_key_event() {
+        LAST_KEY_EVENT.store(key, core::sync::atomic::Ordering::Relaxed);
         match key {
             crate::ps2_keyboard::KEY_UP => {
                 for byte in [0x1B, b'[', b'A'] { crate::dvk_qbus::queue_console_input(byte); }
@@ -303,11 +314,11 @@ fn service_keyboard_input() {
             crate::ps2_keyboard::KEY_LEFT => {
                 for byte in [0x1B, b'[', b'D'] { crate::dvk_qbus::queue_console_input(byte); }
             }
-            crate::ps2_keyboard::KEY_ENTER => crate::dvk_qbus::queue_console_input(0x0D),
-            crate::ps2_keyboard::KEY_ESCAPE => crate::dvk_qbus::queue_console_input(0x1B),
+            crate::ps2_keyboard::KEY_ENTER => queue_console_byte(0x0D),
+            crate::ps2_keyboard::KEY_ESCAPE => queue_console_byte(0x1B),
             byte if byte <= 0xFF => {
                 let byte = byte as u8;
-                crate::dvk_qbus::queue_console_input(if byte == 0x0A { 0x0D } else { byte });
+                queue_console_byte(if byte == 0x0A { 0x0D } else { byte });
             }
             _ => {}
         }
@@ -427,4 +438,16 @@ fn write_hex_diagnostic(
     put_hex(base, 64, frames, 4);
     put_text(base, 69, b"/");
     put_hex(base, 70, keys, 4);
+    put_text(base, 76, b"KEY:");
+    put_hex(
+        base, 80,
+        u32::from(LAST_KEY_EVENT.load(core::sync::atomic::Ordering::Relaxed)),
+        4,
+    );
+    put_text(base, 86, b"IN:");
+    put_hex(
+        base, 89,
+        u32::from(LAST_CONSOLE_BYTE.load(core::sync::atomic::Ordering::Relaxed)),
+        2,
+    );
 }
