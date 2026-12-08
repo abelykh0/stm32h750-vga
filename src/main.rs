@@ -118,7 +118,9 @@ fn main() -> ! {
     // This mirrors SIMH kmd_boot(): sector 0 -> physical 0, R0=unit, PC=0.
     let boot_loaded = if dl11_tto_passed {
         if let Some(images) = disk_images.as_ref() {
-            dvk_qbus::reset_devices();
+            // The DL11 smoke test has already reset the Qbus. Do not reset it
+            // again here: preserve its transmitter-write count into boot
+            // diagnostics, and there is no pending KMD operation at this point.
             dvk_cpu::load_boot_sector(images, 0)
         } else {
             false
