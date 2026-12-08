@@ -62,22 +62,17 @@ fn main() -> ! {
     cpu::calibrate();
 
     // VGA scheduling and text updates remain entirely interrupt-driven.
-    let (_led, sdmmc) = ltdc::init(
+    let _led = ltdc::init(
         dp.GPIOA,
         dp.GPIOB,
         dp.GPIOC,
         dp.GPIOD,
         dp.GPIOE,
-        dp.SDMMC1,
         dp.LTDC,
         ccdr,
         rtc_ready,
         &mut core.NVIC,
     );
-
-    // Mount the FAT volume for read-only KMD image access in the foreground.
-    let _disk_images = dvk_disk::DiskImages::mount(sdmmc);
-
     // The default foreground loop is intentionally empty.
     #[cfg(not(feature = "cpu-measurement"))]
     loop {}
