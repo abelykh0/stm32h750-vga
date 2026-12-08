@@ -70,7 +70,7 @@ accessors preserve GO, DONE, TR, IE, INIT, ERR, and the parameter-block address
 extension. A DR write after GO queues a command; `Kmd::service` executes it
 later from foreground context. The first implementation supports READ only:
 it parses the four-word parameter block, validates CHS, even guest-memory
-bounds, and whole-sector transfer length, reads sequential sectors through
+bounds, and the complete byte transfer range, including a partial final sector, reads sequential sectors through
 `DiskImages::read_sector`, and copies them into guest memory through the
 `KmdMemory` interface. Unsupported commands, including WRITE, complete with
 ERR. The memory interface is deliberately abstract until the PDP-11 core's
