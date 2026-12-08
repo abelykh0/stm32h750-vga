@@ -43,6 +43,7 @@ pub struct Terminal {
     parser: ParserState,
     mode: TerminalMode,
     cursor_drawn: bool,
+    cursor_visible: bool,
     cursor_saved: text::TextCell,
     output_trace: [u8; 128],
     output_trace_head: usize,
@@ -60,6 +61,7 @@ impl Terminal {
             // Applications can switch to native 15IE with ESC E.
             mode: TerminalMode::Vt52,
             cursor_drawn: false,
+            cursor_visible: true,
             cursor_saved: text::TextCell { character: b' ', foreground: FG, background: BG },
             output_trace: [0; 128],
             output_trace_head: 0,
@@ -136,7 +138,7 @@ impl Terminal {
     }
 
     fn draw_cursor(&mut self) {
-        if self.cursor_drawn { return; }
+        if !self.cursor_visible || self.cursor_drawn { return; }
         let index = (TOP + 1 + self.row) * TEXT_COLUMNS + LEFT + 1 + self.col;
         self.cursor_saved = text::cell_at(index);
         text::set_cell(index, self.cursor_saved.character, self.cursor_saved.background, self.cursor_saved.foreground);
@@ -216,6 +218,8 @@ impl Terminal {
             b'J' => self.erase_to_end_of_screen(),
             b'K' => self.erase_to_end_of_line(),
             b'Y' => self.parser = ParserState::AddressRow,
+            b'e' => self.cursor_visible = true,  // VT52 cursor on
+            b'f' => self.cursor_visible = false, // VT52 cursor off
             _ => {}
         }
     }
