@@ -111,9 +111,12 @@ fn main() -> ! {
     } else {
         false
     };
+    // Verify the guest-to-DL11 transmitter path independently before boot.
+    // This runs after KMD service, since it resets the emulated device registers.
+    let dl11_tto_passed = kmd_read_passed && dvk_cpu::run_dl11_tto_smoke_test();
     // Load the real KMD bootstrap sector only after the register/DMA read test.
     // This mirrors SIMH kmd_boot(): sector 0 -> physical 0, R0=unit, PC=0.
-    let boot_loaded = if kmd_read_passed {
+    let boot_loaded = if dl11_tto_passed {
         if let Some(images) = disk_images.as_ref() {
             dvk_qbus::reset_devices();
             dvk_cpu::load_boot_sector(images, 0)
@@ -128,6 +131,8 @@ fn main() -> ! {
         b"PDP-11 CPU/QBUS: FAIL"
     } else if boot_loaded {
         b"PDP BOOT - SECTOR LOADED; STARTING"
+    } else if kmd_read_passed && !dl11_tto_passed {
+        b"PDP FAIL - DL11 TTO TEST"
     } else if kmd_read_passed {
         b"PDP PASS - KMD READ OK; BOOT FAIL"
     } else if image_valid {
