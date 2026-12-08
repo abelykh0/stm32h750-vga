@@ -207,3 +207,30 @@ The module is declared but not instantiated. The DVK-specific fixed vector is
 `iopageR`/`iopageW` C ABI shims once the C translation unit is being
 compiled, instantiate this map, and connect foreground KMD service and
 interrupt publication.
+
+
+## Rust Qbus ABI shim
+
+`src/dvk_qbus.rs` now exports the two C ABI symbols expected by the CPU
+translation unit:
+
+- `iopageR(int32_t *data, uint32_t address, int32_t access)`
+- `iopageW(int32_t data, uint32_t address, int32_t access)`
+
+They preserve the SIMH status convention: `SCPE_OK = 0` and
+`SCPE_NXM = 64`. The read shim validates the output pointer, dispatches the
+full physical address, and writes the 16-bit register value to the output
+slot. The write shim dispatches word and byte writes to the KMD model. The CPU
+itself performs the byte-lane extraction for `PReadB`, so the register
+callback returns the full register value for either byte lane.
+
+These Rust functions replace the hosted `iopageR`/`iopageW` implementation
+from `pdp11_io_lib.c`; do not compile that hosted implementation alongside
+them. The rest of the SIMH I/O library (dynamic DIB tables, autoconfiguration,
+host logging, and hosted device tables) is not needed for this fixed embedded
+map.
+
+The KMD register state is a single static instance accessed synchronously by
+the foreground CPU interpreter. It is not an ISR API and is not safe for
+concurrent calls. The write shim only queues controller work; SDMMC/FatFs
+remains a separate foreground service operation.
