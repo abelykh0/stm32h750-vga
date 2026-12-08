@@ -293,7 +293,7 @@ pub(crate) fn load_boot_sector<D: crate::dvk_kmd::KmdDisk>(disks: &D, unit: u8) 
 #[inline]
 fn queue_console_byte(byte: u8) {
     LAST_CONSOLE_BYTE.store(byte, core::sync::atomic::Ordering::Relaxed);
-    queue_console_byte(byte);
+    crate::dvk_qbus::queue_console_input(byte);
 }
 
 /// Poll PS/2 and enqueue translated characters for the guest DL11 receiver.
