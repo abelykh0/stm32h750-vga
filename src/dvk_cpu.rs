@@ -431,7 +431,7 @@ fn write_hex_diagnostic(
     put_hex(base, 35, u32::from(io_value), 4);
     put_text(base, 41, b"N:");
     put_hex(base, 43, io_writes, 8);
-    let (polls, frames, keys) = crate::ps2_keyboard::diagnostics();
+    let (polls, frames, keys, scan_code) = crate::ps2_keyboard::diagnostics();
     put_text(base, 54, b"PS2:");
     put_hex(base, 58, polls, 4);
     put_text(base, 63, b"/");
@@ -450,4 +450,6 @@ fn write_hex_diagnostic(
         u32::from(LAST_CONSOLE_BYTE.load(core::sync::atomic::Ordering::Relaxed)),
         2,
     );
+    put_text(base, 93, b"SC:");
+    put_hex(base, 96, u32::from(scan_code), 2);
 }
