@@ -98,15 +98,16 @@ pub(crate) fn init() {
     let timer = unsafe { &*pac::TIM3::ptr() };
     timer.cr1.write(|w| w.cen().clear_bit());
     timer.psc.write(|w| w.psc().bits(0));
-    timer.arr.write(|w| w.arr().bits(SAMPLE_TIMER_RELOAD));
+    timer.arr.write(|w| w.arr().bits(SAMPLE_TIMER_RELOAD as u16));
     timer.egr.write(|w| w.ug().set_bit());
     timer.sr.modify(|_, w| w.uif().clear_bit());
     timer.dier.modify(|_, w| w.uie().set_bit());
     timer.cnt.write(|w| w.cnt().bits(0));
     timer.cr1.modify(|_, w| w.cen().set_bit());
 
+    let mut core = unsafe { cortex_m::Peripherals::steal() };
+    core.NVIC.set_priority(pac::Interrupt::TIM3, 2);
     unsafe {
-        cortex_m::peripheral::NVIC::set_priority(pac::Interrupt::TIM3, 2);
         cortex_m::peripheral::NVIC::unmask(pac::Interrupt::TIM3);
     }
     // Start with the keyboard's default LEDs-off state; do not transmit at boot.
