@@ -190,9 +190,11 @@ impl Terminal {
         // text grid remains untouched.
         for row in 1..ROWS {
             for col in 0..COLS {
-                let source = text::cell_at((TOP + row) * TEXT_COLUMNS + LEFT + 1 + col);
+                // Viewport row zero is screen row TOP + 1 (below the
+                // frame). Copy row N+1 into row N without touching the border.
+                let source = text::cell_at((TOP + 1 + row) * TEXT_COLUMNS + LEFT + 1 + col);
                 text::set_cell(
-                    (TOP + row - 1) * TEXT_COLUMNS + LEFT + 1 + col,
+                    (TOP + row) * TEXT_COLUMNS + LEFT + 1 + col,
                     source.character,
                     source.foreground,
                     source.background,
