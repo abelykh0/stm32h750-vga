@@ -32,6 +32,7 @@ pub(crate) struct Qbus {
     console_queue: [u8; 256],
     console_head: usize,
     console_tail: usize,
+    console_writes: u32,
 }
 
 impl Qbus {
@@ -46,6 +47,7 @@ impl Qbus {
             console_queue: [0; 256],
             console_head: 0,
             console_tail: 0,
+            console_writes: 0,
         }
     }
 
@@ -99,6 +101,7 @@ impl Qbus {
             if next != self.console_tail {
                 self.console_queue[self.console_head] = value as u8;
                 self.console_head = next;
+                self.console_writes = self.console_writes.wrapping_add(1);
             }
             return true;
         }
@@ -124,6 +127,11 @@ impl Qbus {
         self.kmd.reset();
         self.console_head = 0;
         self.console_tail = 0;
+        self.console_writes = 0;
+    }
+
+    pub(crate) const fn console_write_count(&self) -> u32 {
+        self.console_writes
     }
 
     /// Transfer queued guest console characters to the display terminal.
@@ -220,6 +228,12 @@ pub(crate) fn service_foreground<M: KmdMemory, D: KmdDisk>(memory: &mut M, disks
 pub(crate) fn drain_console_output(terminal: &mut crate::dvk_terminal::Terminal) {
     let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
     bus.drain_console(terminal);
+}
+
+/// Number of guest writes to the DL11 transmitter since device reset.
+pub(crate) fn console_write_count() -> u32 {
+    let bus = unsafe { &*core::ptr::addr_of!(EMBEDDED_QBUS) };
+    bus.console_write_count()
 }
 
 /// Sample the KMD interrupt request after a CPU slice and device service.
