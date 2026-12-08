@@ -61,12 +61,16 @@ firmware dispatcher that routes the KMD's four-byte register window and later
 the console registers. It is not necessary to bring in the complete SIMH
 device table or hosted auto-configuration framework.
 
-Upstream KMD uses `IOBA_AUTO` and `VEC_AUTO`, so its actual Qbus base and
-interrupt vector are assigned by SIMH auto-configuration. The upstream KMD
-interrupt class is IPL 5, source slot 28 (`IVCL(KMD) = 0274`). The class is
-not the vector address. The firmware port must choose and document a stable
-embedded KMD base/vector consistent with the DVK-2 Qbus map, then use that
-same vector for the interrupt acknowledge path.
+The vendored generic SIMH KMD uses `IOBA_AUTO` and `VEC_AUTO`, but a
+DVK-specific SIMH implementation provides a fixed map:
+`IOBA_KMD = IOPAGEBASE + 012140` and `VEC_KMD = 0170`, with KMD at IPL 5.
+The firmware uses that DVK-specific mapping: absolute physical base
+`017772140`, CR at offset 0, DR at offset 2, and interrupt vector `0170`.
+This mapping is sourced from Serge Vakulenko's DVK SIMH implementation
+(`bk/simh-dvk/pdp11_defs.h` and `bk/simh-dvk/pdp11_kmd.c`), rather than
+from the generic auto-configured DIB. The source's KMD interrupt slot differs
+from the generic vendored SIMH table, but the embedded bridge needs only IPL
+and vector, so it does not reuse either source-slot number.
 
 The CPU source also calls `calc_ints()` and `get_vector()` to select
 interrupts. These functions depend on SIMH's device interrupt tables. For the
@@ -188,11 +192,11 @@ is not reduced to an offset before dispatch. SIMH access values are
 `READ=0`, `WRITE=2`, and `WRITEB=4`.
 
 The first Rust dispatcher is in `src/dvk_qbus.rs`. It owns a KMD register
-model and accepts a KMD base address as a constructor argument. It validates
-that the four-byte register window is aligned and wholly inside the physical
-I/O page. The dispatcher deliberately has no default KMD base: upstream KMD
-uses `IOBA_AUTO`, and no fixed DVK-2 hardware address/vector has yet been
-verified for this target configuration.
+model and provides both a DVK-2 map constructor and a configurable constructor.
+The verified DVK-2 base is `IOPAGEBASE + 012140` (absolute physical
+`017772140`); the four-byte window is CR at offset 0 and DR at offset 2.
+The configurable constructor validates that any supplied window is aligned
+and wholly inside the physical I/O page.
 
 Register selection follows the upstream `kmd_rd`/`kmd_wr` callbacks:
 address bit 1 selects CR or DR; address bit 0 and the access width are not
@@ -200,7 +204,8 @@ used to select a different register or byte lane. A read returns the complete
 16-bit register. Both word and byte writes are passed to the selected register
 as the supplied value, matching the upstream callback behavior.
 
-The module is declared but not instantiated. The next wiring step is to add
-the actual `iopageR`/`iopageW` C ABI shims once the C translation unit is
-being compiled, configure the verified KMD base/vector, and connect foreground
-KMD service and interrupt publication. No guessed address or vector is active.
+The module is declared but not instantiated. The DVK-specific fixed vector is
+`0170` at IPL 5. The next wiring step is to add the actual
+`iopageR`/`iopageW` C ABI shims once the C translation unit is being
+compiled, instantiate this map, and connect foreground KMD service and
+interrupt publication.
