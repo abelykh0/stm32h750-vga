@@ -8,6 +8,7 @@ mod dvk_terminal;
 mod ps2_keyboard;
 mod dvk_disk;
 mod dvk_kmd;
+mod dvk_cpu_ram;
 mod renderer;
 mod font_data;
 mod demo;
@@ -24,6 +25,10 @@ use stm32h7xx_hal::pac;
 #[entry]
 fn main() -> ! {
     let dp = pac::Peripherals::take().unwrap();
+
+    // Initialize the dedicated SRAM1 guest-memory region before peripherals
+    // or the future PDP-11 CPU can access it.
+    dvk_cpu_ram::initialize();
 
     // Enable the Cortex-M7 cycle counter for startup benchmark calibration.
     let mut core = cortex_m::Peripherals::take().unwrap();
