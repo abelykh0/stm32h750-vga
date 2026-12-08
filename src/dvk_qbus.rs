@@ -115,7 +115,7 @@ mod tests {
 
     #[test]
     fn follows_upstream_register_selection_for_odd_addresses() {
-        let mut bus = Qbus::new(IOPAGE_BASE).unwrap();
+        let mut bus = Qbus::dvk2();
         assert!(bus.write(DVK2_KMD_BASE + 2, 0x1234, ACCESS_WRITE));
         assert_eq!(bus.read(IOPAGE_BASE + 2, ACCESS_READ), Some(0x1234));
         assert_eq!(bus.read(DVK2_KMD_BASE + 3, ACCESS_READ), Some(0x1234));
