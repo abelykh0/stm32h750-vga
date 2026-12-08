@@ -4,6 +4,8 @@
 mod board;
 mod ltdc;
 mod text;
+mod dvk_terminal;
+mod ps2_keyboard;
 mod renderer;
 mod font_data;
 mod demo;
