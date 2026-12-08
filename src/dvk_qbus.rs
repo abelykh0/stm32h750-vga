@@ -4,7 +4,7 @@
 //! configurable constructor remains available for alternate hardware maps.
 
 use crate::dvk_disk::DiskImages;
-use crate::dvk_kmd::{Kmd, KmdMemory};
+use crate::dvk_kmd::{Kmd, KmdMemory, INTERRUPT_PRIORITY_LEVEL, INTERRUPT_VECTOR, REGISTER_WINDOW_BYTES};
 
 /// PDP-11 physical I/O page constants from SIMH's pdp11_defs.h.
 pub(crate) const IOPAGE_BASE: u32 = 0o17760000;
@@ -39,7 +39,7 @@ impl Qbus {
     pub(crate) const fn new(kmd_base: u32) -> Option<Self> {
         if (kmd_base & 3) != 0
             || kmd_base < IOPAGE_BASE
-            || kmd_base > IOPAGE_BASE + IOPAGE_BYTES - 4
+            || kmd_base > IOPAGE_BASE + IOPAGE_BYTES - REGISTER_WINDOW_BYTES
         {
             return None;
         }
@@ -54,7 +54,7 @@ impl Qbus {
     /// CR versus DR with address bit 1 and returns the complete 16-bit register;
     /// it does not split byte lanes based on address bit 0.
     pub(crate) fn read(&self, address: u32, access: i32) -> Option<u16> {
-        if access != ACCESS_READ || !(self.kmd_base..self.kmd_base + 4).contains(&address) {
+        if access != ACCESS_READ || !(self.kmd_base..self.kmd_base + REGISTER_WINDOW_BYTES).contains(&address) {
             return None;
         }
 
@@ -81,8 +81,14 @@ impl Qbus {
         self.kmd.service(memory, disks);
     }
 
-    pub(crate) const fn kmd_interrupt_requested(&self) -> bool {
-        self.kmd.interrupt_requested()
+    /// Return the single KMD interrupt request for the CPU bridge.
+    /// The fixed DVK-2 vector is paired with the controller's IPL 5.
+    pub(crate) const fn pending_interrupt(&self) -> Option<(u8, u16)> {
+        if self.kmd.interrupt_requested() {
+            Some((INTERRUPT_PRIORITY_LEVEL, INTERRUPT_VECTOR))
+        } else {
+            None
+        }
     }
 }
 
@@ -106,6 +112,9 @@ mod tests {
         assert_eq!(bus.read(DVK2_KMD_BASE + 2, ACCESS_READ), Some(0));
 
         assert!(bus.write(DVK2_KMD_BASE, 0o100, ACCESS_WRITE));
+        assert_eq!(bus.pending_interrupt(), Some((5, 0o170)));
+        assert!(bus.write(DVK2_KMD_BASE, 0o101, ACCESS_WRITE));
+        assert_eq!(bus.pending_interrupt(), None);
         assert!(bus.write(DVK2_KMD_BASE + 2, 0x1234, ACCESS_WRITE));
         assert_eq!(bus.read(DVK2_KMD_BASE + 2, ACCESS_READ), Some(0x1234));
 
