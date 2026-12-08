@@ -241,6 +241,36 @@ pub(crate) fn run_kmd_service_smoke_test<D: crate::dvk_kmd::KmdDisk>(disks: &D) 
 }
 
 
+/// Verify that a real guest PDP-11 absolute-address write reaches the
+/// emulated DL11 transmitter buffer at the address defined by vendored SIMH.
+/// This isolates console bus decoding from whatever the boot ROM is doing.
+pub(crate) fn run_dl11_tto_smoke_test() -> bool {
+    const TEST_PC: u16 = 64;
+    const TTO_BUFFER_VIRTUAL: u16 = 0o177566;
+    const PROGRAM: [u16; 3] = [
+        0o12737, // MOV # 'A', @#0177566
+        b'A' as u16,
+        TTO_BUFFER_VIRTUAL,
+    ];
+
+    // Start from an empty transmitter queue and clean device state. This test
+    // runs after the KMD sector-service test, so no pending disk command is lost.
+    crate::dvk_qbus::reset_devices();
+
+    let ram = core::ptr::addr_of_mut!(crate::dvk_cpu_ram::pdp11_embedded_ram)
+        .cast::<u16>();
+    for (index, instruction) in PROGRAM.iter().enumerate() {
+        // SAFETY: the startup test owns guest RAM while the CPU is stopped.
+        unsafe { core::ptr::write_volatile(ram.add((TEST_PC as usize / 2) + index), *instruction) };
+    }
+
+    set_entry_point(TEST_PC)
+        && run_slice(1) == 0
+        && program_counter() == TEST_PC + 6
+        && crate::dvk_qbus::console_write_count() == 1
+}
+
+
 /// Load KMD unit 0's boot sector at physical address zero and prepare the
 /// CPU exactly as SIMH's KMD boot routine does.
 pub(crate) fn load_boot_sector<D: crate::dvk_kmd::KmdDisk>(disks: &D, unit: u8) -> bool {
