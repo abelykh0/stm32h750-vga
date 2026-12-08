@@ -264,6 +264,7 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
 ) -> ! {
     let mut memory = crate::dvk_cpu_memory::CpuPhysicalMemory;
 
+    let mut diagnostic_divider = 0u8;
     loop {
         let result = run_slice(256);
         if result != 0 {
@@ -284,6 +285,14 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
 
         crate::dvk_qbus::service_foreground(&mut memory, disks);
         crate::dvk_qbus::drain_console_output(terminal);
+
+        // Update one compact diagnostic line periodically, not on every slice.
+        diagnostic_divider = diagnostic_divider.wrapping_add(1);
+        if diagnostic_divider == 0 {
+            let pc = program_counter();
+            let writes = crate::dvk_qbus::console_write_count();
+            write_hex_diagnostic(4, pc, writes);
+        }
         match crate::dvk_qbus::pending_interrupt() {
             Some((level, vector)) => unsafe {
                 pdp11_embedded_set_interrupt(level, vector);
