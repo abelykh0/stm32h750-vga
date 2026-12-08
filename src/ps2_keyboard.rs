@@ -519,7 +519,7 @@ fn process_data_bit(bit: u8) {
             RX_ONES.store(0, Ordering::Relaxed);
             RX_FRAME_OK.store(1, Ordering::Relaxed);
             BIT_COUNT.store(1, Ordering::Relaxed);
-        }        }
+        }
         1..=8 => {
             let value = RX_BYTE.load(Ordering::Relaxed) | (bit << (count - 1));
             RX_BYTE.store(value, Ordering::Relaxed);
