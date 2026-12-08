@@ -18,6 +18,8 @@ void pdp11_embedded_set_instruction_budget(uint32_t instructions);
 int pdp11_embedded_set_pc(uint16_t address);
 uint16_t pdp11_embedded_get_pc(void);
 int pdp11_embedded_get_register(uint32_t register_number, uint16_t *value);
+/* Prepare SIMH's equivalent of KMD BOOT: R0=unit, PSW=0340, PC=0. */
+int pdp11_embedded_prepare_boot(uint16_t unit);
 
 /* Publish one pending device interrupt; vector is the assigned PDP-11 vector. */
 void pdp11_embedded_set_interrupt(uint8_t priority_level, uint16_t vector);
