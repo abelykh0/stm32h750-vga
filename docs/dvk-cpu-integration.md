@@ -110,7 +110,13 @@ The Rust wrapper is in `src/dvk_cpu_memory.rs`. It implements the existing
 declared in `main.rs` yet, because the C bridge symbols are not linkable until
 the CPU C translation unit is integrated.
 
-Upstream `cpu_reset()` still allocates `M` with `calloc()`; the embedded CPU
-port must replace that hosted allocation with `pdp11_embedded_ram` before the
-interpreter can run on the target. The static storage is now reserved, but
-`pdp11_cpu.c` is not yet compiled or connected to it.
+`pdp11_cpu.c` now has a narrowly guarded `PDP11_EMBEDDED` path. In that build,
+`cpu_model` defaults to `MOD_DVK2`, `cpu_unit.capac` defaults to 56 KiB, and
+`cpu_reset()` assigns `M` to `pdp11_embedded_ram` instead of calling `calloc()`.
+The non-embedded SIMH path is unchanged. The checked memory bridge fragment is
+included only for the embedded build, after the CPU memory globals and
+`cpu_unit` are defined. Define `PDP11_EMBEDDED` when compiling this source.
+
+This only resolves the CPU's main RAM allocation. The rest of `pdp11_cpu.c`
+still has hosted SIMH dependencies (event processing, device-table setup,
+breakpoints, and optional history); it is not yet compiled or linked by Cargo.
