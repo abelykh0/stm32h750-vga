@@ -14,6 +14,7 @@ mod dvk_cpu;
 mod dvk_cpu_memory;
 mod dvk_kmd;
 mod dvk_qbus;
+mod dvk_disk;
 #[cfg(feature = "cpu-measurement")]
 mod cpu;
 
@@ -55,17 +56,43 @@ fn main() -> ! {
     cpu::calibrate();
 
     // VGA scheduling and text updates remain entirely interrupt-driven.
-    let _led = ltdc::init(
+    let (_led, sdmmc) = ltdc::init(
         dp.GPIOA,
         dp.GPIOB,
         dp.GPIOC,
         dp.GPIOD,
         dp.GPIOE,
+        dp.SDMMC1,
         dp.LTDC,
         ccdr,
         rtc_ready,
         &mut core.NVIC,
     );
+
+    let (sd_mount_passed, kmd_sd_read_passed) = match dvk_disk::DiskImages::mount(sdmmc) {
+        Ok(disks) => (true, pdp_core_passed && dvk_cpu::run_kmd_service_smoke_test(&disks)),
+        Err(()) => (false, false),
+    };
+    let pdp_test_passed = pdp_core_passed && sd_mount_passed && kmd_sd_read_passed;
+
+    let status: &[u8] = if !pdp_core_passed {
+        b"PDP-11 CPU/QBUS: FAIL"
+    } else if !sd_mount_passed {
+        b"SD CARD MOUNT: FAIL"
+    } else if !kmd_sd_read_passed {
+        b"KMD SD READ: FAIL"
+    } else {
+        b"PDP-11 KMD SD: PASS"
+    };
+    let status_color = if pdp_test_passed { 0xFFFF } else { 0xF800 };
+    for (column, character) in status.iter().copied().enumerate() {
+        text::set_cell(
+            3 * text::TEXT_COLUMNS + column,
+            character,
+            status_color,
+            0x001F,
+        );
+    }
 
     // Run the bounded PDP-11 instruction test only after video is active.
     // Guest RAM is reserved in SRAM1; KMD storage is serviced from foreground context.
@@ -84,22 +111,6 @@ fn main() -> ! {
         cpu_test_passed && memory_test_passed && qbus_test_passed
             && guest_qbus_read_passed && guest_qbus_write_passed
             && kmd_handshake_passed;
-    // SDMMC and FatFs are deliberately disconnected for this video-isolation test.
-    let pdp_test_passed = pdp_core_passed;
-    let status: &[u8] = if pdp_test_passed {
-        b"SD TEST SKIPPED - PDP PASS"
-    } else {
-        b"PDP-11 CPU/QBUS: FAIL"
-    };
-    let status_color = if pdp_test_passed { 0xFFFF } else { 0xF800 };
-    for (column, character) in status.iter().copied().enumerate() {
-        text::set_cell(
-            3 * text::TEXT_COLUMNS + column,
-            character,
-            status_color,
-            0x001F,
-        );
-    }
 
     // The default foreground loop is intentionally empty.
     #[cfg(not(feature = "cpu-measurement"))]
