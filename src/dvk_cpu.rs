@@ -303,11 +303,11 @@ fn service_keyboard_input() {
             crate::ps2_keyboard::KEY_LEFT => {
                 for byte in [0x1B, b'[', b'D'] { crate::dvk_qbus::queue_console_input(byte); }
             }
-            crate::ps2_keyboard::KEY_ENTER => crate::dvk_qbus::queue_console_input(b'\\r'),
+            crate::ps2_keyboard::KEY_ENTER => crate::dvk_qbus::queue_console_input(0x0D),
             crate::ps2_keyboard::KEY_ESCAPE => crate::dvk_qbus::queue_console_input(0x1B),
             byte if byte <= 0xFF => {
                 let byte = byte as u8;
-                crate::dvk_qbus::queue_console_input(if byte == b'\\n' { b'\\r' } else { byte });
+                crate::dvk_qbus::queue_console_input(if byte == 0x0A { 0x0D } else { byte });
             }
             _ => {}
         }
