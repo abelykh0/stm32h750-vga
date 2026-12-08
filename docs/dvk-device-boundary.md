@@ -101,7 +101,9 @@ device table.
 
 The current vendored `pdp11_cpu.c` still contains SIMH device tables,
 breakpoint/control-plane code, and SCP helpers in addition to the instruction
-engine. It is not yet part of the Cargo C build. Preserve the upstream
+engine. The concrete interpreter, physical-memory, event-yield, Qbus dispatch,
+and interrupt seams are documented in [dvk-cpu-integration.md](dvk-cpu-integration.md).
+The source is not yet part of the Cargo C build. Preserve the upstream
 instruction implementation and isolate or compile out the hosted control
 plane only after its dependencies have been mapped.
 
