@@ -4,7 +4,7 @@
 //! CLK is low and consume it once when CLK returns high. No extra IRQ or timer.
 
 use core::sync::atomic::{AtomicU8, AtomicU16, Ordering};
-use stm32h7xx_hal::pac;
+use stm32h7xx_hal::{interrupt, pac};
 
 const CLK_PIN: u32 = 1 << 15;
 const DATA_PIN: u32 = 1 << 14;
@@ -17,6 +17,10 @@ pub(crate) const KEY_ENTER: u16 = 0x104;
 pub(crate) const KEY_ESCAPE: u16 = 0x105;
 const QUEUE_MASK: u8 = QUEUE_CAPACITY - 1;
 
+// APB1 timer clock is 240 MHz (PCLK1=120 MHz, timer clock doubled).
+// 240 MHz / (2399 + 1) = 100 kHz, a 10 us PS/2 sampling interval.
+const SAMPLE_TIMER_RELOAD: u32 = 2_400 - 1;
+
 static POLL_COUNT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 static FRAME_COUNT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 static KEY_COUNT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
@@ -27,7 +31,7 @@ static KEY_QUEUE: [AtomicU16; QUEUE_CAPACITY as usize] =
 static QUEUE_HEAD: AtomicU8 = AtomicU8::new(0);
 static QUEUE_TAIL: AtomicU8 = AtomicU8::new(0);
 
-// Receiver state is touched only by the foreground poller.
+// Receiver state is owned by the TIM3 sampling interrupt.
 static BIT_COUNT: AtomicU8 = AtomicU8::new(0);
 static RX_BYTE: AtomicU8 = AtomicU8::new(0);
 static RX_ONES: AtomicU8 = AtomicU8::new(0);
@@ -87,7 +91,37 @@ pub(crate) fn init() {
     PREVIOUS_CLK.store(((levels & CLK_PIN) != 0) as u8, Ordering::Relaxed);
     LAST_DATA.store(((levels & DATA_PIN) != 0) as u8, Ordering::Relaxed);
     LAST_BUS_ACTIVITY.store(cortex_m::peripheral::DWT::cycle_count(), Ordering::Relaxed);
+
+    // TIM3 is dedicated to PS/2 sampling. Keep it below the raster-critical
+    // TIM2/LTDC interrupts in priority, but above foreground emulator work.
+    rcc.apb1lenr.modify(|_, w| w.tim3en().set_bit());
+    let timer = unsafe { &*pac::TIM3::ptr() };
+    timer.cr1.write(|w| w.cen().clear_bit());
+    timer.psc.write(|w| w.psc().bits(0));
+    timer.arr.write(|w| w.arr().bits(SAMPLE_TIMER_RELOAD));
+    timer.egr.write(|w| w.ug().set_bit());
+    timer.sr.modify(|_, w| w.uif().clear_bit());
+    timer.dier.modify(|_, w| w.uie().set_bit());
+    timer.cnt.write(|w| w.cnt().bits(0));
+    timer.cr1.modify(|_, w| w.cen().set_bit());
+
+    unsafe {
+        cortex_m::peripheral::NVIC::set_priority(pac::Interrupt::TIM3, 2);
+        cortex_m::peripheral::NVIC::unmask(pac::Interrupt::TIM3);
+    }
     // Start with the keyboard's default LEDs-off state; do not transmit at boot.
+}
+
+// Sample both PS/2 lines from the periodic timer interrupt. This routine only
+// updates receiver state and the event queue; it never calls emulator code.
+#[allow(non_snake_case)]
+#[interrupt]
+fn TIM3() {
+    let timer = unsafe { &*pac::TIM3::ptr() };
+    if timer.sr.read().uif().bit_is_set() {
+        timer.sr.modify(|_, w| w.uif().clear_bit());
+        poll();
+    }
 }
 
 #[inline]
