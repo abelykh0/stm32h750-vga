@@ -236,20 +236,20 @@ impl DiskImages {
     }
 
     fn validate_unit(&self, unit: u8) -> Result<(), ()> {
-        let image_length = self.file_mut(unit).seek(SeekFrom::End(0)).map_err(|_| ())?;
+        let image_length = self.file_mut(unit)?.seek(SeekFrom::End(0)).map_err(|_| ())?;
         if image_length == IMAGE_SIZE { Ok(()) } else { Err(()) }
     }
 
     /// Access the retained file handle. All disk service is serialized in the
     /// foreground emulator loop; no ISR or concurrent caller may access it.
-    fn file_mut(&self, unit: u8) -> &mut KmdFile {
+    fn file_mut(&self, unit: u8) -> Result<&mut KmdFile, ()> {
         // SAFETY: DiskImages is used by the single foreground CPU/device loop.
         // KMD storage service is never called from an interrupt or another task.
         unsafe {
             match unit {
-                0 => &mut *self.file0.get(),
-                1 => &mut *self.file1.get(),
-                _ => core::hint::unreachable_unchecked(),
+                0 => Ok(&mut *self.file0.get()),
+                1 => Ok(&mut *self.file1.get()),
+                _ => Err(()),
             }
         }
     }
@@ -265,7 +265,7 @@ impl DiskImages {
             return Err(());
         }
 
-        let file = self.file_mut(unit);
+        let file = self.file_mut(unit)?;
         file.seek(SeekFrom::Start(u64::from(sector) * SECTOR_SIZE as u64))
             .map_err(|_| ())?;
         let count = file.read(buffer).map_err(|_| ())?;
