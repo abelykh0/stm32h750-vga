@@ -80,6 +80,8 @@ impl Qbus {
             console_head: 0,
             console_tail: 0,
             console_writes: 0,
+            tto_interrupt_enable: false,
+            tto_done: true,
             io_write_count: 0,
             last_io_address: 0,
             last_io_value: 0,
@@ -207,7 +209,8 @@ impl Qbus {
 #[cfg(test)]
 mod tests {
     use super::{
-        Qbus, ACCESS_READ, ACCESS_WRITE, ACCESS_WRITE_BYTE, DVK2_KMD_BASE, IOPAGE_BASE,
+        Qbus, ACCESS_READ, ACCESS_WRITE, ACCESS_WRITE_BYTE, DL11_TTO_PRIORITY,
+        DL11_TTO_VECTOR, DL11_XBUF, DL11_XCSR, DVK2_KMD_BASE, IOPAGE_BASE,
     };
 
     #[test]
