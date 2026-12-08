@@ -13,9 +13,11 @@ pub(crate) const IOPAGE_BYTES: u32 = 0o00020000;
 /// DVK-specific SIMH map: IOBA_KMD = IOPAGEBASE + 012140.
 pub(crate) const DVK2_KMD_BASE: u32 = IOPAGE_BASE + 0o012140;
 
-/// Standard PDP-11 DL11 console transmitter registers.
-pub(crate) const DL11_XCSR: u32 = IOPAGE_BASE + 0o017564;
-pub(crate) const DL11_XBUF: u32 = IOPAGE_BASE + 0o017566;
+/// DVK-2 SIMH DL11 DIB base (IOBA_DL = IOPAGEBASE + 016500).
+/// The transmitter control and buffer are register offsets 4 and 6.
+pub(crate) const DL11_BASE: u32 = IOPAGE_BASE + 0o016500;
+pub(crate) const DL11_XCSR: u32 = DL11_BASE + 4;
+pub(crate) const DL11_XBUF: u32 = DL11_BASE + 6;
 const DL11_XCSR_READY: u16 = 0o000200;
 const CONSOLE_QUEUE_MASK: usize = 255;
 
