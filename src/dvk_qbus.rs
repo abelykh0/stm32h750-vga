@@ -40,46 +40,29 @@ impl Qbus {
         })
     }
 
-    /// Dispatch a physical Qbus read. None means the address is unmapped
-    /// or the access mode is unsupported, which the CPU bridge reports as NXM.
+    /// Dispatch a physical Qbus read. The upstream KMD read callback selects
+    /// CR versus DR with address bit 1 and returns the complete 16-bit register;
+    /// it does not split byte lanes based on address bit 0.
     pub(crate) fn read(&self, address: u32, access: i32) -> Option<u16> {
         if access != ACCESS_READ || !(self.kmd_base..self.kmd_base + 4).contains(&address) {
             return None;
         }
 
         let offset = address - self.kmd_base;
-        let register = self.kmd.read_register(offset & !1);
-
-        if address & 1 == 0 {
-            Some(register)
-        } else {
-            Some((register >> 8) & 0x00ff)
-        }
+        Some(self.kmd.read_register(offset))
     }
 
-    /// Dispatch a physical Qbus write. Byte writes merge the addressed lane
-    /// with the current register value before applying the register write.
+    /// Dispatch a physical Qbus write. The upstream KMD callback likewise
+    /// selects CR versus DR with address bit 1 and ignores the access width.
     pub(crate) fn write(&mut self, address: u32, value: u16, access: i32) -> bool {
-        if !(self.kmd_base..self.kmd_base + 4).contains(&address) {
+        if !(self.kmd_base..self.kmd_base + 4).contains(&address)
+            || (access != ACCESS_WRITE && access != ACCESS_WRITE_BYTE)
+        {
             return false;
         }
 
         let offset = address - self.kmd_base;
-        let register_offset = offset & !1;
-        let value = match access {
-            ACCESS_WRITE if address & 1 == 0 => value,
-            ACCESS_WRITE_BYTE if address & 1 == 0 => {
-                let old = self.kmd.read_register(register_offset);
-                (old & 0xff00) | (value & 0x00ff)
-            }
-            ACCESS_WRITE_BYTE => {
-                let old = self.kmd.read_register(register_offset);
-                (old & 0x00ff) | ((value & 0x00ff) << 8)
-            }
-            _ => return false,
-        };
-
-        self.kmd.write_register(register_offset, value);
+        self.kmd.write_register(offset, value);
         true
     }
 
@@ -124,11 +107,12 @@ mod tests {
     }
 
     #[test]
-    fn supports_byte_lane_accesses() {
+    fn follows_upstream_register_selection_for_odd_addresses() {
         let mut bus = Qbus::new(IOPAGE_BASE).unwrap();
         assert!(bus.write(IOPAGE_BASE + 2, 0x1234, ACCESS_WRITE));
+        assert_eq!(bus.read(IOPAGE_BASE + 2, ACCESS_READ), Some(0x1234));
+        assert_eq!(bus.read(IOPAGE_BASE + 3, ACCESS_READ), Some(0x1234));
         assert!(bus.write(IOPAGE_BASE + 3, 0x00ab, ACCESS_WRITE_BYTE));
-        assert_eq!(bus.read(IOPAGE_BASE + 2, ACCESS_READ), Some(0xab34));
-        assert_eq!(bus.read(IOPAGE_BASE + 3, ACCESS_READ), Some(0x00ab));
+        assert_eq!(bus.read(IOPAGE_BASE + 2, ACCESS_READ), Some(0x00ab));
     }
 }
