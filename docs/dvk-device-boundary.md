@@ -93,8 +93,9 @@ or SIMH's SCP command console.
 
 The upstream CPU's `PReadW`/`PWriteW` paths distinguish physical RAM from
 the Qbus I/O page; KMD DMA belongs on the physical-RAM side and must not use
-virtual-address relocation. The KMD DIB uses automatic Qbus address and vector
-assignment, with IPL 5 and interrupt source slot 28. The generic I/O-page
+virtual-address relocation. The generic KMD DIB uses automatic Qbus address and vector assignment; the
+DVK-specific SIMH DIB instead fixes the KMD base at `IOPAGEBASE + 012140`
+and vector at `0170`, IPL 5. The generic I/O-page
 dispatch (`iopageR`/`iopageW`) lives outside `pdp11_cpu.c`, so the target
 port needs a small embedded dispatcher rather than importing SIMH's complete
 device table.
