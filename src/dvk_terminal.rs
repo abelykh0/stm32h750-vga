@@ -34,6 +34,8 @@ pub struct Terminal {
     row: usize,
     col: usize,
     parser: ParserState,
+    cursor_drawn: bool,
+    cursor_saved: text::TextCell,
 }
 
 impl Terminal {
@@ -43,15 +45,19 @@ impl Terminal {
             row: 0,
             col: 0,
             parser: ParserState::Normal,
+            cursor_drawn: false,
+            cursor_saved: text::TextCell { character: b' ', foreground: FG, background: BG },
         };
         terminal.draw_frame();
         terminal.clear_and_home();
+        terminal.draw_cursor();
         terminal
     }
 
     /// Feed a byte from the emulated console output register.
     #[inline]
     pub fn write_byte(&mut self, byte: u8) {
+        self.erase_cursor();
         match self.parser {
             ParserState::AddressRow => {
                 self.parser = ParserState::AddressColumn {
@@ -68,6 +74,7 @@ impl Terminal {
             }
             ParserState::Normal => self.process_normal(byte),
         }
+        self.draw_cursor();
     }
 
     /// Feed a sequence of bytes without resetting parser state between calls.
@@ -82,6 +89,22 @@ impl Terminal {
     #[inline]
     pub fn cursor(&self) -> (usize, usize) {
         (self.row, self.col)
+    }
+
+    fn erase_cursor(&mut self) {
+        if self.cursor_drawn {
+            let index = (TOP + 1 + self.row) * TEXT_COLUMNS + LEFT + 1 + self.col;
+            text::set_cell(index, self.cursor_saved.character, self.cursor_saved.foreground, self.cursor_saved.background);
+            self.cursor_drawn = false;
+        }
+    }
+
+    fn draw_cursor(&mut self) {
+        if self.cursor_drawn { return; }
+        let index = (TOP + 1 + self.row) * TEXT_COLUMNS + LEFT + 1 + self.col;
+        self.cursor_saved = text::cell_at(index);
+        text::set_cell(index, self.cursor_saved.character, self.cursor_saved.background, self.cursor_saved.foreground);
+        self.cursor_drawn = true;
     }
 
     fn process_normal(&mut self, byte: u8) {
