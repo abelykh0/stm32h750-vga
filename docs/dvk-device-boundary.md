@@ -60,13 +60,21 @@ track, read ID, format, seek, set parameters, read error status, and load)
 are marked unimplemented. The event callback is also a TODO. These are
 reference semantics, not a complete controller implementation.
 
-The target driver should preserve CR/DR bit behavior, DMA address formation,
-sector geometry, and KMD interrupt vector/enable behavior. It should translate
-the guest CHS request into an image byte offset, validate the unit, sector,
-length, and guest-memory range, then perform the FatFs operation from the
-foreground emulator service. Do not call FatFs from an ISR or from inside the
-instruction interpreter. Completion should update DONE/ERR and the KMD
-interrupt request through the CPU/device interface.
+The initial firmware-side register model is in `src/dvk_kmd.rs`. CR/DR
+accessors preserve GO, DONE, TR, IE, INIT, ERR, and the parameter-block address
+extension. A DR write after GO queues a command; `Kmd::service` executes it
+later from foreground context. The first implementation supports READ only:
+it parses the four-word parameter block, validates CHS, even guest-memory
+bounds, and whole-sector transfer length, reads sequential sectors through
+`DiskImages::read_sector`, and copies them into guest memory through the
+`KmdMemory` interface. Unsupported commands, including WRITE, complete with
+ERR. The memory interface is deliberately abstract until the PDP-11 core's
+physical-memory implementation is integrated.
+
+The CPU integration still needs to dispatch the KMD Qbus register window to
+these accessors, call `service` between instruction batches, and translate
+`interrupt_requested()` into the CPU interrupt request/vector mechanism.
+Do not call FatFs from an ISR or from inside the instruction interpreter.
 
 ## CPU boundary
 
@@ -87,9 +95,9 @@ plane only after its dependencies have been mapped.
   from `main.rs` or connected to the emulated console.
 - Native terminal parser is present as an isolated Rust module, not yet
   enabled from `main.rs` or connected to the emulated console output device.
-- Upstream `pdp11_kmd.c` is vendored as a reference; it uses hosted file I/O,
-  has unimplemented commands and event handling, and is not the target driver.
-  The read-only FatFs image backend is mounted from `main.rs`, but is not yet
-  connected to KMD registers or DMA. KMD register semantics still need to be
-  reimplemented against the sector-read API.
+- The read-only KMD register model is present in `src/dvk_kmd.rs`; READ
+  requests are queued and serviced against the FatFs sector API using an
+  abstract guest-memory trait. It is not yet connected to a concrete PDP-11
+  memory implementation, Qbus dispatch, or CPU interrupt controller. WRITE
+  and other commands intentionally return ERR.
 - The PDP-11 CPU source is vendored but not compiled by Cargo.
