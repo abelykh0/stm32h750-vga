@@ -7,6 +7,7 @@ https://github.com/shattered/simh/tree/simh-dvk/PDP11
 - `pdp11_defs.h`: PDP-11 architectural and simulator definitions.
 - `pdp11_cpumod.h`: CPU model-specific instruction and feature definitions.
 - `pdp11_io_lib.h`: shared Qbus/Unibus declarations.
+- `pdp11_kmd.c`: upstream KMD floppy-controller reference implementation.
 - `sim_defs.h` and `sim_rev.h`: upstream SIMH runtime type and interface definitions.
 
 The source files retain their upstream copyright and permission notices.
