@@ -15,6 +15,7 @@ pub(crate) const KEY_LEFT: u16 = 0x102;
 pub(crate) const KEY_RIGHT: u16 = 0x103;
 pub(crate) const KEY_ENTER: u16 = 0x104;
 pub(crate) const KEY_ESCAPE: u16 = 0x105;
+pub(crate) const KEY_RUS_LAT: u16 = 0x106;
 const QUEUE_MASK: u8 = QUEUE_CAPACITY - 1;
 
 // APB1 timer clock is 240 MHz (PCLK1=120 MHz, timer clock doubled).
@@ -183,6 +184,7 @@ fn handle_scan_code(code: u8) {
             0x72 => Some(KEY_DOWN),
             0x6B => Some(KEY_LEFT),
             0x74 => Some(KEY_RIGHT),
+            0x1F => Some(KEY_RUS_LAT), // Left GUI / Left Windows
             _ => None,
         };
         if !released {
