@@ -158,19 +158,14 @@ impl Kmd {
         let cylinder = u32::from(param2 >> 8);
         let byte_count = u32::from(param3) * 2;
 
-        // KMD sector numbers are one-based. This initial implementation accepts
-        // whole-sector transfers only, avoiding partial-sector buffering logic.
-        if dma_address & 1 != 0
-            || cylinder >= CYLINDERS
-            || head >= HEADS
-            || !(1..=SECTORS_PER_TRACK).contains(&sector)
-            || byte_count == 0
-            || byte_count % SECTOR_BYTES as u32 != 0
-        {
+        // KMD sector numbers are one-based. The word count can describe a
+        // partial final sector, so round the storage read up to full sectors.
+        if dma_address & 1 != 0 || byte_count == 0 {
             return false;
         }
 
-        let sector_count = byte_count / SECTOR_BYTES as u32;
+        let sector_count = (byte_count + SECTOR_BYTES as u32 - 1)
+            / SECTOR_BYTES as u32;
         let Some(first_lba) = chs_to_lba(cylinder, head, sector) else {
             return false;
         };
@@ -185,6 +180,7 @@ impl Kmd {
         }
 
         let mut sector_buffer = [0u8; SECTOR_BYTES];
+        let mut remaining = byte_count;
         for index in 0..sector_count {
             let Ok(lba) = u16::try_from(first_lba + index) else {
                 return false;
@@ -192,10 +188,12 @@ impl Kmd {
             if disks.read_sector(unit, lba, &mut sector_buffer).is_err() {
                 return false;
             }
+            let count = remaining.min(SECTOR_BYTES as u32) as usize;
             let destination = dma_address + index * SECTOR_BYTES as u32;
-            if !memory.write_bytes(destination, &sector_buffer) {
+            if !memory.write_bytes(destination, &sector_buffer[..count]) {
                 return false;
             }
+            remaining -= count as u32;
         }
 
         true
