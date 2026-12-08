@@ -1070,6 +1070,7 @@ while (reason == 0)  {
     dstspec = IR & 077;
     srcreg = (srcspec <= 07);                           /* src, dst = rmode? */
     dstreg = (dstspec <= 07);
+#if !defined (PDP11_EMBEDDED)
     if (hst_lnt) {                                      /* record history? */
         t_value val;
         uint32 i;
