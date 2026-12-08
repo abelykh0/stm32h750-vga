@@ -20,6 +20,7 @@ const QUEUE_MASK: u8 = QUEUE_CAPACITY - 1;
 static POLL_COUNT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 static FRAME_COUNT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 static KEY_COUNT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static LAST_SCAN_CODE: AtomicU8 = AtomicU8::new(0xFF);
 
 static KEY_QUEUE: [AtomicU16; QUEUE_CAPACITY as usize] =
     [const { AtomicU16::new(0) }; QUEUE_CAPACITY as usize];
@@ -101,8 +102,13 @@ fn queue_key(key: u16) {
     QUEUE_HEAD.store(head.wrapping_add(1), Ordering::Release);
 }
 
-pub(crate) fn diagnostics() -> (u32, u32, u32) {
-    (POLL_COUNT.load(Ordering::Relaxed), FRAME_COUNT.load(Ordering::Relaxed), KEY_COUNT.load(Ordering::Relaxed))
+pub(crate) fn diagnostics() -> (u32, u32, u32, u8) {
+    (
+        POLL_COUNT.load(Ordering::Relaxed),
+        FRAME_COUNT.load(Ordering::Relaxed),
+        KEY_COUNT.load(Ordering::Relaxed),
+        LAST_SCAN_CODE.load(Ordering::Relaxed),
+    )
 }
 
 pub(crate) fn take_key_event() -> Option<u16> {
@@ -116,6 +122,7 @@ pub(crate) fn take_key_event() -> Option<u16> {
 }
 
 fn handle_scan_code(code: u8) {
+    LAST_SCAN_CODE.store(code, Ordering::Relaxed);
     if code == 0xFA {
         handle_led_ack();
         return;
