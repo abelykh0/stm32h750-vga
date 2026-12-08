@@ -39,6 +39,8 @@ enum ParserState {
     AddressColumn { row: usize },
     NativeEscape,
     Csi { private: bool, parameter: u16 },
+    StringIgnore,
+    StringEscape,
 }
 
 /// Parser and cursor state for one emulated DVK terminal.
@@ -109,8 +111,19 @@ impl Terminal {
                     b'e' => self.cursor_visible = true,  // Legacy compatibility
                     b'f' => self.cursor_visible = false, // Legacy compatibility
                     b'[' => self.parser = ParserState::Csi { private: false, parameter: 0 },
+                    b'^' => self.parser = ParserState::StringIgnore, // PM: ignore string through ST
                     _ => self.capture_unknown_escape(byte),
                 }
+            }
+            ParserState::StringIgnore => {
+                match byte {
+                    0x1B => self.parser = ParserState::StringEscape,
+                    0x9C => self.parser = ParserState::Normal,
+                    _ => {}
+                }
+            }
+            ParserState::StringEscape => {
+                self.parser = if byte == b'\\' { ParserState::Normal } else { ParserState::StringIgnore };
             }
             ParserState::Csi { private, parameter } => {
                 match byte {
@@ -261,6 +274,7 @@ impl Terminal {
             b'?' | b'.' => self.cursor_visible = false, // KGD native: hide cursor
             b'@' | b',' => self.cursor_visible = true,  // KGD native: show cursor
             b'[' => self.parser = ParserState::Csi { private: false, parameter: 0 },
+            b'^' => self.parser = ParserState::StringIgnore, // PM: ignore string through ST
             b'e' => self.cursor_visible = true,  // VT52 compatibility
             b'f' => self.cursor_visible = false, // VT52 compatibility
             _ => self.capture_unknown_escape(byte),
