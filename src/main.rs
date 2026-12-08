@@ -111,19 +111,31 @@ fn main() -> ! {
     } else {
         false
     };
-    // Keep the mounted filesystem alive for subsequent guest disk requests.
-    let _disk_images = disk_images;
+    // Load the real KMD bootstrap sector only after the register/DMA read test.
+    // This mirrors SIMH kmd_boot(): sector 0 -> physical 0, R0=unit, PC=0.
+    let boot_loaded = if kmd_read_passed {
+        if let Some(images) = disk_images.as_ref() {
+            dvk_qbus::reset_devices();
+            dvk_cpu::load_boot_sector(images, 0)
+        } else {
+            false
+        }
+    } else {
+        false
+    };
 
     let status: &[u8] = if !pdp_core_passed {
         b"PDP-11 CPU/QBUS: FAIL"
+    } else if boot_loaded {
+        b"PDP BOOT - SECTOR LOADED; STARTING"
     } else if kmd_read_passed {
-        b"PDP PASS - KMD SECTOR READ OK"
+        b"PDP PASS - KMD READ OK; BOOT FAIL"
     } else if image_valid {
         b"PDP PASS - KMD IMAGE OK; READ FAIL"
     } else {
         b"PDP PASS - KMD IMAGE FAIL"
     };
-    let status_color = if pdp_core_passed && kmd_read_passed { 0x07E0 } else { 0xF800 };
+    let status_color = if pdp_core_passed && boot_loaded { 0x07E0 } else { 0xF800 };
     for (column, character) in status.iter().copied().enumerate() {
         text::set_cell(
             3 * text::TEXT_COLUMNS + column,
@@ -134,10 +146,18 @@ fn main() -> ! {
     }
 
     // Draw the centered 80x24 DVK terminal and its pseudo-graphic border.
-    // Keep the terminal state alive for later connection to the CPU TTO device.
+    // Keep the terminal state alive while the PDP-11 runs.
     let _terminal = dvk_terminal::Terminal::new();
 
-    // The default foreground loop is intentionally empty.
+    // Start the guest only after the boot sector has been copied successfully.
+    // The foreground loop executes bounded CPU slices and services KMD requests.
+    #[cfg(not(feature = "cpu-measurement"))]
+    if boot_loaded {
+        if let Some(images) = disk_images.as_ref() {
+            dvk_cpu::run_boot_loop(images);
+        }
+    }
+
     #[cfg(not(feature = "cpu-measurement"))]
     loop {}
 
