@@ -90,7 +90,9 @@
 #else
 #include "sim_defs.h"                                   /* simulator defns */
 #endif
+#if !defined (PDP11_EMBEDDED)
 #include <setjmp.h>
+#endif
 
 #if defined(USE_INT64) || defined(USE_ADDR64)
 #error "PDP-11 does not support 64b values!"
