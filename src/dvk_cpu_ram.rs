@@ -9,13 +9,10 @@ const PDP11_MEMORY_WORDS: usize = PDP11_MEMORY_BYTES / 2;
 /// pointer to this array instead of calling hosted calloc().
 ///
 /// The section is NOLOAD, so initialize it explicitly before CPU startup.
-#[repr(C, align(4))]
-struct Pdp11Memory([u16; PDP11_MEMORY_WORDS]);
-
 #[unsafe(link_section = ".sram1")]
 #[unsafe(no_mangle)]
-pub static mut pdp11_embedded_ram: Pdp11Memory =
-    Pdp11Memory([0; PDP11_MEMORY_WORDS]);
+pub static mut pdp11_embedded_ram: [u16; PDP11_MEMORY_WORDS] =
+    [0; PDP11_MEMORY_WORDS];
 
 /// Clear guest RAM during foreground startup, before the PDP-11 is started.
 pub(crate) fn initialize() {
