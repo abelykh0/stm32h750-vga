@@ -1,13 +1,17 @@
-//! Initialization boundary for the embedded PDP-11 CPU core.
+//! Initialization and execution boundary for the embedded PDP-11 CPU core.
 //!
-//! This deliberately initializes CPU state and binds the fixed guest RAM,
-//! but does not execute guest instructions or alter foreground scheduling.
+//! Initialization binds the fixed guest RAM and resets CPU state. Execution is
+//! deliberately opt-in: the foreground scheduler must call `run_slice` only
+//! after guest PC/PSW and device-service ordering have been established.
 
 unsafe extern "C" {
     fn cpu_reset(device: *mut core::ffi::c_void) -> i32;
     fn pdp11_embedded_memory_size() -> u32;
+    fn pdp11_embedded_set_instruction_budget(instructions: u32);
+    fn sim_instr() -> i32;
 }
 
+/// Initialize CPU state and verify that the linked C core sees the SRAM1 RAM.
 pub(crate) fn initialize() -> bool {
     // cpu_reset's embedded implementation accepts a null DEVICE pointer and
     // binds M to the statically allocated SRAM1 guest-memory array.
@@ -15,4 +19,17 @@ pub(crate) fn initialize() -> bool {
     status == 0
         && unsafe { pdp11_embedded_memory_size() }
             == crate::dvk_cpu_ram::PDP11_MEMORY_BYTES as u32
+}
+
+/// Execute at most `instructions` guest instructions.
+///
+/// This function does not schedule devices, poll input, or wait for real time.
+/// The caller must service foreground devices and republish pending interrupts
+/// between slices. It is intentionally not called during startup.
+pub(crate) fn run_slice(instructions: u32) -> i32 {
+    // The C side clamps zero to one and caps the budget at INT32_MAX.
+    unsafe {
+        pdp11_embedded_set_instruction_budget(instructions);
+        sim_instr()
+    }
 }
