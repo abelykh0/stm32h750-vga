@@ -27,4 +27,13 @@ SECTIONS
     *(.axisram .axisram.*);
     . = ALIGN(32);
   } > AXISRAM
+
+  /* Fixed 56 KiB guest RAM for the embedded PDP-11 CPU. */
+  .sram1 (NOLOAD) : ALIGN(4)
+  {
+    __pdp11_ram_start = .;
+    KEEP(*(.sram1 .sram1.*));
+    . = ALIGN(4);
+    __pdp11_ram_end = .;
+  } > SRAM1
 }
