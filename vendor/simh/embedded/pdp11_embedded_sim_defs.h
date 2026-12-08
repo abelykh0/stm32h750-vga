@@ -7,7 +7,6 @@
 
 #include <stddef.h>
 #include <stdint.h>
-#include <setjmp.h>
 #include <string.h>
 
 typedef int8_t int8;
@@ -21,6 +20,19 @@ typedef int32_t t_bool;
 typedef uint32_t t_addr;
 typedef uint32_t t_value;
 typedef int32_t t_svalue;
+
+/*
+ * GCC's target-independent setjmp builtins avoid pulling a hosted libc
+ * implementation into the bare-metal firmware. The buffer is the five-word
+ * format required by __builtin_setjmp/__builtin_longjmp.
+ */
+typedef intptr_t pdp11_embedded_jmp_buf[5];
+#define jmp_buf pdp11_embedded_jmp_buf
+extern volatile int32 pdp11_embedded_abort_reason;
+#define setjmp(env) __builtin_setjmp((void **)(env))
+#define longjmp(env, value) \
+    (pdp11_embedded_abort_reason = (value), \
+     __builtin_longjmp((void **)(env), 1))
 
 #ifndef TRUE
 #define TRUE 1
