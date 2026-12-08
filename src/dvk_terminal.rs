@@ -37,6 +37,9 @@ pub struct Terminal {
     parser: ParserState,
     cursor_drawn: bool,
     cursor_saved: text::TextCell,
+    output_trace: [u8; 48],
+    output_trace_head: usize,
+    output_trace_len: usize,
 }
 
 impl Terminal {
@@ -48,6 +51,9 @@ impl Terminal {
             parser: ParserState::Normal,
             cursor_drawn: false,
             cursor_saved: text::TextCell { character: b' ', foreground: FG, background: BG },
+            output_trace: [0; 48],
+            output_trace_head: 0,
+            output_trace_len: 0,
         };
         terminal.draw_frame();
         terminal.clear_and_home();
@@ -58,6 +64,9 @@ impl Terminal {
     /// Feed a byte from the emulated console output register.
     #[inline]
     pub fn write_byte(&mut self, byte: u8) {
+        self.output_trace[self.output_trace_head] = byte;
+        self.output_trace_head = (self.output_trace_head + 1) % self.output_trace.len();
+        self.output_trace_len = (self.output_trace_len + 1).min(self.output_trace.len());
         self.erase_cursor();
         match self.parser {
             ParserState::AddressRow => {
@@ -94,6 +103,18 @@ impl Terminal {
     #[inline]
     pub fn cursor(&self) -> (usize, usize) {
         (self.row, self.col)
+    }
+
+    /// Number of bytes currently retained in the rolling output trace.
+    #[inline]
+    pub fn output_trace_len(&self) -> usize { self.output_trace_len }
+
+    /// Return a captured byte by age, where zero is the newest byte.
+    #[inline]
+    pub fn output_trace_byte(&self, age: usize) -> u8 {
+        if age >= self.output_trace_len { return 0; }
+        let index = (self.output_trace_head + self.output_trace.len() - 1 - age) % self.output_trace.len();
+        self.output_trace[index]
     }
 
     fn erase_cursor(&mut self) {
