@@ -6,6 +6,7 @@ mod ltdc;
 mod text;
 mod dvk_terminal;
 mod ps2_keyboard;
+mod dvk_disk;
 mod renderer;
 mod font_data;
 mod demo;
@@ -55,17 +56,21 @@ fn main() -> ! {
     cpu::calibrate();
 
     // VGA scheduling and text updates remain entirely interrupt-driven.
-    let _led = ltdc::init(
+    let (_led, sdmmc) = ltdc::init(
         dp.GPIOA,
         dp.GPIOB,
         dp.GPIOC,
         dp.GPIOD,
         dp.GPIOE,
+        dp.SDMMC1,
         dp.LTDC,
         ccdr,
         rtc_ready,
         &mut core.NVIC,
     );
+
+    // Mount the FAT volume for read-only KMD image access in the foreground.
+    let _disk_images = dvk_disk::DiskImages::mount(sdmmc);
 
     // The default foreground loop is intentionally empty.
     #[cfg(not(feature = "cpu-measurement"))]
