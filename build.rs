@@ -17,6 +17,6 @@ fn main() {
         .include("vendor/simh/embedded")
         .define("PDP11_EMBEDDED", None)
         .flag_if_supported("-std=gnu11")
-        .warnings(true)
+        .warnings(false)
         .compile("pdp11_embedded_cpu");
 }
