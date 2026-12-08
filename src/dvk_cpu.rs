@@ -148,3 +148,49 @@ pub(crate) fn run_qbus_write_smoke_test() -> bool {
         && program_counter() == TEST_PC + 16
         && crate::dvk_qbus::pending_interrupt().is_none()
 }
+
+
+/// Exercise the KMD GO/TR/DR handshake through guest PDP-11 instructions.
+/// The DR write queues a command but deliberately does not service storage.
+pub(crate) fn run_kmd_command_handshake_smoke_test() -> bool {
+    const TEST_PC: u16 = 32;
+    const KMD_CONTROL_VIRTUAL: u16 = 0o172140;
+    const KMD_DATA_VIRTUAL: u16 = 0o172142;
+    const PROGRAM: [u16; 12] = [
+        0o12737, // MOV #1,@#0172140: GO, command 0 (READ)
+        1,
+        KMD_CONTROL_VIRTUAL,
+        0o13700, // MOV @#0172140,R0: expect TR
+        KMD_CONTROL_VIRTUAL,
+        0o12737, // MOV #0,@#0172142: provide parameter-block address
+        0,
+        KMD_DATA_VIRTUAL,
+        0o13701, // MOV @#0172140,R1: TR must be cleared; DONE remains clear
+        KMD_CONTROL_VIRTUAL,
+        0o13702, // MOV @#0172142,R2: data register readback
+        KMD_DATA_VIRTUAL,
+    ];
+
+    let ram = core::ptr::addr_of_mut!(crate::dvk_cpu_ram::pdp11_embedded_ram)
+        .cast::<u16>();
+    for (index, instruction) in PROGRAM.iter().enumerate() {
+        // SAFETY: the bounded startup test owns guest RAM while the CPU is stopped.
+        unsafe { core::ptr::write_volatile(ram.add((TEST_PC as usize / 2) + index), *instruction) };
+    }
+
+    if !set_entry_point(TEST_PC) || run_slice(5) != 0 || program_counter() != TEST_PC + 24 {
+        return false;
+    }
+
+    let mut r0 = 0u16;
+    let mut r1 = 0u16;
+    let mut r2 = 0u16;
+    unsafe {
+        pdp11_embedded_get_register(0, &mut r0) == 1
+            && pdp11_embedded_get_register(1, &mut r1) == 1
+            && pdp11_embedded_get_register(2, &mut r2) == 1
+            && r0 == 0o200
+            && r1 == 0
+            && r2 == 0
+    }
+}
