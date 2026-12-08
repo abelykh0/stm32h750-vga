@@ -332,7 +332,7 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
     );
     let mut diagnostic_divider = 0u8;
     loop {
-        let result = run_slice(256);
+        let result = run_slice(16);
         if result != 0 {
             // A SIMH stop reason indicates an unhandled guest trap or CPU stop.
             let (io_writes, io_address, io_value) = crate::dvk_qbus::io_write_trace();
