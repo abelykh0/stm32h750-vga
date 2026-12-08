@@ -72,3 +72,30 @@ pub(crate) fn run_instruction_smoke_test() -> bool {
     let mut r0 = 0u16;
     unsafe { pdp11_embedded_get_register(0, &mut r0) == 1 && r0 == 0o12346 }
 }
+
+
+/// Execute a real PDP-11 absolute-address read from the mapped KMD control
+/// register. With the MMU disabled, virtual 0172140 maps to the physical
+/// DVK-2 Qbus address 017772140.
+pub(crate) fn run_qbus_read_smoke_test() -> bool {
+    const TEST_PC: u16 = 8;
+    const KMD_CONTROL_VIRTUAL: u16 = 0o172140;
+    const PROGRAM: [u16; 2] = [
+        0o17700, // MOV @#0172140,R0 (absolute source, register destination)
+        KMD_CONTROL_VIRTUAL,
+    ];
+
+    let ram = core::ptr::addr_of_mut!(crate::dvk_cpu_ram::pdp11_embedded_ram)
+        .cast::<u16>();
+    for (index, instruction) in PROGRAM.iter().enumerate() {
+        // SAFETY: the bounded startup test owns guest RAM while the CPU is stopped.
+        unsafe { core::ptr::write_volatile(ram.add((TEST_PC as usize / 2) + index), *instruction) };
+    }
+
+    if !set_entry_point(TEST_PC) || run_slice(1) != 0 || program_counter() != TEST_PC + 4 {
+        return false;
+    }
+
+    let mut r0 = 0u16;
+    unsafe { pdp11_embedded_get_register(0, &mut r0) == 1 && r0 == 0o40 }
+}
