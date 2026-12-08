@@ -85,7 +85,11 @@
 #define VM_PDP11        0
 #endif
 
+#if defined (PDP11_EMBEDDED)
+#include "../embedded/pdp11_embedded_sim_defs.h"
+#else
 #include "sim_defs.h"                                   /* simulator defns */
+#endif
 #include <setjmp.h>
 
 #if defined(USE_INT64) || defined(USE_ADDR64)
@@ -878,7 +882,9 @@ t_stat build_dib_tab (void);
 
 void cpu_set_boot (int32 pc);
 
+#if !defined (PDP11_EMBEDDED)
 #include "pdp11_io_lib.h"
+#endif
 
 extern int32 cpu_bme;                                   /* bus map enable */
 extern uint32 cpu_model;                                /* CPU model */
