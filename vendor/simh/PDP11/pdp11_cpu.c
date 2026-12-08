@@ -303,8 +303,13 @@ int32 stop_vecabort = 1;                                /* stop on vec abort */
 int32 stop_spabort = 1;                                 /* stop on SP abort */
 int32 wait_enable = 0;                                  /* wait state enable */
 int32 autcon_enb = 1;                                   /* autoconfig enable */
+#if defined (PDP11_EMBEDDED)
+uint32 cpu_model = MOD_DVK2;                             /* fixed embedded model */
+uint32 cpu_type = 1u << MOD_DVK2;                        /* model as bit mask */
+#else
 uint32 cpu_model = INIMODEL;                            /* CPU model */
 uint32 cpu_type = 1u << INIMODEL;                       /* model as bit mask */
+#endif
 uint32 cpu_opt = INIOPTNS;                              /* CPU options */
 uint16 pcq[PCQ_SIZE] = { 0 };                           /* PC queue */
 int32 pcq_p = 0;                                        /* PC queue ptr */
@@ -3368,9 +3373,13 @@ MMR3 = 0;
 trap_req = 0;
 wait_state = 0;
 if (M == NULL) {                    /* First time init */
+#if defined (PDP11_EMBEDDED)
+    M = (uint16 *)pdp11_embedded_ram;
+#else
     M = (uint16 *) calloc (MEMSIZE >> 1, sizeof (uint16));
     if (M == NULL)
         return SCPE_MEM;
+#endif
     sim_set_pchar (0, "01000023640"); /* ESC, CR, LF, TAB, BS, BEL, ENQ */
     sim_brk_dflt = SWMASK ('E');
     sim_brk_types = sim_brk_dflt|SWMASK ('P')|
