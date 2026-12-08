@@ -457,7 +457,7 @@ int32 trap_clear[TRAP_V_MAX] = {                        /* trap clears */
 */
 
 #if defined (PDP11_EMBEDDED)
-UNIT cpu_unit = { UDATA (NULL, UNIT_FIX|UNIT_BINK, PDP11_EMBEDDED_MEMORY_BYTES) };
+UNIT cpu_unit = { .capac = PDP11_EMBEDDED_MEMORY_BYTES };
 #else
 UNIT cpu_unit = { UDATA (NULL, UNIT_FIX|UNIT_BINK, INIMEMSIZE) };
 #endif
@@ -466,6 +466,7 @@ UNIT cpu_unit = { UDATA (NULL, UNIT_FIX|UNIT_BINK, INIMEMSIZE) };
 #include "../embedded/pdp11_embedded_memory.inc"
 #endif
 
+#if !defined (PDP11_EMBEDDED)
 const char *psw_modes[] = {"K", "S", "E", "U"};
 
 
@@ -757,6 +758,8 @@ DEVICE cpu_dev = {
     cpu_breakpoints
     };
 
+#endif /* !PDP11_EMBEDDED */
+
 t_value pdp11_pc_value (void)
 {
 return (t_value)PC;
@@ -768,7 +771,9 @@ int abortval, i;
 volatile int32 trapea;                                  /* used by setjmp */
 InstHistory *hst_ent = NULL;
 
+#if !defined (PDP11_EMBEDDED)
 sim_vm_pc_value = &pdp11_pc_value;
+#endif
 
 /* Restore register state
 
