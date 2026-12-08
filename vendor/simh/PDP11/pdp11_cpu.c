@@ -369,6 +369,26 @@ int pdp11_embedded_get_register (uint32_t register_number, uint16_t *value)
     *value = (uint16_t) REGFILE[register_number][rs];
     return 1;
 }
+
+/* Match SIMH's kmd_boot(): load sector zero at address zero, set R0 to the
+   selected unit, and begin execution at PC zero with IPL 7. */
+int pdp11_embedded_prepare_boot (uint16_t unit)
+{
+    if ((unit > 3u) || (M == NULL))
+        return 0;
+
+    memset (REGFILE, 0, sizeof (REGFILE));
+    memset (STACKFILE, 0, sizeof (STACKFILE));
+    saved_PC = 0;
+    PSW = 000340;
+    REGFILE[0][0] = unit;
+    PIRQ = 0;
+    trap_req = 0;
+    wait_state = 0;
+    MMR0 = MMR1 = MMR2 = MMR3 = 0;
+    pdp11_embedded_clear_interrupt ();
+    return 1;
+}
 #endif
 
 #if defined (PDP11_EMBEDDED)
