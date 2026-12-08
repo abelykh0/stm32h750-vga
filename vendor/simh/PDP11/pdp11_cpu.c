@@ -1135,7 +1135,11 @@ while (reason == 0)  {
                 break;
             case 5:                                     /* RESET */
                 if (cm == MD_KER) {
+#if defined (PDP11_EMBEDDED)
+                    pdp11_embedded_reset_devices ();
+#else
                     reset_all (2);                      /* skip CPU, sys reg */
+#endif
                     PIRQ = 0;                           /* clear PIRQ */
                     STKLIM = 0;                         /* clear STKLIM */
                     MMR0 = 0;                           /* clear MMR0 */
