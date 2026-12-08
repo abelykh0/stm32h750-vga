@@ -4,7 +4,9 @@
 //! configurable constructor remains available for alternate hardware maps.
 
 use crate::dvk_disk::DiskImages;
-use crate::dvk_kmd::{Kmd, KmdMemory, INTERRUPT_PRIORITY_LEVEL, INTERRUPT_VECTOR, REGISTER_WINDOW_BYTES};
+use crate::dvk_kmd::{
+    Kmd, KmdMemory, INTERRUPT_PRIORITY_LEVEL, INTERRUPT_VECTOR, REGISTER_WINDOW_BYTES,
+};
 
 /// PDP-11 physical I/O page constants from SIMH's pdp11_defs.h.
 pub(crate) const IOPAGE_BASE: u32 = 0o17760000;
