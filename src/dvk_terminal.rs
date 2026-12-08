@@ -165,6 +165,12 @@ impl Terminal {
         (self.row, self.col)
     }
 
+    /// Report whether guest output has selected native 15IE compatibility.
+    #[inline]
+    pub fn is_native_15ie(&self) -> bool {
+        self.mode == TerminalMode::Native15Ie
+    }
+
     pub fn diagnostic_unknown_escape_byte(&self, index: usize) -> u8 {
         if index < self.unknown_escape_len { self.unknown_escape[index] } else { 0 }
     }
