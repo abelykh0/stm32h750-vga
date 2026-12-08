@@ -146,6 +146,23 @@ mod tests {
  * execution context: the KMD register model is intentionally single-owner.
  */
 
+/// Service any queued KMD command from the main foreground loop.
+///
+/// This is intentionally not called by iopageW or an interrupt handler.
+pub(crate) fn service_foreground<M: KmdMemory>(memory: &mut M, disks: &DiskImages) {
+    let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
+    bus.service_kmd(memory, disks);
+}
+
+/// Sample the KMD interrupt request after a CPU slice and device service.
+///
+/// The platform must republish this level/vector to the CPU bridge after each
+/// instruction batch because the CPU-side bridge acknowledges one sample.
+pub(crate) fn pending_interrupt() -> Option<(u8, u16)> {
+    let bus = unsafe { &*core::ptr::addr_of!(EMBEDDED_QBUS) };
+    bus.pending_interrupt()
+}
+
 const SCPE_OK: i32 = 0;
 const SCPE_NXM: i32 = 64;
 
