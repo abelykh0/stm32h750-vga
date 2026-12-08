@@ -53,7 +53,8 @@ requests `IOBA_AUTO` and `VEC_AUTO`, but the DVK-specific SIMH implementation
 uses a fixed map: `IOBA_KMD = IOPAGEBASE + 012140`, `VEC_KMD = 0170`, IPL 5.
 The firmware uses that DVK-specific map: absolute physical base `017772140`,
 CR at offset 0 and DR at offset 2. The generic vendored SIMH interrupt slot
-number is not reused by the embedded single-source bridge. The command parameter
+number is not reused by the embedded single-source bridge. Source:
+https://github.com/sergev/vak-opensource/tree/master/bk/simh-dvk. The command parameter
 block is in guest memory at the physical address formed from DR and the CR
 address-extension bits. Its four words describe unit/head, DMA address, CHS,
 and transfer length. Data moves between the emulated 56 KB memory and the
@@ -81,7 +82,6 @@ window to these accessors, call `service` between instruction batches, and
 translate the KMD request into IPL 5 / vector `0170` through the embedded
 interrupt bridge. Do not call FatFs from an ISR or from inside the instruction
 interpreter.
-Do not call FatFs from an ISR or from inside the instruction interpreter.
 
 ## CPU boundary
 
