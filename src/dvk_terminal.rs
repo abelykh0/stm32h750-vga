@@ -56,6 +56,9 @@ pub struct Terminal {
     cursor_saved: text::TextCell,
     unknown_escape: [u8; 4],
     unknown_escape_len: usize,
+    first_row_bytes: [u8; 80],
+    first_row_len: usize,
+    first_row_complete: bool,
 }
 
 impl Terminal {
@@ -74,6 +77,9 @@ impl Terminal {
             cursor_saved: text::TextCell { character: b' ', foreground: FG, background: BG },
             unknown_escape: [0; 4],
             unknown_escape_len: 0,
+            first_row_bytes: [0; 80],
+            first_row_len: 0,
+            first_row_complete: false,
         };
         terminal.draw_frame();
         terminal.clear_and_home();
@@ -84,6 +90,7 @@ impl Terminal {
     /// Feed a byte from the emulated console output register.
     #[inline]
     pub fn write_byte(&mut self, byte: u8) {
+        self.capture_first_row_byte(byte);
         self.erase_cursor();
         match self.parser {
             ParserState::AddressRow => {
@@ -175,6 +182,24 @@ impl Terminal {
         if index < self.unknown_escape_len { self.unknown_escape[index] } else { 0 }
     }
     pub fn diagnostic_unknown_escape_len(&self) -> usize { self.unknown_escape_len }
+
+    /// Return a byte from the first guest-output line, captured before parsing.
+    pub fn diagnostic_first_row_byte(&self, index: usize) -> u8 {
+        if index < self.first_row_len { self.first_row_bytes[index] } else { 0 }
+    }
+
+    pub fn diagnostic_first_row_len(&self) -> usize { self.first_row_len }
+
+    fn capture_first_row_byte(&mut self, byte: u8) {
+        if self.first_row_complete { return; }
+        if self.first_row_len < self.first_row_bytes.len() {
+            self.first_row_bytes[self.first_row_len] = byte;
+            self.first_row_len += 1;
+        }
+        if byte == 0x0A || self.first_row_len == self.first_row_bytes.len() {
+            self.first_row_complete = true;
+        }
+    }
 
     fn capture_unknown_escape(&mut self, command: u8) {
         self.unknown_escape = [0; 4];
