@@ -303,3 +303,37 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
         }
     }
 }
+
+
+/// Display the committed guest PC and DL11 transmitter write count.
+fn write_hex_diagnostic(row: usize, pc: u16, writes: u32) {
+    fn hex_digit(value: u8) -> u8 {
+        if value < 10 { b'0' + value } else { b'A' + value - 10 }
+    }
+
+    let base = row * crate::text::TEXT_COLUMNS;
+    for (column, byte) in b"PC:".iter().copied().enumerate() {
+        crate::text::set_cell(base + column, byte, 0xFFFF, 0x001F);
+    }
+    for index in 0..4 {
+        let shift = 12 - index * 4;
+        crate::text::set_cell(
+            base + 3 + index,
+            hex_digit(((pc >> shift) & 0xF) as u8),
+            0xFFFF,
+            0x001F,
+        );
+    }
+    for (index, byte) in b" TTO:".iter().copied().enumerate() {
+        crate::text::set_cell(base + 8 + index, byte, 0xFFFF, 0x001F);
+    }
+    for index in 0..8 {
+        let shift = 28 - index * 4;
+        crate::text::set_cell(
+            base + 13 + index,
+            hex_digit(((writes >> shift) & 0xF) as u8),
+            0xFFFF,
+            0x001F,
+        );
+    }
+}
