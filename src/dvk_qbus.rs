@@ -34,6 +34,9 @@ pub(crate) struct Qbus {
     console_head: usize,
     console_tail: usize,
     console_writes: u32,
+    io_write_count: u32,
+    last_io_address: u32,
+    last_io_value: u16,
 }
 
 impl Qbus {
@@ -49,6 +52,9 @@ impl Qbus {
             console_head: 0,
             console_tail: 0,
             console_writes: 0,
+            io_write_count: 0,
+            last_io_address: 0,
+            last_io_value: 0,
         }
     }
 
@@ -67,6 +73,9 @@ impl Qbus {
             console_head: 0,
             console_tail: 0,
             console_writes: 0,
+            io_write_count: 0,
+            last_io_address: 0,
+            last_io_value: 0,
         })
     }
 
@@ -130,6 +139,23 @@ impl Qbus {
         self.console_head = 0;
         self.console_tail = 0;
         self.console_writes = 0;
+        self.reset_io_trace();
+    }
+
+    fn record_io_write(&mut self, address: u32, value: u16) {
+        self.io_write_count = self.io_write_count.wrapping_add(1);
+        self.last_io_address = address;
+        self.last_io_value = value;
+    }
+
+    fn reset_io_trace(&mut self) {
+        self.io_write_count = 0;
+        self.last_io_address = 0;
+        self.last_io_value = 0;
+    }
+
+    pub(crate) const fn io_write_trace(&self) -> (u32, u32, u16) {
+        (self.io_write_count, self.last_io_address, self.last_io_value)
     }
 
     pub(crate) const fn console_write_count(&self) -> u32 {
@@ -238,6 +264,18 @@ pub(crate) fn console_write_count() -> u32 {
     bus.console_write_count()
 }
 
+/// Reset only the diagnostic I/O-write trace, preserving device and console state.
+pub(crate) fn reset_io_trace() {
+    let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
+    bus.reset_io_trace();
+}
+
+/// Return (write count, last physical address, last value) for guest I/O writes.
+pub(crate) fn io_write_trace() -> (u32, u32, u16) {
+    let bus = unsafe { &*core::ptr::addr_of!(EMBEDDED_QBUS) };
+    bus.io_write_trace()
+}
+
 /// Sample the KMD interrupt request after a CPU slice and device service.
 ///
 /// The platform must republish this level/vector to the CPU bridge after each
@@ -283,6 +321,7 @@ pub extern "C" fn iopageR(data: *mut i32, address: u32, access: i32) -> i32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn iopageW(data: i32, address: u32, access: i32) -> i32 {
     let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
+    bus.record_io_write(address, data as u16);
     if bus.write(address, data as u16, access) {
         SCPE_OK
     } else {
