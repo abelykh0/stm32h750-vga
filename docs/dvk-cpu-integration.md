@@ -145,3 +145,35 @@ when compiling this source.
 This only resolves the CPU's main RAM allocation. The rest of `pdp11_cpu.c`
 still has hosted SIMH dependencies (event processing, device-table setup,
 breakpoints, and optional history); it is not yet compiled or linked by Cargo.
+
+
+## Embedded interrupt and WAIT behavior
+
+The embedded CPU build now supplies its own `calc_ints()` and `get_vector()`
+implementations instead of depending on SIMH's device interrupt tables. The
+platform publishes one pending device request with
+`pdp11_embedded_set_interrupt(priority_level, vector)` and clears it with
+`pdp11_embedded_clear_interrupt()`. The CPU asserts its normal PDP-11 interrupt
+trap when the published level exceeds the current PSW IPL. On interrupt entry,
+`get_vector()` returns the supplied vector and acknowledges that published
+request. The platform must republish a still-active device request after the
+CPU slice; this keeps device state authoritative and avoids doing device work
+inside the interpreter.
+
+This is deliberately a single-pending-source bridge for the first device
+integration. It does not yet arbitrate multiple simultaneous devices. The KMD
+controller's upstream interrupt class identifies IPL 5 / source slot 28, but
+is not a vector. The actual KMD vector must be assigned in the embedded Qbus
+map and passed by the platform; no vector is guessed here.
+
+The PDP-11 `WAIT` instruction no longer calls SIMH `sim_idle()` in the embedded
+build. It remains in wait state and consumes only the current bounded
+instruction slice, returning to the foreground scheduler at the next budget
+boundary. The scheduler can then service devices and publish interrupts. The
+hosted SIMH `sim_idle()` behavior is unchanged.
+
+These changes are source-level integration seams only. The C file is still not
+compiled by Cargo, the Rust platform does not yet publish KMD interrupts, and
+there has been no firmware build or hardware test. The interrupt bridge must
+be extended to a priority/vector arbiter before enabling more than one
+interrupting peripheral.
