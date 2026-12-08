@@ -360,11 +360,7 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
     // Publish an initial sample immediately on entering the boot loop. This
     // distinguishes failure to enter the loop from a guest that stops early.
     crate::dvk_qbus::reset_io_trace();
-    let (io_writes, io_address, io_value) = crate::dvk_qbus::io_write_trace();
-    write_hex_diagnostic(
-        4, program_counter(), crate::dvk_qbus::console_write_count(),
-        io_writes, io_address, io_value,
-    );
+    write_cursor_diagnostic(4, terminal);
     let mut diagnostic_divider = 0u8;
 
     // SIMH's embedded instruction budget counts instructions, not PDP-11
@@ -395,11 +391,7 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
         }
         if result != 0 {
             // A SIMH stop reason indicates an unhandled guest trap or CPU stop.
-            let (io_writes, io_address, io_value) = crate::dvk_qbus::io_write_trace();
-            write_hex_diagnostic(
-                4, program_counter(), crate::dvk_qbus::console_write_count(),
-                io_writes, io_address, io_value,
-            );
+            write_cursor_diagnostic(4, terminal);
             let message = b"PDP BOOT STOP";
             for (column, character) in message.iter().copied().enumerate() {
                 crate::text::set_cell(
@@ -423,10 +415,7 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
         diagnostic_divider = diagnostic_divider.wrapping_add(1);
         // Refresh often enough to show early bootstrap progress on the display.
         if diagnostic_divider & 0x07 == 0 {
-            let pc = program_counter();
-            let tto_writes = crate::dvk_qbus::console_write_count();
-            let (io_writes, io_address, io_value) = crate::dvk_qbus::io_write_trace();
-            write_hex_diagnostic(4, pc, tto_writes, io_writes, io_address, io_value);
+            write_cursor_diagnostic(4, terminal);
         }
         match crate::dvk_qbus::pending_interrupt() {
             Some((level, vector)) => unsafe {
@@ -440,71 +429,57 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
 }
 
 
-/// Display the committed guest PC and DL11 transmitter write count.
-fn write_hex_diagnostic(
-    row: usize,
-    pc: u16,
-    tto_writes: u32,
-    io_writes: u32,
-    io_address: u32,
-    io_value: u16,
-) {
-    fn hex_digit(value: u8) -> u8 {
-        if value < 10 { b'0' + value } else { b'A' + value - 10 }
-    }
-    fn put_hex(base: usize, column: usize, value: u32, digits: usize) {
-        for index in 0..digits {
-            let shift = (digits - 1 - index) * 4;
-            crate::text::set_cell(
-                base + column + index,
-                hex_digit(((value >> shift) & 0xF) as u8),
-                0xFFFF,
-                0x001F,
-            );
-        }
+/// Show recent raw console bytes and the last complete/partial ESC sequence.
+fn write_cursor_diagnostic(row: usize, terminal: &crate::dvk_terminal::Terminal) {
+    fn hex(value: u8) -> (u8, u8) {
+        let digit = |n: u8| if n < 10 { b'0' + n } else { b'A' + n - 10 };
+        (digit(value >> 4), digit(value & 0x0F))
     }
     fn put_text(base: usize, column: usize, value: &[u8]) {
-        for (index, byte) in value.iter().copied().enumerate() {
-            crate::text::set_cell(base + column + index, byte, 0xFFFF, 0x001F);
+        for (i, byte) in value.iter().copied().enumerate() {
+            crate::text::set_cell(base + column + i, byte, 0xFFFF, 0x001F);
+        }
+    }
+    fn put_hex(base: usize, column: usize, value: u32, digits: usize) {
+        for i in 0..digits {
+            let shift = (digits - 1 - i) * 4;
+            let n = ((value >> shift) & 0xF) as u8;
+            let ch = if n < 10 { b'0' + n } else { b'A' + n - 10 };
+            crate::text::set_cell(base + column + i, ch, 0xFFFF, 0x001F);
         }
     }
 
     let base = row * crate::text::TEXT_COLUMNS;
-    put_text(base, 0, b"PC:");
-    put_hex(base, 3, u32::from(pc), 4);
-    put_text(base, 8, b"TTO:");
-    put_hex(base, 12, tto_writes, 8);
-    put_text(base, 22, b"IO:");
-    put_hex(base, 25, io_address, 8);
-    put_text(base, 34, b"=");
-    put_hex(base, 35, u32::from(io_value), 4);
-    put_text(base, 41, b"N:");
-    put_hex(base, 43, io_writes, 8);
-    let (polls, frames, keys, scan_code) = crate::ps2_keyboard::diagnostics();
-    put_text(base, 54, b"PS2:");
-    put_hex(base, 58, polls, 4);
-    put_text(base, 63, b"/");
-    put_hex(base, 64, frames, 4);
-    put_text(base, 69, b"/");
-    put_hex(base, 70, keys, 4);
-    put_text(base, 76, b"KEY:");
-    put_hex(
-        base, 80,
-        u32::from(LAST_KEY_EVENT.load(core::sync::atomic::Ordering::Relaxed)),
-        4,
-    );
-    put_text(base, 86, b"IN:");
-    put_hex(
-        base, 89,
-        u32::from(LAST_CONSOLE_BYTE.load(core::sync::atomic::Ordering::Relaxed)),
-        2,
-    );
-    put_text(base, 93, b"SC:");
-    put_hex(base, 96, u32::from(scan_code), 2);
-    put_text(base, 102, b"ETX:");
-    put_hex(
-        base, 106,
-        ETX_INPUT_COUNT.load(core::sync::atomic::Ordering::Relaxed),
-        8,
-    );
+    put_text(base, 0, b"RX:");
+    for i in 0..8 {
+        let col = 4 + i * 3;
+        if i < terminal.diagnostic_recent_len() {
+            let (hi, lo) = hex(terminal.diagnostic_recent_byte(7 - i));
+            crate::text::set_cell(base + col, hi, 0xFFFF, 0x001F);
+            crate::text::set_cell(base + col + 1, lo, 0xFFFF, 0x001F);
+        } else {
+            put_text(base, col, b"--");
+        }
+    }
+    put_text(base, 30, b"ESC:");
+    put_hex(base, 34, terminal.diagnostic_escape_count(), 8);
+    put_text(base, 43, b"LAST:");
+    for i in 0..4 {
+        let col = 48 + i * 3;
+        if i < terminal.diagnostic_escape_len() {
+            let (hi, lo) = hex(terminal.diagnostic_escape_byte(i));
+            crate::text::set_cell(base + col, hi, 0xFFFF, 0x001F);
+            crate::text::set_cell(base + col + 1, lo, 0xFFFF, 0x001F);
+        } else {
+            put_text(base, col, b"--");
+        }
+    }
+    put_text(base, 61, b"MODE:");
+    crate::text::set_cell(base + 66, terminal.diagnostic_mode(), 0xFFFF, 0x001F);
+    put_text(base, 68, b"CUR:");
+    crate::text::set_cell(base + 72, if terminal.diagnostic_cursor_visible() { b'1' } else { b'0' }, 0xFFFF, 0x001F);
+    put_text(base, 75, b"H:");
+    put_hex(base, 77, terminal.diagnostic_cursor_hide_count(), 6);
+    put_text(base, 84, b"S:");
+    put_hex(base, 86, terminal.diagnostic_cursor_show_count(), 6);
 }
