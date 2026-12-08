@@ -20,7 +20,7 @@ mod cpu;
 
 use cortex_m_rt::entry;
 use panic_halt as _;
-use stm32h7xx_hal::pac;
+use stm32h7xx_hal::{pac, prelude::*};
 
 #[entry]
 fn main() -> ! {
@@ -68,6 +68,9 @@ fn main() -> ! {
         rtc_ready,
         &mut core.NVIC,
     );
+
+    // Initialize the SD card only after LTDC is running, so card startup cannot delay video.
+    let _card_init = sdmmc.init(10.MHz());
 
     // Run the bounded PDP-11 instruction test only after video is active.
     // The CPU-only build uses SRAM1 guest RAM and has no active Qbus devices.
