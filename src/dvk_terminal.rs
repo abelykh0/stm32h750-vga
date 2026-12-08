@@ -133,9 +133,6 @@ impl Terminal {
         if index < self.unknown_escape_len { self.unknown_escape[index] } else { 0 }
     }
     pub fn diagnostic_unknown_escape_len(&self) -> usize { self.unknown_escape_len }
-    pub fn diagnostic_mode(&self) -> u8 {
-        match self.mode { TerminalMode::Vt52 => b'V', TerminalMode::Native15Ie => b'N' }
-    }
 
     fn capture_unknown_escape(&mut self, command: u8) {
         self.unknown_escape = [0; 4];
