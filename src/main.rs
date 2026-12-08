@@ -9,6 +9,9 @@ mod font_data;
 mod dma2d;
 mod mdma;
 mod rtc;
+mod dvk_cpu_ram;
+mod dvk_cpu;
+mod dvk_cpu_test_io;
 #[cfg(feature = "cpu-measurement")]
 mod cpu;
 
@@ -61,6 +64,27 @@ fn main() -> ! {
         rtc_ready,
         &mut core.NVIC,
     );
+
+    // Run the bounded PDP-11 instruction test only after video is active.
+    // The CPU-only build uses SRAM1 guest RAM and has no active Qbus devices.
+    dvk_cpu_ram::initialize();
+    let pdp_test_passed =
+        dvk_cpu::initialize() && dvk_cpu::run_instruction_smoke_test();
+
+    let status = if pdp_test_passed {
+        b"PDP-11 CPU: PASS"
+    } else {
+        b"PDP-11 CPU: FAIL"
+    };
+    let status_color = if pdp_test_passed { 0xFFFF } else { 0xF800 };
+    for (column, character) in status.iter().copied().enumerate() {
+        text::set_cell(
+            2 * text::TEXT_COLUMNS + column,
+            character,
+            status_color,
+            0x001F,
+        );
+    }
 
     // The default foreground loop is intentionally empty.
     #[cfg(not(feature = "cpu-measurement"))]
