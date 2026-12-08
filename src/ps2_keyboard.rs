@@ -17,6 +17,10 @@ pub(crate) const KEY_ENTER: u16 = 0x104;
 pub(crate) const KEY_ESCAPE: u16 = 0x105;
 const QUEUE_MASK: u8 = QUEUE_CAPACITY - 1;
 
+static POLL_COUNT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static FRAME_COUNT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static KEY_COUNT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
 static KEY_QUEUE: [AtomicU16; QUEUE_CAPACITY as usize] =
     [const { AtomicU16::new(0) }; QUEUE_CAPACITY as usize];
 static QUEUE_HEAD: AtomicU8 = AtomicU8::new(0);
@@ -93,7 +97,12 @@ fn queue_key(key: u16) {
         return;
     }
     KEY_QUEUE[(head & QUEUE_MASK) as usize].store(key, Ordering::Relaxed);
+    KEY_COUNT.fetch_add(1, Ordering::Relaxed);
     QUEUE_HEAD.store(head.wrapping_add(1), Ordering::Release);
+}
+
+pub(crate) fn diagnostics() -> (u32, u32, u32) {
+    (POLL_COUNT.load(Ordering::Relaxed), FRAME_COUNT.load(Ordering::Relaxed), KEY_COUNT.load(Ordering::Relaxed))
 }
 
 pub(crate) fn take_key_event() -> Option<u16> {
@@ -377,6 +386,7 @@ fn service_led_transmitter(now: u32, levels: u32) {
 /// Poll receive traffic and the non-blocking host-to-keyboard LED transmitter.
 #[inline]
 pub(crate) fn poll() {
+    POLL_COUNT.fetch_add(1, Ordering::Relaxed);
     let now = cortex_m::peripheral::DWT::cycle_count();
     let state = TX_STATE.load(Ordering::Acquire);
     if state == TX_INHIBIT {
@@ -457,6 +467,7 @@ fn process_data_bit(bit: u8) {
             BIT_COUNT.store(10, Ordering::Relaxed);
         }
         10 => {
+            FRAME_COUNT.fetch_add(1, Ordering::Relaxed);
             let frame_ok = RX_FRAME_OK.load(Ordering::Relaxed);
             let byte = RX_BYTE.load(Ordering::Relaxed);
             if frame_ok != 0 {
