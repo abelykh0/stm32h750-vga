@@ -54,11 +54,8 @@ pub struct Terminal {
     recent_bytes: [u8; 8],
     recent_head: usize,
     recent_len: usize,
-    last_escape: [u8; 4],
-    last_escape_len: usize,
-    first_escape: [u8; 4],
-    first_escape_len: usize,
-    escape_count: u32,
+    unknown_escape: [u8; 4],
+    unknown_escape_len: usize,
 }
 
 impl Terminal {
@@ -78,11 +75,8 @@ impl Terminal {
             recent_bytes: [0; 8],
             recent_head: 0,
             recent_len: 0,
-            last_escape: [0; 4],
-            last_escape_len: 0,
-            first_escape: [0; 4],
-            first_escape_len: 0,
-            escape_count: 0,
+            unknown_escape: [0; 4],
+            unknown_escape_len: 0,
         };
         terminal.draw_frame();
         terminal.clear_and_home();
@@ -124,7 +118,7 @@ impl Terminal {
                 match byte {
                     b'e' => self.cursor_visible = true,
                     b'f' => self.cursor_visible = false,
-                    _ => {}
+                    _ => self.capture_unknown_escape(byte),
                 }
             }
             ParserState::Normal => {
@@ -157,39 +151,23 @@ impl Terminal {
     }
 
     pub fn diagnostic_recent_len(&self) -> usize { self.recent_len }
-    pub fn diagnostic_escape_byte(&self, index: usize) -> u8 {
-        if index < self.last_escape_len { self.last_escape[index] } else { 0 }
+    pub fn diagnostic_unknown_escape_byte(&self, index: usize) -> u8 {
+        if index < self.unknown_escape_len { self.unknown_escape[index] } else { 0 }
     }
-    pub fn diagnostic_escape_len(&self) -> usize { self.last_escape_len }
-    pub fn diagnostic_escape_count(&self) -> u32 { self.escape_count }
-    pub fn diagnostic_first_escape_byte(&self, index: usize) -> u8 {
-        if index < self.first_escape_len { self.first_escape[index] } else { 0 }
-    }
-    pub fn diagnostic_first_escape_len(&self) -> usize { self.first_escape_len }
+    pub fn diagnostic_unknown_escape_len(&self) -> usize { self.unknown_escape_len }
     pub fn diagnostic_mode(&self) -> u8 {
         match self.mode { TerminalMode::Vt52 => b'V', TerminalMode::Native15Ie => b'N' }
     }
 
-    fn begin_escape(&mut self) {
-        self.last_escape = [0; 4];
-        self.last_escape[0] = 0x1B;
-        self.last_escape_len = 1;
-        if self.first_escape_len == 0 {
-            self.first_escape[0] = 0x1B;
-            self.first_escape_len = 1;
-        }
-        self.escape_count = self.escape_count.saturating_add(1);
-    }
+    fn begin_escape(&mut self) {}
 
-    fn append_escape_byte(&mut self, byte: u8) {
-        if self.last_escape_len < self.last_escape.len() {
-            self.last_escape[self.last_escape_len] = byte;
-            self.last_escape_len += 1;
-        }
-        if self.escape_count == 1 && self.first_escape_len != 0 && self.first_escape_len < self.first_escape.len() {
-            self.first_escape[self.first_escape_len] = byte;
-            self.first_escape_len += 1;
-        }
+    fn append_escape_byte(&mut self, _byte: u8) {}
+
+    fn capture_unknown_escape(&mut self, command: u8) {
+        self.unknown_escape = [0; 4];
+        self.unknown_escape[0] = 0x1B;
+        self.unknown_escape[1] = command;
+        self.unknown_escape_len = 2;
     }
 
     fn erase_cursor(&mut self) {
@@ -288,7 +266,7 @@ impl Terminal {
             b'Y' => self.parser = ParserState::AddressRow,
             b'e' => self.cursor_visible = true,  // VT52 cursor on
             b'f' => self.cursor_visible = false, // VT52 cursor off
-            _ => {}
+            _ => self.capture_unknown_escape(byte),
         }
     }
 
