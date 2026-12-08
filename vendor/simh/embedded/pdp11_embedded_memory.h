@@ -11,6 +11,9 @@
  */
 extern uint16_t pdp11_embedded_ram[PDP11_EMBEDDED_MEMORY_BYTES / 2u];
 
+/* Configure the number of instructions executed by the next sim_instr() call. */
+void pdp11_embedded_set_instruction_budget(uint32_t instructions);
+
 /*
  * Checked physical-RAM access for firmware-side DMA devices.
  *
