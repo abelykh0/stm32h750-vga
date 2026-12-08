@@ -219,7 +219,10 @@ pub fn init(
     ccdr: Ccdr,
     rtc_ready: bool,
     nvic: &mut cortex_m::peripheral::NVIC,
- ) -> impl stm32h7xx_hal::hal::digital::v2::OutputPin + use<> {
+ ) -> (
+    impl stm32h7xx_hal::hal::digital::v2::OutputPin + use<>,
+    Sdmmc<pac::SDMMC1, SdCard>,
+) {
     let gpioa = gpioa.split(ccdr.peripheral.GPIOA);
     let gpiob = gpiob.split(ccdr.peripheral.GPIOB);
     let gpioc = gpioc.split(ccdr.peripheral.GPIOC);
@@ -239,7 +242,8 @@ pub fn init(
         ccdr.peripheral.SDMMC1,
         &ccdr.clocks,
     );
-    // Match the files branch card-initialization clock; no filesystem access yet.
+    // Initialize the card here, as in the known-working files branch.
+    // Filesystem mounting and all later block I/O remain in foreground context.
     let _card_init = sdmmc.init(10.MHz());
 
     // PE3 is the board LED
@@ -323,7 +327,7 @@ pub fn init(
         cortex_m::peripheral::NVIC::unmask(pac::Interrupt::LTDC);
     }
 
-    led
+    (led, sdmmc)
 }
 
 
