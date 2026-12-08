@@ -26,15 +26,15 @@ use stm32h7xx_hal::pac;
 fn main() -> ! {
     let dp = pac::Peripherals::take().unwrap();
 
-    // Initialize the dedicated SRAM1 guest-memory region before peripherals
-    // or the future PDP-11 CPU can access it.
-    dvk_cpu_ram::initialize();
-
     // Enable the Cortex-M7 cycle counter for startup benchmark calibration.
     let mut core = cortex_m::Peripherals::take().unwrap();
     // Keep instruction caching enabled, but disable D-cache for the framebuffer test.
     core.SCB.disable_dcache(&mut core.CPUID);
     core.SCB.enable_icache();
+
+    // Initialize the dedicated SRAM1 guest-memory region before peripherals
+    // or the future PDP-11 CPU can access it.
+    dvk_cpu_ram::initialize();
     core.DCB.enable_trace();
     core.DWT.enable_cycle_counter();
 
