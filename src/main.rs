@@ -10,6 +10,7 @@ mod dvk_disk;
 mod dvk_kmd;
 mod dvk_qbus;
 mod dvk_cpu_ram;
+mod dvk_cpu;
 mod renderer;
 mod font_data;
 mod demo;
@@ -36,6 +37,9 @@ fn main() -> ! {
     // Initialize the dedicated SRAM1 guest-memory region before peripherals
     // or the future PDP-11 CPU can access it.
     dvk_cpu_ram::initialize();
+    if !dvk_cpu::initialize() {
+        panic!();
+    }
     core.DCB.enable_trace();
     core.DWT.enable_cycle_counter();
 
