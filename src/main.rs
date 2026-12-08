@@ -147,14 +147,14 @@ fn main() -> ! {
 
     // Draw the centered 80x24 DVK terminal and its pseudo-graphic border.
     // Keep the terminal state alive while the PDP-11 runs.
-    let _terminal = dvk_terminal::Terminal::new();
+    let mut terminal = dvk_terminal::Terminal::new();
 
     // Start the guest only after the boot sector has been copied successfully.
     // The foreground loop executes bounded CPU slices and services KMD requests.
     #[cfg(not(feature = "cpu-measurement"))]
     if boot_loaded {
         if let Some(images) = disk_images.as_ref() {
-            dvk_cpu::run_boot_loop(images);
+            dvk_cpu::run_boot_loop(images, &mut terminal);
         }
     }
 
