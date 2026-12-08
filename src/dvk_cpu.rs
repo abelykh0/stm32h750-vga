@@ -377,6 +377,7 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
     // distinguishes failure to enter the loop from a guest that stops early.
     crate::dvk_qbus::reset_io_trace();
     write_cursor_diagnostic(4, terminal);
+    write_first_row_diagnostic(5, terminal);
     let mut diagnostic_divider = 0u8;
 
     // SIMH's embedded instruction budget counts instructions, not PDP-11
@@ -408,6 +409,7 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
         if result != 0 {
             // A SIMH stop reason indicates an unhandled guest trap or CPU stop.
             write_cursor_diagnostic(4, terminal);
+            write_first_row_diagnostic(5, terminal);
             let message = b"PDP BOOT STOP";
             for (column, character) in message.iter().copied().enumerate() {
                 crate::text::set_cell(
@@ -432,6 +434,7 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
         // Refresh often enough to show early bootstrap progress on the display.
         if diagnostic_divider & 0x07 == 0 {
             write_cursor_diagnostic(4, terminal);
+            write_first_row_diagnostic(5, terminal);
         }
         match crate::dvk_qbus::pending_interrupt() {
             Some((level, vector)) => unsafe {
@@ -466,6 +469,26 @@ fn write_cursor_diagnostic(row: usize, terminal: &crate::dvk_terminal::Terminal)
             crate::text::set_cell(base + col + 1, lo, 0xFFFF, 0x001F);
         } else {
             put_text(base, col, b"--");
+        }
+    }
+}
+
+
+/// Display the first guest-output line as raw hexadecimal bytes (two columns each).
+fn write_first_row_diagnostic(row: usize, terminal: &crate::dvk_terminal::Terminal) {
+    fn hex(value: u8) -> u8 {
+        if value < 10 { b'0' + value } else { b'A' + value - 10 }
+    }
+    let base = row * crate::text::TEXT_COLUMNS;
+    for index in 0..80 {
+        let column = index * 2;
+        if index < terminal.diagnostic_first_row_len() {
+            let byte = terminal.diagnostic_first_row_byte(index);
+            crate::text::set_cell(base + column, hex(byte >> 4), 0xFFFF, 0x001F);
+            crate::text::set_cell(base + column + 1, hex(byte & 0x0F), 0xFFFF, 0x001F);
+        } else {
+            crate::text::set_cell(base + column, b' ', 0xFFFF, 0x001F);
+            crate::text::set_cell(base + column + 1, b' ', 0xFFFF, 0x001F);
         }
     }
 }
