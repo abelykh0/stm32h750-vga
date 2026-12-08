@@ -1,4 +1,4 @@
-//! Native 15IE-00-013 terminal protocol for the DVK console.
+//! VT52-compatible scope terminal protocol used by RT-11 on the 15IE-00-013.
 //!
 //! The terminal occupies a centered 80x24 viewport in the existing 160x45
 //! text grid, surrounded by a one-cell pseudo-graphic frame. It writes directly
@@ -121,9 +121,9 @@ impl Terminal {
             0x08 => self.col = self.col.saturating_sub(1), // BS
             0x09 => self.col = (((self.col / 8) + 1) * 8).min(COLS - 1), // HT
             0x0A => self.line_feed(),                       // LF
-            0x0C | 0x1F => self.clear_and_home(),            // FF / US
+            0x0C => self.clear_and_home(),                  // FF
             0x0D => self.col = 0,                           // CR
-            0x18 | 0x1F => {}                              // CAN / US are ignored
+            0x18 | 0x1F => {},                             // CAN / US are ignored
             0x1B => self.parser = ParserState::Escape,       // VT52 command follows
             0x20..=0x7E => self.put_character(byte),
             _ => {}
