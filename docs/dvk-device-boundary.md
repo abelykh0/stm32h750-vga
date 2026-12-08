@@ -12,11 +12,19 @@ the firmware drivers directly.
 | KMD floppy controller | KMD Qbus registers, status, DMA and interrupt behavior | Up to four 800 KB FAT files accessed through FatFs |
 | Console terminal output | Console output data and ready/interrupt state | Native 15IE-00-013 byte parser writing the existing 160x45 text grid |
 
-The KMD controller is the guest-visible disk controller. FatFs is only the
-storage backend; it must not leak into CPU or guest-visible device semantics.
-Each mounted image is a file-backed 800 KB floppy unit. Mounting, reading, and
-writing must use the repository's actual FatFs API and remain in foreground
-service code unless that API is explicitly documented as interrupt-safe.
+The KMD controller is the guest-visible disk controller. The target is four
+file-backed 800 KB floppy units (`KMD0` initially mapped to `MY80_System.DSK`).
+The upstream KMD geometry is 80 cylinders, two heads, ten 512-byte sectors per
+track. FatFs is only the storage backend; it must not leak into CPU or
+guest-visible device semantics. Disk reads and writes must run in foreground
+service code, not in an interrupt handler.
+
+The `files` branch contains an SDMMC1/FatFs file browser using `starry-fatfs`
+and an `SdCardStream`, but that stream is explicitly read-only and the browser
+is UI-specific. It was not copied to `dvk`, in accordance with the request to
+bring over only the PS/2 keyboard implementation from that branch. Reuse the
+SDMMC transport and FatFs approach when building the disk backend, but implement
+writable image-file access independently of the browser UI.
 
 The keyboard and terminal are the two directions of the emulated console
 device. PS/2 scan codes must be translated to console input bytes before they
