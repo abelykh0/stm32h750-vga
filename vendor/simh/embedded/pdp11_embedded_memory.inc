@@ -5,6 +5,7 @@
  * RdMemW, and WrMemB belong to the upstream CPU memory implementation.
  */
 
+#include <stddef.h>
 #include "pdp11_embedded_memory.h"
 
 uint32_t pdp11_embedded_memory_size(void)
