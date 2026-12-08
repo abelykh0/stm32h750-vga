@@ -17,7 +17,10 @@ pub(crate) const DVK2_KMD_BASE: u32 = IOPAGE_BASE + 0o012140;
 /// The TTO control/status and buffer registers are at +017564 and +017566.
 pub(crate) const DL11_XCSR: u32 = IOPAGE_BASE + 0o017564;
 pub(crate) const DL11_XBUF: u32 = IOPAGE_BASE + 0o017566;
-const DL11_XCSR_READY: u16 = 0o000200;
+const DL11_XCSR_DONE: u16 = 0o000200;
+const DL11_XCSR_IE: u16 = 0o000100;
+const DL11_TTO_PRIORITY: u8 = 4;
+const DL11_TTO_VECTOR: u16 = 0o000064;
 const CONSOLE_QUEUE_MASK: usize = 255;
 
 /// SIMH access modes passed to iopageR/iopageW.
@@ -34,6 +37,8 @@ pub(crate) struct Qbus {
     console_head: usize,
     console_tail: usize,
     console_writes: u32,
+    tto_interrupt_enable: bool,
+    tto_done: bool,
     io_write_count: u32,
     last_io_address: u32,
     last_io_value: u16,
@@ -52,6 +57,8 @@ impl Qbus {
             console_head: 0,
             console_tail: 0,
             console_writes: 0,
+            tto_interrupt_enable: false,
+            tto_done: true,
             io_write_count: 0,
             last_io_address: 0,
             last_io_value: 0,
@@ -87,8 +94,11 @@ impl Qbus {
             return None;
         }
         if address == DL11_XCSR {
-            let next = (self.console_head + 1) & CONSOLE_QUEUE_MASK;
-            return Some(if next != self.console_tail { DL11_XCSR_READY } else { 0 });
+            // DL11 TCSR: DONE is read-only; IE is writable.
+            return Some(
+                DL11_XCSR_DONE
+                    | if self.tto_interrupt_enable { DL11_XCSR_IE } else { 0 },
+            );
         }
         if address == DL11_XBUF {
             return Some(0);
@@ -113,10 +123,12 @@ impl Qbus {
                 self.console_queue[self.console_head] = value as u8;
                 self.console_head = next;
                 self.console_writes = self.console_writes.wrapping_add(1);
+                self.tto_done = false;
             }
             return true;
         }
         if address == DL11_XCSR {
+            self.tto_interrupt_enable = (value & DL11_XCSR_IE) != 0;
             return true;
         }
         if !(self.kmd_base..self.kmd_base + REGISTER_WINDOW_BYTES).contains(&address) {
@@ -139,6 +151,8 @@ impl Qbus {
         self.console_head = 0;
         self.console_tail = 0;
         self.console_writes = 0;
+        self.tto_interrupt_enable = false;
+        self.tto_done = true;
         self.reset_io_trace();
     }
 
@@ -169,13 +183,21 @@ impl Qbus {
             self.console_tail = (self.console_tail + 1) & CONSOLE_QUEUE_MASK;
             terminal.write_byte(byte);
         }
+        if self.console_tail == self.console_head {
+            // The foreground transmitter has completed the pending byte(s).
+            // DONE reasserts, which requests an interrupt when IE is enabled.
+            self.tto_done = true;
+        }
     }
 
 /// Return the single KMD interrupt request for the CPU bridge.
     /// The fixed DVK-2 vector is paired with the controller's IPL 5.
     pub(crate) const fn pending_interrupt(&self) -> Option<(u8, u16)> {
+        // KMD runs at IPL 5 and takes precedence over the DL11 at IPL 4.
         if self.kmd.interrupt_requested() {
             Some((INTERRUPT_PRIORITY_LEVEL, INTERRUPT_VECTOR))
+        } else if self.tto_interrupt_enable && self.tto_done {
+            Some((DL11_TTO_PRIORITY, DL11_TTO_VECTOR))
         } else {
             None
         }
@@ -217,10 +239,14 @@ mod tests {
     #[test]
     fn models_dl11_transmitter_and_console_queue() {
         let mut bus = Qbus::dvk2();
-        assert_eq!(bus.read(DL11_XCSR, ACCESS_READ), Some(DL11_XCSR_READY));
+        assert_eq!(bus.read(DL11_XCSR, ACCESS_READ), Some(DL11_XCSR_DONE));
+        assert!(bus.write(DL11_XCSR, 0o100, ACCESS_WRITE));
+        assert_eq!(bus.pending_interrupt(), Some((DL11_TTO_PRIORITY, DL11_TTO_VECTOR)));
         assert!(bus.write(DL11_XBUF, b'A' as u16, ACCESS_WRITE));
+        assert_eq!(bus.read(DL11_XCSR, ACCESS_READ), Some(0o100));
+        assert_eq!(bus.pending_interrupt(), None);
         assert!(bus.write(DL11_XBUF, b'B' as u16, ACCESS_WRITE));
-        assert_eq!(bus.read(DL11_XCSR, ACCESS_READ), Some(DL11_XCSR_READY));
+        assert_eq!(bus.read(DL11_XCSR, ACCESS_READ), Some(0o100));
         assert_eq!(bus.console_queue[bus.console_tail], b'A');
         bus.console_tail = (bus.console_tail + 1) & CONSOLE_QUEUE_MASK;
         assert_eq!(bus.console_queue[bus.console_tail], b'B');
