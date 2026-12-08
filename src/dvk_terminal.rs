@@ -104,8 +104,10 @@ impl Terminal {
             ParserState::NativeEscape => {
                 self.parser = ParserState::Normal;
                 match byte {
-                    b'e' => self.cursor_visible = true,
-                    b'f' => self.cursor_visible = false,
+                    b'0' => self.cursor_visible = false, // 15IE: hide cursor
+                    b'1' => self.cursor_visible = true,  // 15IE: show cursor
+                    b'e' => self.cursor_visible = true,  // Legacy compatibility
+                    b'f' => self.cursor_visible = false, // Legacy compatibility
                     b'[' => self.parser = ParserState::Csi { private: false, parameter: 0 },
                     _ => self.capture_unknown_escape(byte),
                 }
@@ -256,9 +258,11 @@ impl Terminal {
             b'J' => self.erase_to_end_of_screen(),
             b'K' => self.erase_to_end_of_line(),
             b'Y' => self.parser = ParserState::AddressRow,
+            b'?' | b'.' => self.cursor_visible = false, // KGD native: hide cursor
+            b'@' | b',' => self.cursor_visible = true,  // KGD native: show cursor
             b'[' => self.parser = ParserState::Csi { private: false, parameter: 0 },
-            b'e' => self.cursor_visible = true,  // VT52 cursor on
-            b'f' => self.cursor_visible = false, // VT52 cursor off
+            b'e' => self.cursor_visible = true,  // VT52 compatibility
+            b'f' => self.cursor_visible = false, // VT52 compatibility
             _ => self.capture_unknown_escape(byte),
         }
     }
