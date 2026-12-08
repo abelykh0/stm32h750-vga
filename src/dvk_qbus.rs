@@ -116,7 +116,7 @@ impl Qbus {
     /// Dispatch a physical Qbus read. The upstream KMD read callback selects
     /// CR versus DR with address bit 1 and returns the complete 16-bit register;
     /// it does not split byte lanes based on address bit 0.
-    pub(crate) fn read(&self, address: u32, access: i32) -> Option<u16> {
+    pub(crate) fn read(&mut self, address: u32, access: i32) -> Option<u16> {
         if access != ACCESS_READ {
             return None;
         }
@@ -125,7 +125,9 @@ impl Qbus {
                 | if self.rti_interrupt_enable { DL11_RCSR_IE } else { 0 });
         }
         if address == DL11_RBUF {
-            return Some(u16::from(self.rti_data));
+            let value = u16::from(self.rti_data);
+            self.rti_done = false;
+            return Some(value);
         }
         if address == DL11_XCSR {
             // DL11 TCSR: DONE is read-only; IE is writable.
@@ -136,10 +138,6 @@ impl Qbus {
         }
         if address == DL11_RCSR {
             self.rti_interrupt_enable = (value & DL11_RCSR_IE) != 0;
-            return true;
-        }
-        if address == DL11_RBUF {
-            self.rti_done = false;
             return true;
         }
         if address == DL11_XBUF {
@@ -412,7 +410,7 @@ pub extern "C" fn iopageR(data: *mut i32, address: u32, access: i32) -> i32 {
         return SCPE_NXM;
     }
 
-    let bus = unsafe { &*core::ptr::addr_of!(EMBEDDED_QBUS) };
+    let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
     let Some(value) = bus.read(address, access) else {
         return SCPE_NXM;
     };
