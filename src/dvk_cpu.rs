@@ -196,9 +196,9 @@ pub(crate) fn run_kmd_command_handshake_smoke_test() -> bool {
 }
 
 
-/// Complete the queued READ command against a deterministic in-memory disk.
-/// This exercises KMD parameter decoding, sector transfer, and DONE/ERR status
-/// without initializing or accessing the physical SD card.
+/// Complete the queued READ command against the mounted physical KMD image.
+/// This exercises the live Qbus registers, KMD parameter decoding, FatFs sector
+/// access, DMA into guest RAM, and DONE/ERR completion status.
 pub(crate) fn run_kmd_service_smoke_test<D: crate::dvk_kmd::KmdDisk>(disks: &D) -> bool {
     // Read the reference sector directly from the real FAT image. The KMD
     // command below must independently fetch the same sector and DMA it to RAM.
