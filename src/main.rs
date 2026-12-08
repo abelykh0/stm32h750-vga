@@ -80,9 +80,12 @@ fn main() -> ! {
         guest_qbus_read_passed && dvk_cpu::run_qbus_write_smoke_test();
     let kmd_handshake_passed =
         guest_qbus_write_passed && dvk_cpu::run_kmd_command_handshake_smoke_test();
+    let kmd_service_passed =
+        kmd_handshake_passed && dvk_cpu::run_kmd_service_smoke_test();
     let pdp_test_passed =
         cpu_test_passed && memory_test_passed && qbus_test_passed
-            && guest_qbus_read_passed && guest_qbus_write_passed && kmd_handshake_passed;
+            && guest_qbus_read_passed && guest_qbus_write_passed
+            && kmd_handshake_passed && kmd_service_passed;
 
     let status = if pdp_test_passed {
         b"PDP-11 CPU/QBUS: PASS"
