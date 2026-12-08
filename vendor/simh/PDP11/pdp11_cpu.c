@@ -343,6 +343,22 @@ void pdp11_embedded_set_instruction_budget (uint32_t instructions)
         instructions = 0x7FFFFFFFu;
     sim_interval = (int32) instructions;
 }
+
+/* Set the next instruction-fetch address without starting the interpreter. */
+int pdp11_embedded_set_pc (uint16_t address)
+{
+    if ((address & 1u) != 0 ||
+        address > (PDP11_EMBEDDED_MEMORY_BYTES - sizeof (uint16)))
+        return 0;
+    saved_PC = address;
+    return 1;
+}
+
+/* Return the last committed instruction-fetch address. */
+uint16_t pdp11_embedded_get_pc (void)
+{
+    return (uint16_t) (saved_PC & 0177777);
+}
 #endif
 
 #if defined (PDP11_EMBEDDED)
