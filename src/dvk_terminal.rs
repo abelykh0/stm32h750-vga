@@ -387,23 +387,8 @@ impl Terminal {
 fn koi7_to_font_byte(byte: u8, russian: bool) -> u8 {
     if !russian {
         return match byte {
-            0x24 => 0xA4, // KOI-7 N0 currency sign (¤), not ASCII '
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-#[inline]
-fn decode_coordinate(byte: u8, limit: usize) -> usize {
-    let coordinate = byte as usize;
-    if coordinate < 32 {
-        limit
-    } else {
-        coordinate - 32
-    }
-}
-
-            0x7E => 0xAF, // KOI-7 N0 overline (¯), not ASCII '~'
+            0x24 => 0xA4, // KOI-7 N0 currency sign
+            0x7E => 0xAF, // KOI-7 N0 overline
             _ => byte,
         };
     }
