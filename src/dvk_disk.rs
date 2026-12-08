@@ -1,0 +1,209 @@
+//! Read-only FAT floppy-image access over the board's SDMMC1 microSD slot.
+//!
+//! The SDMMC stream and FatFs configuration are adapted from the `files` branch.
+//! There is deliberately no writable image API: FatFs write requests are rejected.
+
+use stm32h7xx_hal::{
+    pac,
+    sdmmc::{SdCard, Sdmmc},
+};
+use fatfs::{
+    IoBase, OemCpConverter, Read as FatRead, Seek as FatSeek, SeekFrom,
+    Write as FatWrite,
+};
+
+const SECTOR_SIZE: usize = 512;
+const IMAGE_SECTORS: u16 = 80 * 2 * 10;
+const IMAGE_SIZE: u64 = IMAGE_SECTORS as u64 * SECTOR_SIZE as u64;
+const KMD0_IMAGE: &str = "MY80_System.DSK";
+
+/// ASCII-compatible OEM conversion is sufficient for the fixed image filename.
+#[derive(Clone, Copy, Debug)]
+struct ImageNameConverter;
+
+impl OemCpConverter for ImageNameConverter {
+    fn decode(&self, byte: u8) -> char {
+        char::from(byte)
+    }
+
+    fn encode(&self, character: char) -> Option<u8> {
+        let value = character as u32;
+        (value <= u8::MAX as u32).then_some(value as u8)
+    }
+}
+
+/// Byte-stream adapter over the HAL's polling SDMMC block API.
+/// Writes are rejected because this storage path is read-only.
+struct SdCardStream {
+    sdmmc: Sdmmc<pac::SDMMC1, SdCard>,
+    partition_start: u32,
+    length: u64,
+    position: u64,
+}
+
+impl SdCardStream {
+    fn new(mut sdmmc: Sdmmc<pac::SDMMC1, SdCard>) -> Self {
+        let card_length = sdmmc.card().map(|card| card.size()).unwrap_or(0);
+        let mut sector0 = [0u8; SECTOR_SIZE];
+        let mut partition_start = 0u32;
+        let mut length = card_length;
+
+        if sdmmc.read_block(0, &mut sector0).is_ok()
+            && sector0[510] == 0x55
+            && sector0[511] == 0xAA
+        {
+            let bytes_per_sector = u16::from_le_bytes([sector0[11], sector0[12]]);
+            let sectors_per_cluster = sector0[13];
+            let looks_like_bpb = bytes_per_sector == SECTOR_SIZE as u16
+                && sectors_per_cluster.is_power_of_two()
+                && sectors_per_cluster != 0
+                && u16::from_le_bytes([sector0[14], sector0[15]]) != 0
+                && sector0[16] != 0;
+
+            if !looks_like_bpb {
+                // MBR: select the first conventional FAT partition.
+                for index in 0..4 {
+                    let offset = 446 + index * 16;
+                    let kind = sector0[offset + 4];
+                    if matches!(kind, 0x01 | 0x04 | 0x06 | 0x0B | 0x0C | 0x0E) {
+                        let start = u32::from_le_bytes([
+                            sector0[offset + 8], sector0[offset + 9],
+                            sector0[offset + 10], sector0[offset + 11],
+                        ]);
+                        let sectors = u32::from_le_bytes([
+                            sector0[offset + 12], sector0[offset + 13],
+                            sector0[offset + 14], sector0[offset + 15],
+                        ]);
+                        let start_bytes = u64::from(start) * SECTOR_SIZE as u64;
+                        if sectors != 0 && start_bytes < card_length {
+                            partition_start = start;
+                            length = (u64::from(sectors) * SECTOR_SIZE as u64)
+                                .min(card_length - start_bytes);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        Self { sdmmc, partition_start, length, position: 0 }
+    }
+}
+
+impl IoBase for SdCardStream {
+    type Error = ();
+}
+
+impl FatRead for SdCardStream {
+    fn read(&mut self, buffer: &mut [u8]) -> Result<usize, Self::Error> {
+        if buffer.is_empty() || self.position >= self.length {
+            return Ok(0);
+        }
+
+        let available = (self.length - self.position).min(buffer.len() as u64) as usize;
+        let mut completed = 0usize;
+
+        while completed < available {
+            let sector = self.partition_start
+                .checked_add((self.position / SECTOR_SIZE as u64) as u32)
+                .ok_or(())?;
+            let offset = (self.position % SECTOR_SIZE as u64) as usize;
+            let remaining = available - completed;
+
+            if offset == 0 && remaining >= SECTOR_SIZE {
+                let blocks = remaining / SECTOR_SIZE;
+                let bytes = blocks * SECTOR_SIZE;
+                self.sdmmc.read_blocks(
+                    sector,
+                    &mut buffer[completed..completed + bytes],
+                ).map_err(|_| ())?;
+                self.position += bytes as u64;
+                completed += bytes;
+            } else {
+                let mut sector_buffer = [0u8; SECTOR_SIZE];
+                self.sdmmc.read_block(sector, &mut sector_buffer).map_err(|_| ())?;
+                let count = (SECTOR_SIZE - offset).min(remaining);
+                buffer[completed..completed + count]
+                    .copy_from_slice(&sector_buffer[offset..offset + count]);
+                self.position += count as u64;
+                completed += count;
+            }
+        }
+
+        Ok(completed)
+    }
+}
+
+impl FatWrite for SdCardStream {
+    fn write(&mut self, _buffer: &[u8]) -> Result<usize, Self::Error> {
+        Err(())
+    }
+
+    fn flush(&mut self) -> Result<(), Self::Error> {
+        Err(())
+    }
+}
+
+impl FatSeek for SdCardStream {
+    fn seek(&mut self, position: SeekFrom) -> Result<u64, Self::Error> {
+        let target = match position {
+            SeekFrom::Start(offset) => offset,
+            SeekFrom::Current(offset) => self.position.checked_add_signed(offset).ok_or(())?,
+            SeekFrom::End(offset) => self.length.checked_add_signed(offset).ok_or(())?,
+        };
+        if target > self.length {
+            return Err(());
+        }
+        self.position = target;
+        Ok(target)
+    }
+}
+
+type FatFileSystem =
+    fatfs::FileSystem<SdCardStream, fatfs::DefaultTimeProvider, ImageNameConverter>;
+
+/// Mounted FAT volume and read-only KMD image access.
+pub(crate) struct DiskImages {
+    filesystem: FatFileSystem,
+}
+
+impl DiskImages {
+    /// Mount the FAT volume. The SD card must already have been initialized.
+    pub(crate) fn mount(
+        sdmmc: Sdmmc<pac::SDMMC1, SdCard>,
+    ) -> Result<Self, ()> {
+        let stream = SdCardStream::new(sdmmc);
+        let filesystem = fatfs::FileSystem::new(
+            stream,
+            fatfs::FsOptions::new().oem_cp_converter(ImageNameConverter),
+        ).map_err(|_| ())?;
+        Ok(Self { filesystem })
+    }
+
+    /// Read one 512-byte sector from KMD unit 0.
+    /// Units 1–3 are not assigned image files yet.
+    pub(crate) fn read_sector(
+        &self,
+        unit: u8,
+        sector: u16,
+        buffer: &mut [u8; SECTOR_SIZE],
+    ) -> Result<(), ()> {
+        if unit != 0 || sector >= IMAGE_SECTORS {
+            return Err(());
+        }
+
+        let mut file = self.filesystem.root_dir().open_file(KMD0_IMAGE).map_err(|_| ())?;
+        let image_length = file.seek(SeekFrom::End(0)).map_err(|_| ())?;
+        if image_length != IMAGE_SIZE {
+            return Err(());
+        }
+
+        file.seek(SeekFrom::Start(u64::from(sector) * SECTOR_SIZE as u64))
+            .map_err(|_| ())?;
+        let count = file.read(buffer).map_err(|_| ())?;
+        if count != SECTOR_SIZE {
+            return Err(());
+        }
+        Ok(())
+    }
+}
