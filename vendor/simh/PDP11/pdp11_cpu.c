@@ -391,7 +391,9 @@ void WriteB (int32 data, int32 addr);
 void WriteCW (int32 data, int32 addr);
 void PWriteW (int32 data, int32 addr);
 void PWriteB (int32 data, int32 addr);
+#if !defined (PDP11_EMBEDDED)
 void set_r_display (int32 rs, int32 cm);
+#endif
 t_stat CPU_wr (int32 data, int32 addr, int32 access);
 void set_stack_trap (int32 adr);
 int32 get_PSW (void);
