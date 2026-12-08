@@ -427,7 +427,6 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
             let tto_writes = crate::dvk_qbus::console_write_count();
             let (io_writes, io_address, io_value) = crate::dvk_qbus::io_write_trace();
             write_hex_diagnostic(4, pc, tto_writes, io_writes, io_address, io_value);
-            write_terminal_output_trace(5, terminal);
         }
         match crate::dvk_qbus::pending_interrupt() {
             Some((level, vector)) => unsafe {
@@ -440,46 +439,6 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
     }
 }
 
-
-/// Display the newest 128 guest-to-terminal bytes as characters; controls use hex.
-fn write_terminal_output_trace(first_row: usize, terminal: &crate::dvk_terminal::Terminal) {
-    fn digit(value: u8) -> u8 {
-        if value < 10 { b'0' + value } else { b'A' + value - 10 }
-    }
-
-    // Four rows of 32 bytes. Printable ASCII is shown literally; all control
-    // and non-ASCII bytes are shown as <HH>, making ESC visible as <1B>.
-    let count = terminal.output_trace_len();
-    for line in 0..4 {
-        let base = (first_row + line) * crate::text::TEXT_COLUMNS;
-        let label = [b'O', b'U', b'T', b'0' + line as u8, b':'];
-        for (column, ch) in label.into_iter().enumerate() {
-            crate::text::set_cell(base + column, ch, 0xFFFF, 0x001F);
-        }
-        for slot in 0..32 {
-            let age = 127 - (line * 32 + slot);
-            let column = 6 + slot * 4;
-            if age >= count {
-                for offset in 0..4 {
-                    crate::text::set_cell(base + column + offset, b' ', 0xFFFF, 0x001F);
-                }
-                continue;
-            }
-            let byte = terminal.output_trace_byte(age);
-            if (0x20..=0x7E).contains(&byte) {
-                crate::text::set_cell(base + column, byte, 0xFFFF, 0x001F);
-                for offset in 1..4 {
-                    crate::text::set_cell(base + column + offset, b' ', 0xFFFF, 0x001F);
-                }
-            } else {
-                let chars = [b'<', digit(byte >> 4), digit(byte & 0x0F), b'>'];
-                for (offset, ch) in chars.into_iter().enumerate() {
-                    crate::text::set_cell(base + column + offset, ch, 0xFFFF, 0x001F);
-                }
-            }
-        }
-    }
-}
 
 /// Display the committed guest PC and DL11 transmitter write count.
 fn write_hex_diagnostic(
