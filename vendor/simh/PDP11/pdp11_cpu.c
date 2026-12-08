@@ -399,7 +399,15 @@ int32 trap_clear[TRAP_V_MAX] = {                        /* trap clears */
    cpu_mod      CPU modifier list
 */
 
+#if defined (PDP11_EMBEDDED)
+UNIT cpu_unit = { UDATA (NULL, UNIT_FIX|UNIT_BINK, PDP11_EMBEDDED_MEMORY_BYTES) };
+#else
 UNIT cpu_unit = { UDATA (NULL, UNIT_FIX|UNIT_BINK, INIMEMSIZE) };
+#endif
+
+#if defined (PDP11_EMBEDDED)
+#include "../embedded/pdp11_embedded_memory.inc"
+#endif
 
 const char *psw_modes[] = {"K", "S", "E", "U"};
 
