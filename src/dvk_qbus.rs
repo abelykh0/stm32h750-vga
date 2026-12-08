@@ -54,7 +54,9 @@ impl Qbus {
     /// CR versus DR with address bit 1 and returns the complete 16-bit register;
     /// it does not split byte lanes based on address bit 0.
     pub(crate) fn read(&self, address: u32, access: i32) -> Option<u16> {
-        if access != ACCESS_READ || !(self.kmd_base..self.kmd_base + REGISTER_WINDOW_BYTES).contains(&address) {
+        if access != ACCESS_READ
+            || !(self.kmd_base..self.kmd_base + REGISTER_WINDOW_BYTES).contains(&address)
+        {
             return None;
         }
 
@@ -65,7 +67,7 @@ impl Qbus {
     /// Dispatch a physical Qbus write. The upstream KMD callback likewise
     /// selects CR versus DR with address bit 1 and ignores the access width.
     pub(crate) fn write(&mut self, address: u32, value: u16, access: i32) -> bool {
-        if !(self.kmd_base..self.kmd_base + 4).contains(&address)
+        if !(self.kmd_base..self.kmd_base + REGISTER_WINDOW_BYTES).contains(&address)
             || (access != ACCESS_WRITE && access != ACCESS_WRITE_BYTE)
         {
             return false;
@@ -94,7 +96,9 @@ impl Qbus {
 
 #[cfg(test)]
 mod tests {
-    use super::{Qbus, ACCESS_READ, ACCESS_WRITE, ACCESS_WRITE_BYTE, DVK2_KMD_BASE, IOPAGE_BASE};
+    use super::{
+        Qbus, ACCESS_READ, ACCESS_WRITE, ACCESS_WRITE_BYTE, DVK2_KMD_BASE, IOPAGE_BASE,
+    };
 
     #[test]
     fn validates_configured_register_window() {
