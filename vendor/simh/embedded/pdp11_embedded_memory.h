@@ -3,11 +3,13 @@
 
 #include <stdint.h>
 
+#define PDP11_EMBEDDED_MEMORY_BYTES (56u * 1024u)
+
 /*
  * Fixed 56 KiB physical RAM supplied by the firmware linker section.
  * The embedded CPU port assigns its SIMH-compatible M pointer to this array.
  */
-extern uint16_t pdp11_embedded_ram[56u * 1024u / 2u];
+extern uint16_t pdp11_embedded_ram[PDP11_EMBEDDED_MEMORY_BYTES / 2u];
 
 /*
  * Checked physical-RAM access for firmware-side DMA devices.
