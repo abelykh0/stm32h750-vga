@@ -14,9 +14,10 @@ cc = "1.2"
 [dependencies]
 cortex-m = "0.7.7"
 cortex-m-rt = "0.7.5"
-stm32h7xx-hal = { version = "0.16.0", features = ["stm32h750v", "rt", "ltdc"] }
+stm32h7xx-hal = { version = "0.16.0", features = ["stm32h750v", "rt", "ltdc", "sdmmc"] }
 panic-halt = "1.0.0"
 embedded-display-controller = "0.2.0"
+fatfs = { package = "starry-fatfs", version = "0.4.1-preview.2", default-features = false, features = ["lfn"] }
 
 [profile.release]
 codegen-units = 1
