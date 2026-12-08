@@ -8,6 +8,8 @@ use stm32h7xx_hal::{
     gpio::{GpioExt, Speed},
     ltdc as hal_ltdc,
     pac,
+    prelude::*,
+    sdmmc::{SdCard, Sdmmc},
     rcc::Ccdr,
 };
 
@@ -212,11 +214,15 @@ pub fn init(
     gpioc: pac::GPIOC,
     gpiod: pac::GPIOD,
     gpioe: pac::GPIOE,
+    sdmmc_peripheral: pac::SDMMC1,
     ltdc_peripheral: pac::LTDC,
     ccdr: Ccdr,
     rtc_ready: bool,
     nvic: &mut cortex_m::peripheral::NVIC,
-) -> impl stm32h7xx_hal::hal::digital::v2::OutputPin {
+) -> (
+    impl stm32h7xx_hal::hal::digital::v2::OutputPin + use<>,
+    Sdmmc<pac::SDMMC1, SdCard>,
+) {
     let gpioa = gpioa.split(ccdr.peripheral.GPIOA);
     let gpiob = gpiob.split(ccdr.peripheral.GPIOB);
     let gpioc = gpioc.split(ccdr.peripheral.GPIOC);
@@ -304,7 +310,7 @@ pub fn init(
         cortex_m::peripheral::NVIC::unmask(pac::Interrupt::LTDC);
     }
 
-    led
+    (led, sdmmc)
 }
 
 
