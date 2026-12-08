@@ -194,3 +194,21 @@ not been regenerated here. The next validation is a normal Cargo build on the
 project toolchain; resolve the first compiler/linker diagnostic without
 adding unrelated SIMH sources. The CPU is still not instantiated or called by
 `main.rs`.
+
+
+## First linked CPU initialization boundary
+
+The embedded memory include fragment is now included by `pdp11_cpu.c` after
+the CPU definitions and memory macros are available. This supplies the
+checked physical-memory C ABI used by the Rust KMD DMA adapter.
+
+`src/dvk_cpu.rs` calls the embedded `cpu_reset(NULL)` entry point during
+startup and verifies that the C CPU reports the configured 56 KiB memory
+size. This forces the CPU object and its Rust device-reset dependency into
+the final link, and binds SIMH's `M` pointer to the SRAM1 array. It does not
+call `sim_instr()`, execute guest code, initialize a boot image, or change
+the foreground/video scheduling loop.
+
+The next build therefore checks the CPU object's actual link dependencies,
+not just C compilation. A successful build still does not establish that
+instruction execution or device I/O is operational.
