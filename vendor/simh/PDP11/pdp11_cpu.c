@@ -390,6 +390,43 @@ extern t_stat iopageW (int32 data, uint32 addr, int32 access);
 extern int32 calc_ints (int32 nipl, int32 trq);
 extern int32 get_vector (int32 nipl);
 
+#if defined (PDP11_EMBEDDED)
+/* Single-source interrupt bridge. The foreground platform republishes a
+   device request after each CPU slice; get_vector acknowledges this sample. */
+static volatile uint8_t embedded_irq_level;
+static volatile uint16_t embedded_irq_vector;
+
+void pdp11_embedded_set_interrupt (uint8_t priority_level, uint16_t vector)
+{
+    embedded_irq_vector = vector;
+    embedded_irq_level = (priority_level > 7u) ? 7u : priority_level;
+}
+
+void pdp11_embedded_clear_interrupt (void)
+{
+    embedded_irq_level = 0;
+}
+
+int32 calc_ints (int32 nipl, int32 trq)
+{
+    if ((embedded_irq_level != 0) &&
+        ((int32) embedded_irq_level > nipl))
+        return trq | TRAP_INT;
+    return trq & ~TRAP_INT;
+}
+
+int32 get_vector (int32 nipl)
+{
+    uint16_t vector;
+    if ((embedded_irq_level == 0) ||
+        ((int32) embedded_irq_level <= nipl))
+        return 0;
+    vector = embedded_irq_vector;
+    embedded_irq_level = 0;
+    return (int32) vector;
+}
+#endif
+
 /* Trap data structures */
 
 int32 trap_vec[TRAP_V_MAX] = {                          /* trap req to vector */
