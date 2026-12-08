@@ -215,7 +215,7 @@ impl DiskImages {
                 file1: core::cell::UnsafeCell::new(file1),
             };
             for unit in 0..=1 {
-                let image_length = result.file_mut(unit).seek(SeekFrom::End(0)).map_err(|_| ())?;
+                let image_length = result.file_mut(unit)?.seek(SeekFrom::End(0)).map_err(|_| ())?;
                 if image_length != IMAGE_SIZE {
                     return Err(());
                 }
