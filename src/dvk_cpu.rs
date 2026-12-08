@@ -454,7 +454,7 @@ fn write_cursor_diagnostic(row: usize, terminal: &crate::dvk_terminal::Terminal)
     for i in 0..8 {
         let col = 4 + i * 3;
         if i < terminal.diagnostic_recent_len() {
-            let (hi, lo) = hex(terminal.diagnostic_recent_byte(7 - i));
+            let (hi, lo) = hex(terminal.diagnostic_recent_byte(terminal.diagnostic_recent_len() - 1 - i));
             crate::text::set_cell(base + col, hi, 0xFFFF, 0x001F);
             crate::text::set_cell(base + col + 1, lo, 0xFFFF, 0x001F);
         } else {
