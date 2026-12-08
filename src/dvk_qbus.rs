@@ -74,7 +74,8 @@ impl Qbus {
             return None;
         }
         if address == DL11_XCSR {
-            return Some(DL11_XCSR_READY);
+            let next = (self.console_head + 1) & CONSOLE_QUEUE_MASK;
+            return Some(if next != self.console_tail { DL11_XCSR_READY } else { 0 });
         }
         if address == DL11_XBUF {
             return Some(0);
@@ -175,6 +176,18 @@ mod tests {
 
         assert_eq!(bus.read(DVK2_KMD_BASE + 4, ACCESS_READ), None);
         assert!(!bus.write(DVK2_KMD_BASE + 4, 0, ACCESS_WRITE));
+    }
+
+    #[test]
+    fn models_dl11_transmitter_and_console_queue() {
+        let mut bus = Qbus::dvk2();
+        assert_eq!(bus.read(DL11_XCSR, ACCESS_READ), Some(DL11_XCSR_READY));
+        assert!(bus.write(DL11_XBUF, b'A' as u16, ACCESS_WRITE));
+        assert!(bus.write(DL11_XBUF, b'B' as u16, ACCESS_WRITE));
+        assert_eq!(bus.read(DL11_XCSR, ACCESS_READ), Some(DL11_XCSR_READY));
+        assert_eq!(bus.console_queue[bus.console_tail], b'A');
+        bus.console_tail = (bus.console_tail + 1) & CONSOLE_QUEUE_MASK;
+        assert_eq!(bus.console_queue[bus.console_tail], b'B');
     }
 
     #[test]
