@@ -38,6 +38,7 @@ enum ParserState {
     AddressRow,
     AddressColumn { row: usize },
     NativeEscape,
+    Csi { private: bool, parameter: u16 },
 }
 
 /// Parser and cursor state for one emulated DVK terminal.
@@ -105,7 +106,27 @@ impl Terminal {
                 match byte {
                     b'e' => self.cursor_visible = true,
                     b'f' => self.cursor_visible = false,
+                    b'[' => self.parser = ParserState::Csi { private: false, parameter: 0 },
                     _ => self.capture_unknown_escape(byte),
+                }
+            }
+            ParserState::Csi { private, parameter } => {
+                match byte {
+                    b'?' if !private && parameter == 0 => {
+                        self.parser = ParserState::Csi { private: true, parameter: 0 };
+                    }
+                    b'0'..=b'9' => {
+                        let value = parameter.saturating_mul(10).saturating_add((byte - b'0') as u16);
+                        self.parser = ParserState::Csi { private, parameter: value };
+                    }
+                    b'l' | b'h' => {
+                        self.parser = ParserState::Normal;
+                        if private && parameter == 25 {
+                            self.cursor_visible = byte == b'h';
+                        }
+                    }
+                    0x40..=0x7E => self.parser = ParserState::Normal,
+                    _ => self.parser = ParserState::Normal,
                 }
             }
             ParserState::Normal => {
