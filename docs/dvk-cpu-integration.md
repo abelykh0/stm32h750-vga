@@ -113,9 +113,12 @@ the CPU C translation unit is integrated.
 `pdp11_cpu.c` now has a narrowly guarded `PDP11_EMBEDDED` path. In that build,
 `cpu_model` defaults to `MOD_DVK2`, `cpu_unit.capac` defaults to 56 KiB, and
 `cpu_reset()` assigns `M` to `pdp11_embedded_ram` instead of calling `calloc()`.
-The non-embedded SIMH path is unchanged. The checked memory bridge fragment is
-included only for the embedded build, after the CPU memory globals and
-`cpu_unit` are defined. Define `PDP11_EMBEDDED` when compiling this source.
+The embedded reset path also skips SCP-only character setup, breakpoint setup,
+`auto_config()`, register-display lookup, and `build_dib_tab()`; Qbus dispatch
+will be supplied by the firmware. The non-embedded SIMH path is unchanged. The
+checked memory bridge fragment is included only for the embedded build, after
+the CPU memory globals and `cpu_unit` are defined. Define `PDP11_EMBEDDED`
+when compiling this source.
 
 This only resolves the CPU's main RAM allocation. The rest of `pdp11_cpu.c`
 still has hosted SIMH dependencies (event processing, device-table setup,
