@@ -264,6 +264,9 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
 ) -> ! {
     let mut memory = crate::dvk_cpu_memory::CpuPhysicalMemory;
 
+    // Publish an initial sample immediately on entering the boot loop. This
+    // distinguishes failure to enter the loop from a guest that stops early.
+    write_hex_diagnostic(4, program_counter(), crate::dvk_qbus::console_write_count());
     let mut diagnostic_divider = 0u8;
     loop {
         let result = run_slice(256);
