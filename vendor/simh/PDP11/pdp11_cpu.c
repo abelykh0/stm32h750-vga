@@ -858,8 +858,10 @@ if (abortval == ABRT_BKPT) {
     reason = STOP_IBKPT;
     /* Print a message reporting the type and address if it is not a 
        plain virtual PC (instruction execution) breakpoint.  */
+    #if !defined (PDP11_EMBEDDED)
     if (sim_brk_match_type != BPT_PCVIR)
         sim_messagef (reason, "\r\n%s", sim_brk_message());
+#endif
     /* Restore the PC and sim_interval. */
     PC = inst_pc;
     sim_interval = saved_sim_interval;
@@ -1094,6 +1096,7 @@ while (reason == 0)  {
         if (hst_p >= hst_lnt)
             hst_p = 0;
         }
+#endif /* !PDP11_EMBEDDED: instruction history */
     PC = (PC + 2) & 0177777;                            /* incr PC, mod 65k */
     switch ((IR >> 12) & 017) {                         /* decode IR<15:12> */
 
