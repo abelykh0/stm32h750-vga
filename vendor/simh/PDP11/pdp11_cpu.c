@@ -1058,9 +1058,11 @@ while (reason == 0)  {
     if (wait_state) {                                   /* wait state? */
 #if !defined (PDP11_EMBEDDED)
         sim_idle (TMR_CLK, TRUE);
+#else
+        /* No instruction retires while waiting, so force the normal bounded
+           slice-exit path to commit state and return to foreground service. */
+        sim_interval = 0;
 #endif
-        /* Embedded execution remains bounded; return at the next interval
-           boundary so the foreground can service devices and interrupts. */
         continue;
         }
 
