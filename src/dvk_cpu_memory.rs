@@ -1,8 +1,7 @@
 //! Safe Rust adapter for the embedded PDP-11 physical-memory bridge.
 //!
-//! This module is intentionally not declared from main.rs yet: its C symbols
-//! become linkable only when the upstream CPU translation unit includes
-//! pdp11_embedded_memory.inc and is added to the firmware C build.
+//! The C bridge validates all physical addresses before accessing the SRAM1
+//! guest-memory array. The adapter is used by foreground KMD sector DMA.
 
 use crate::dvk_kmd::KmdMemory;
 
