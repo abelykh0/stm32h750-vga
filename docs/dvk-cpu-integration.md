@@ -260,3 +260,6 @@ The remaining header, SCP descriptor, model-table, and link dependencies are
 listed in [dvk-cpu-build-boundary.md](dvk-cpu-build-boundary.md). Use that
 audit as the checklist for the embedded compatibility header and C build;
 do not add the hosted SIMH runtime or I/O library as a shortcut.
+
+
+The embedded C compatibility header and initial fixed-model source guards are documented in [dvk-cpu-build-boundary.md](dvk-cpu-build-boundary.md). The CPU C translation unit is still not part of the Cargo build and has not been compiler-validated.
