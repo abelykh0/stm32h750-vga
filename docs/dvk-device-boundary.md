@@ -1,0 +1,59 @@
+# DVK embedded device boundary
+
+The firmware-side emulator is split into three peripheral services and the
+PDP-11 CPU core. The guest sees emulated hardware registers; it does not call
+the firmware drivers directly.
+
+## Peripheral services
+
+| Service | Guest-visible interface | Firmware backend |
+| --- | --- | --- |
+| Keyboard / console input | Console input data and ready/interrupt state | Existing PS/2 keyboard module, polled in foreground |
+| KMD floppy controller | KMD Qbus registers, status, DMA and interrupt behavior | Up to four 800 KB FAT files accessed through FatFs |
+| Console terminal output | Console output data and ready/interrupt state | Native 15IE-00-013 byte parser writing the existing 160x45 text grid |
+
+The KMD controller is the guest-visible disk controller. FatFs is only the
+storage backend; it must not leak into CPU or guest-visible device semantics.
+Each mounted image is a file-backed 800 KB floppy unit. Mounting, reading, and
+writing must use the repository's actual FatFs API and remain in foreground
+service code unless that API is explicitly documented as interrupt-safe.
+
+The keyboard and terminal are the two directions of the emulated console
+device. PS/2 scan codes must be translated to console input bytes before they
+reach the emulated input register. Console output bytes from the emulated
+output register are passed to the native terminal parser. They are not VT52
+or ANSI escape sequences.
+
+## Terminal viewport
+
+The terminal viewport is the upper-left 80 columns by 24 rows of the existing
+160x45 text grid. It uses the existing text-cell storage and renderer, with no
+additional framebuffer. Scrolling is confined to those 80x24 cells.
+
+The parser implements the native control bytes: BEL, BS, HT, LF, FF, CR, CAN,
+EM, SUB, ESC plus two coordinate bytes, FS, and US. Direct cursor coordinates
+are one-based values encoded with an offset of 31 (so byte 0x20 means row or
+column 1). Parser state persists across calls.
+
+## CPU boundary
+
+The CPU core should depend on a narrow embedded interface for physical memory,
+Qbus register dispatch, interrupt requests, and emulated-time/event service.
+It should not depend on PS/2 GPIO, FatFs, the text renderer, hosted file I/O,
+or SIMH's SCP command console.
+
+The current vendored `pdp11_cpu.c` still contains SIMH device tables,
+breakpoint/control-plane code, and SCP helpers in addition to the instruction
+engine. It is not yet part of the Cargo C build. Preserve the upstream
+instruction implementation and isolate or compile out the hosted control
+plane only after its dependencies have been mapped.
+
+## Current integration state
+
+- PS/2 keyboard implementation is present on branch `dvk`, not yet enabled
+  from `main.rs` or connected to the emulated console.
+- Native terminal parser is present as an isolated Rust module, not yet
+  enabled from `main.rs` or connected to the emulated console output device.
+- KMD source has been vendored for reference; its FatFs backend and guest-visible
+  register behavior have not yet been ported.
+- The PDP-11 CPU source is vendored but not compiled by Cargo.
