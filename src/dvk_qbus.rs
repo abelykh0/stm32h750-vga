@@ -1,7 +1,7 @@
 //! Embedded Qbus I/O-page dispatch for the first target device.
 //!
-//! The KMD base is deliberately supplied by the board configuration. Upstream
-//! SIMH uses IOBA_AUTO, so this module does not guess a DVK-2 register address.
+//! The DVK-2 base is taken from the fixed-map SIMH DVK implementation. A
+//! configurable constructor remains available for alternate hardware maps.
 
 use crate::dvk_disk::DiskImages;
 use crate::dvk_kmd::{Kmd, KmdMemory};
@@ -117,7 +117,7 @@ mod tests {
     fn follows_upstream_register_selection_for_odd_addresses() {
         let mut bus = Qbus::dvk2();
         assert!(bus.write(DVK2_KMD_BASE + 2, 0x1234, ACCESS_WRITE));
-        assert_eq!(bus.read(IOPAGE_BASE + 2, ACCESS_READ), Some(0x1234));
+        assert_eq!(bus.read(DVK2_KMD_BASE + 2, ACCESS_READ), Some(0x1234));
         assert_eq!(bus.read(DVK2_KMD_BASE + 3, ACCESS_READ), Some(0x1234));
         assert!(bus.write(DVK2_KMD_BASE + 3, 0x00ab, ACCESS_WRITE_BYTE));
         assert_eq!(bus.read(DVK2_KMD_BASE + 2, ACCESS_READ), Some(0x00ab));
