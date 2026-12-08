@@ -85,6 +85,11 @@ impl Qbus {
         self.kmd.service(memory, disks);
     }
 
+    /// Reset device state while preserving the fixed Qbus map.
+    pub(crate) fn reset_devices(&mut self) {
+        self.kmd.reset();
+    }
+
     /// Return the single KMD interrupt request for the CPU bridge.
     /// The fixed DVK-2 vector is paired with the controller's IPL 5.
     pub(crate) const fn pending_interrupt(&self) -> Option<(u8, u16)> {
@@ -198,4 +203,13 @@ pub extern "C" fn iopageW(data: i32, address: u32, access: i32) -> i32 {
     } else {
         SCPE_NXM
     }
+}
+
+
+/// SIMH CPU RESET instruction callback. Device reset is performed in the
+/// instruction's foreground execution context, never from an interrupt.
+#[unsafe(no_mangle)]
+pub extern "C" fn pdp11_embedded_reset_devices() {
+    let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
+    bus.reset_devices();
 }
