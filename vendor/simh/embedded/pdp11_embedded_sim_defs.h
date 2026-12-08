@@ -46,7 +46,7 @@ typedef int32_t t_svalue;
 /* Opaque hosted descriptors: embedded code does not instantiate them. */
 typedef struct DEVICE DEVICE;
 typedef struct REG REG;
-typedef struct DIB DIB;
+typedef struct pdp_dib DIB;
 typedef struct FILE FILE;
 
 /* The CPU only needs the configured physical-memory capacity. */
