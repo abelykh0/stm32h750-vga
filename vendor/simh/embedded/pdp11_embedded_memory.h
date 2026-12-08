@@ -17,6 +17,7 @@ void pdp11_embedded_set_instruction_budget(uint32_t instructions);
 /* Set/read the committed 16-bit guest PC. Set rejects odd or out-of-RAM PCs. */
 int pdp11_embedded_set_pc(uint16_t address);
 uint16_t pdp11_embedded_get_pc(void);
+int pdp11_embedded_get_register(uint32_t register_number, uint16_t *value);
 
 /* Publish one pending device interrupt; vector is the assigned PDP-11 vector. */
 void pdp11_embedded_set_interrupt(uint8_t priority_level, uint16_t vector);
