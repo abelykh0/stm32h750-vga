@@ -6,7 +6,6 @@ mod ltdc;
 mod text;
 mod renderer;
 mod font_data;
-mod demo;
 mod dma2d;
 mod mdma;
 mod rtc;
@@ -41,11 +40,9 @@ fn main() -> ! {
 
     // Populate the text grid before LTDC starts rendering.
     text::init();
-    demo::init();
-    if rtc_ready {
-        if let Some((hours, minutes, seconds)) = rtc::read_time() {
-            text::set_clock_time(hours, minutes, seconds);
-        }
+    // Solid RGB565 blue test screen: spaces with a blue cell background.
+    for index in 0..(text::TEXT_COLUMNS * text::TEXT_ROWS) {
+        text::set_cell(index, b' ', 0xFFFF, 0x001F);
     }
 
     // Calibrate only when the optional foreground-throughput measurement is enabled.
