@@ -10,6 +10,7 @@ unsafe extern "C" {
     fn pdp11_embedded_set_instruction_budget(instructions: u32);
     fn pdp11_embedded_set_pc(address: u16) -> i32;
     fn pdp11_embedded_get_pc() -> u16;
+    fn pdp11_embedded_get_register(register_number: u32, value: *mut u16) -> i32;
     fn sim_instr() -> i32;
 }
 
@@ -46,4 +47,29 @@ pub(crate) fn run_slice(instructions: u32) -> i32 {
         pdp11_embedded_set_instruction_budget(instructions);
         sim_instr()
     }
+}
+
+
+/// Run a deliberately small RAM-resident CPU smoke test.
+///
+/// The test writes `MOV #012345,R0; INC R0` at address zero, executes
+/// exactly two instructions, then checks R0 and the committed PC. It is
+/// opt-in and is not called by startup. Calling it replaces the first six
+/// bytes of guest RAM and changes the CPU execution state.
+pub(crate) fn run_instruction_smoke_test() -> bool {
+    const PROGRAM: [u16; 3] = [0o12700, 0o12345, 0o05200];
+    let ram = core::ptr::addr_of_mut!(crate::dvk_cpu_ram::pdp11_embedded_ram)
+        .cast::<u16>();
+
+    for (index, instruction) in PROGRAM.iter().enumerate() {
+        // SAFETY: this opt-in test exclusively owns guest RAM before execution.
+        unsafe { core::ptr::write_volatile(ram.add(index), *instruction) };
+    }
+
+    if !set_entry_point(0) || run_slice(2) != 0 || program_counter() != 6 {
+        return false;
+    }
+
+    let mut r0 = 0u16;
+    unsafe { pdp11_embedded_get_register(0, &mut r0) == 1 && r0 == 0o12346 }
 }
