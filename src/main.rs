@@ -56,7 +56,7 @@ fn main() -> ! {
     cpu::calibrate();
 
     // VGA scheduling and text updates remain entirely interrupt-driven.
-    let _led = ltdc::init(
+    let (_led, sdmmc) = ltdc::init(
         dp.GPIOA,
         dp.GPIOB,
         dp.GPIOC,
@@ -88,13 +88,29 @@ fn main() -> ! {
             && guest_qbus_read_passed && guest_qbus_write_passed
             && kmd_handshake_passed;
 
-    // SDMMC is disabled in this known-good video isolation stage.
-    let status: &[u8] = if pdp_core_passed {
-        b"PDP CORE PASS - SDMMC DISABLED"
+    // Mount the read-only FAT volume only after video and CPU smoke tests are active.
+    // DiskImages::mount reads filesystem metadata; validate_kmd0 checks the image
+    // directory entry and exact length without reading image data sectors.
+    let disk_images = if pdp_core_passed {
+        dvk_disk::DiskImages::mount(sdmmc).ok()
     } else {
-        b"PDP-11 CPU/QBUS: FAIL"
+        None
     };
-    let status_color = if pdp_core_passed { 0xFFFF } else { 0xF800 };
+    let image_valid = disk_images
+        .as_ref()
+        .map(|images| images.validate_kmd0().is_ok())
+        .unwrap_or(false);
+    // Keep the mounted filesystem alive for the next KMD integration step.
+    let _disk_images = disk_images;
+
+    let status: &[u8] = if !pdp_core_passed {
+        b"PDP-11 CPU/QBUS: FAIL"
+    } else if image_valid {
+        b"PDP PASS - KMD IMAGE OK (819200 BYTES)"
+    } else {
+        b"PDP PASS - KMD IMAGE FAIL"
+    };
+    let status_color = if pdp_core_passed && image_valid { 0x07E0 } else { 0xF800 };
     for (column, character) in status.iter().copied().enumerate() {
         text::set_cell(
             3 * text::TEXT_COLUMNS + column,
