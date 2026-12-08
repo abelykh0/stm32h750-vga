@@ -241,8 +241,6 @@ pub fn init(
         ccdr.peripheral.SDMMC1,
         &ccdr.clocks,
     );
-    let _card_init = sdmmc.init(10.MHz());
-
     // PE3 is the board LED
     let led = gpioe.pe3.into_push_pull_output();
 
