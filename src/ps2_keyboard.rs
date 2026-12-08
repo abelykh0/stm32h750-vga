@@ -106,8 +106,8 @@ pub(crate) fn init() {
     timer.cr1.modify(|_, w| w.cen().set_bit());
 
     let mut core = unsafe { cortex_m::Peripherals::steal() };
-    core.NVIC.set_priority(pac::Interrupt::TIM3, 2);
     unsafe {
+        core.NVIC.set_priority(pac::Interrupt::TIM3, 2);
         cortex_m::peripheral::NVIC::unmask(pac::Interrupt::TIM3);
     }
     // Start with the keyboard's default LEDs-off state; do not transmit at boot.
