@@ -236,7 +236,8 @@ pub fn init(
     let sd_d1 = gpioc.pc9.into_alternate().internal_pull_up(true).speed(Speed::VeryHigh);
     let sd_d2 = gpioc.pc10.into_alternate().internal_pull_up(true).speed(Speed::VeryHigh);
     let sd_d3 = gpioc.pc11.into_alternate().internal_pull_up(true).speed(Speed::VeryHigh);
-    // Construct only; do not initialize the card or perform SDMMC transfers yet.
+    // Construct the controller; card initialization follows at the same
+    // startup stage used by the known-working files branch.
     let mut sdmmc: Sdmmc<_, SdCard> = sdmmc_peripheral.sdmmc(
         (sd_clk, sd_cmd, sd_d0, sd_d1, sd_d2, sd_d3),
         ccdr.peripheral.SDMMC1,
