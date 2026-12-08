@@ -324,6 +324,9 @@ int32 inst_psw;                                         /* PSW at instr. start *
 int16 reg_mods;                                         /* reg deltas */
 int32 last_pa;                                          /* pa from ReadMW/ReadMB */
 int32 saved_sim_interval;                               /* saved at inst start */
+#if defined (PDP11_EMBEDDED)
+int32 sim_interval = 0;                                 /* bounded CPU slice */
+#endif
 t_stat reason;                                          /* stop reason */
 
 #if defined (PDP11_EMBEDDED)
@@ -343,13 +346,15 @@ extern CPUTAB cpu_tab[];
 
 /* Function declarations */
 
+#if !defined (PDP11_EMBEDDED)
 t_stat cpu_ex (t_value *vptr, t_addr addr, UNIT *uptr, int32 sw);
 t_stat cpu_dep (t_value val, t_addr addr, UNIT *uptr, int32 sw);
-t_stat cpu_reset (DEVICE *dptr);
 t_bool cpu_is_pc_a_subroutine_call (t_addr **ret_addrs);
 t_stat cpu_set_hist (UNIT *uptr, int32 val, CONST char *cptr, void *desc);
 t_stat cpu_show_hist (FILE *st, UNIT *uptr, int32 val, CONST void *desc);
 t_stat cpu_show_virt (FILE *st, UNIT *uptr, int32 val, CONST void *desc);
+#endif
+t_stat cpu_reset (DEVICE *dptr);
 int32 GeteaB (int32 spec);
 int32 GeteaW (int32 spec);
 int32 relocR (int32 addr);
