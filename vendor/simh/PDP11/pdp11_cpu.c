@@ -331,6 +331,7 @@ int32 saved_sim_interval;                               /* saved at inst start *
 #if defined (PDP11_EMBEDDED)
 int32 sim_interval = 0;                                 /* bounded CPU slice */
 volatile int32 pdp11_embedded_abort_reason = 0;
+volatile int32 pdp11_embedded_halt_pending = 0;
 #endif
 t_stat reason;                                          /* stop reason */
 
@@ -343,6 +344,13 @@ void pdp11_embedded_set_instruction_budget (uint32_t instructions)
     if (instructions > 0x7FFFFFFFu)
         instructions = 0x7FFFFFFFu;
     sim_interval = (int32) instructions;
+}
+
+/* Request the hardware STOP input. It is delivered as a vector-4 trap at
+   the next instruction boundary, independently of the console receiver. */
+void pdp11_embedded_request_halt (void)
+{
+    pdp11_embedded_halt_pending = 1;
 }
 
 /* Set the next instruction-fetch address without starting the interpreter. */
@@ -384,6 +392,7 @@ int pdp11_embedded_prepare_boot (uint16_t unit)
     REGFILE[0][0] = unit;
     PIRQ = 0;
     trap_req = 0;
+    pdp11_embedded_halt_pending = 0;
     wait_state = 0;
     MMR0 = MMR1 = MMR2 = MMR3 = 0;
     pdp11_embedded_clear_interrupt ();
@@ -1011,6 +1020,14 @@ while (reason == 0)  {
 #endif
         }                                               /* end if sim_interval */
 
+#if defined (PDP11_EMBEDDED)
+    /* The physical STOP key is an asynchronous CPU input, not a DL11 byte.
+       Route it through the normal trap-entry machinery using vector 000004. */
+    if (pdp11_embedded_halt_pending) {
+        pdp11_embedded_halt_pending = 0;
+        trap_req |= TRAP_NXM;                            /* vector 000004 */
+    }
+#endif
     if (trap_req) {                                     /* check traps, ints */
         trapea = 0;                                     /* assume srch fails */
         if ((t = trap_req & TRAP_ALL)) {                /* if a trap */
