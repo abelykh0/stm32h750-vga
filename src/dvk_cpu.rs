@@ -99,3 +99,52 @@ pub(crate) fn run_qbus_read_smoke_test() -> bool {
     let mut r0 = 0u16;
     unsafe { pdp11_embedded_get_register(0, &mut r0) == 1 && r0 == 0o40 }
 }
+
+
+/// Exercise guest writes to the KMD control register and verify its interrupt
+/// request is asserted by IE|DONE and cleared when IE is removed.
+pub(crate) fn run_qbus_write_smoke_test() -> bool {
+    const TEST_PC: u16 = 16;
+    const KMD_CONTROL_VIRTUAL: u16 = 0o172140;
+    const PROGRAM: [u16; 8] = [
+        0o12737, // MOV #0100,@#0172140: enable KMD interrupt while DONE is set
+        0o00100,
+        KMD_CONTROL_VIRTUAL,
+        0o13700, // MOV @#0172140,R0
+        KMD_CONTROL_VIRTUAL,
+        0o12737, // MOV #0,@#0172140: clear interrupt enable
+        0,
+        KMD_CONTROL_VIRTUAL,
+    ];
+
+    let ram = core::ptr::addr_of_mut!(crate::dvk_cpu_ram::pdp11_embedded_ram)
+        .cast::<u16>();
+    for (index, instruction) in PROGRAM.iter().enumerate() {
+        // SAFETY: the bounded startup test owns guest RAM while the CPU is stopped.
+        unsafe { core::ptr::write_volatile(ram.add((TEST_PC as usize / 2) + index), *instruction) };
+    }
+
+    // First instruction writes IE=1. KMD starts with DONE=1, so IRQ must assert.
+    if !set_entry_point(TEST_PC)
+        || run_slice(1) != 0
+        || program_counter() != TEST_PC + 6
+        || crate::dvk_qbus::pending_interrupt()
+            != Some((crate::dvk_kmd::INTERRUPT_PRIORITY_LEVEL, crate::dvk_kmd::INTERRUPT_VECTOR))
+    {
+        return false;
+    }
+
+    // Read back the control register: DONE (040) | IE (0100) = 0140.
+    if run_slice(1) != 0 || program_counter() != TEST_PC + 10 {
+        return false;
+    }
+    let mut r0 = 0u16;
+    if unsafe { pdp11_embedded_get_register(0, &mut r0) != 1 || r0 != 0o140 } {
+        return false;
+    }
+
+    // Disable IE and verify the level-sensitive request is no longer pending.
+    run_slice(1) == 0
+        && program_counter() == TEST_PC + 16
+        && crate::dvk_qbus::pending_interrupt().is_none()
+}
