@@ -13,6 +13,12 @@ pub(crate) const IOPAGE_BYTES: u32 = 0o00020000;
 /// DVK-specific SIMH map: IOBA_KMD = IOPAGEBASE + 012140.
 pub(crate) const DVK2_KMD_BASE: u32 = IOPAGE_BASE + 0o012140;
 
+/// Standard PDP-11 DL11 console transmitter registers.
+pub(crate) const DL11_XCSR: u32 = IOPAGE_BASE + 0o017564;
+pub(crate) const DL11_XBUF: u32 = IOPAGE_BASE + 0o017566;
+const DL11_XCSR_READY: u16 = 0o000200;
+const CONSOLE_QUEUE_MASK: usize = 255;
+
 /// SIMH access modes passed to iopageR/iopageW.
 pub(crate) const ACCESS_READ: i32 = 0;
 pub(crate) const ACCESS_WRITE: i32 = 2;
@@ -23,6 +29,9 @@ pub(crate) const ACCESS_WRITE_BYTE: i32 = 4;
 pub(crate) struct Qbus {
     kmd_base: u32,
     kmd: Kmd,
+    console_queue: [u8; 256],
+    console_head: usize,
+    console_tail: usize,
 }
 
 impl Qbus {
@@ -34,6 +43,9 @@ impl Qbus {
         Self {
             kmd_base: DVK2_KMD_BASE,
             kmd: Kmd::new(),
+            console_queue: [0; 256],
+            console_head: 0,
+            console_tail: 0,
         }
     }
 
@@ -48,6 +60,9 @@ impl Qbus {
         Some(Self {
             kmd_base,
             kmd: Kmd::new(),
+            console_queue: [0; 256],
+            console_head: 0,
+            console_tail: 0,
         })
     }
 
@@ -55,9 +70,16 @@ impl Qbus {
     /// CR versus DR with address bit 1 and returns the complete 16-bit register;
     /// it does not split byte lanes based on address bit 0.
     pub(crate) fn read(&self, address: u32, access: i32) -> Option<u16> {
-        if access != ACCESS_READ
-            || !(self.kmd_base..self.kmd_base + REGISTER_WINDOW_BYTES).contains(&address)
-        {
+        if access != ACCESS_READ {
+            return None;
+        }
+        if address == DL11_XCSR {
+            return Some(DL11_XCSR_READY);
+        }
+        if address == DL11_XBUF {
+            return Some(0);
+        }
+        if !(self.kmd_base..self.kmd_base + REGISTER_WINDOW_BYTES).contains(&address) {
             return None;
         }
 
@@ -68,9 +90,21 @@ impl Qbus {
     /// Dispatch a physical Qbus write. The upstream KMD callback likewise
     /// selects CR versus DR with address bit 1 and ignores the access width.
     pub(crate) fn write(&mut self, address: u32, value: u16, access: i32) -> bool {
-        if !(self.kmd_base..self.kmd_base + REGISTER_WINDOW_BYTES).contains(&address)
-            || (access != ACCESS_WRITE && access != ACCESS_WRITE_BYTE)
-        {
+        if access != ACCESS_WRITE && access != ACCESS_WRITE_BYTE {
+            return false;
+        }
+        if address == DL11_XBUF {
+            let next = (self.console_head + 1) & CONSOLE_QUEUE_MASK;
+            if next != self.console_tail {
+                self.console_queue[self.console_head] = value as u8;
+                self.console_head = next;
+            }
+            return true;
+        }
+        if address == DL11_XCSR {
+            return true;
+        }
+        if !(self.kmd_base..self.kmd_base + REGISTER_WINDOW_BYTES).contains(&address) {
             return false;
         }
 
@@ -87,6 +121,17 @@ impl Qbus {
     /// Reset device state while preserving the fixed Qbus map.
     pub(crate) fn reset_devices(&mut self) {
         self.kmd.reset();
+        self.console_head = 0;
+        self.console_tail = 0;
+    }
+
+    /// Transfer queued guest console characters to the display terminal.
+    pub(crate) fn drain_console(&mut self, terminal: &mut crate::dvk_terminal::Terminal) {
+        while self.console_tail != self.console_head {
+            let byte = self.console_queue[self.console_tail];
+            self.console_tail = (self.console_tail + 1) & CONSOLE_QUEUE_MASK;
+            terminal.write_byte(byte);
+        }
     }
 
 /// Return the single KMD interrupt request for the CPU bridge.
@@ -156,6 +201,12 @@ mod tests {
 pub(crate) fn service_foreground<M: KmdMemory, D: KmdDisk>(memory: &mut M, disks: &D) {
     let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
     bus.service_kmd(memory, disks);
+}
+
+/// Drain characters written to the emulated DL11 console transmitter.
+pub(crate) fn drain_console_output(terminal: &mut crate::dvk_terminal::Terminal) {
+    let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
+    bus.drain_console(terminal);
 }
 
 /// Sample the KMD interrupt request after a CPU slice and device service.
