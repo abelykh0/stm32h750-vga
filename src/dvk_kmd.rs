@@ -16,6 +16,14 @@ const CR_ADDR_MASK: u16 = 0o037400;
 const CR_INIT: u16 = 0o040000;
 const CR_ERR: u16 = 0o100000;
 
+// Upstream SIMH defines the KMD interrupt class as IPL 5, source slot 28.
+// The Qbus autoconfigurator assigns the actual register base and vector.
+pub(crate) const INTERRUPT_PRIORITY_LEVEL: u8 = 5;
+pub(crate) const INTERRUPT_SOURCE_SLOT: u8 = 28;
+pub(crate) const INTERRUPT_VECTOR_CLASS: u16 =
+    (INTERRUPT_PRIORITY_LEVEL as u16) * 32 + INTERRUPT_SOURCE_SLOT as u16;
+pub(crate) const REGISTER_WINDOW_BYTES: u32 = 4;
+
 const PARAMETER_BYTES: u32 = 8;
 const SECTOR_BYTES: usize = 512;
 const SECTORS_PER_TRACK: u32 = 10;
@@ -163,7 +171,9 @@ impl Kmd {
         }
 
         let sector_count = byte_count / SECTOR_BYTES as u32;
-        let first_lba = (cylinder * HEADS + head) * SECTORS_PER_TRACK + sector - 1;
+        let Some(first_lba) = chs_to_lba(cylinder, head, sector) else {
+            return false;
+        };
         let Some(last_lba) = first_lba.checked_add(sector_count) else {
             return false;
         };
@@ -189,5 +199,35 @@ impl Kmd {
         }
 
         true
+    }
+}
+
+
+/// Convert the KMD's one-based CHS address into a zero-based image LBA.
+fn chs_to_lba(cylinder: u32, head: u32, sector: u32) -> Option<u32> {
+    if cylinder >= CYLINDERS || head >= HEADS || !(1..=SECTORS_PER_TRACK).contains(&sector) {
+        return None;
+    }
+    Some((cylinder * HEADS + head) * SECTORS_PER_TRACK + sector - 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::chs_to_lba;
+
+    #[test]
+    fn chs_maps_first_and_last_sectors() {
+        assert_eq!(chs_to_lba(0, 0, 1), Some(0));
+        assert_eq!(chs_to_lba(0, 0, 10), Some(9));
+        assert_eq!(chs_to_lba(0, 1, 1), Some(10));
+        assert_eq!(chs_to_lba(79, 1, 10), Some(9599));
+    }
+
+    #[test]
+    fn chs_rejects_out_of_range_fields() {
+        assert_eq!(chs_to_lba(80, 0, 1), None);
+        assert_eq!(chs_to_lba(0, 2, 1), None);
+        assert_eq!(chs_to_lba(0, 0, 0), None);
+        assert_eq!(chs_to_lba(0, 0, 11), None);
     }
 }
