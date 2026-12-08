@@ -37,7 +37,7 @@ pub struct Terminal {
     parser: ParserState,
     cursor_drawn: bool,
     cursor_saved: text::TextCell,
-    output_trace: [u8; 48],
+    output_trace: [u8; 128],
     output_trace_head: usize,
     output_trace_len: usize,
 }
@@ -51,7 +51,7 @@ impl Terminal {
             parser: ParserState::Normal,
             cursor_drawn: false,
             cursor_saved: text::TextCell { character: b' ', foreground: FG, background: BG },
-            output_trace: [0; 48],
+            output_trace: [0; 128],
             output_trace_head: 0,
             output_trace_len: 0,
         };
