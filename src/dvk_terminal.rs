@@ -15,7 +15,7 @@ const GREEN_DIM: u16 = 0x0200;
 const GREEN_NORMAL: u16 = 0x03E0;
 const GREEN_BRIGHT: u16 = 0x07E0;
 const BG: u16 = 0x0000;
-const BORDER_FG: u16 = 0x07FF;
+const BORDER_FG: u16 = GREEN_NORMAL;
 
 // The font's private box-drawing slots: horizontal, vertical, and four corners.
 const HORIZONTAL: u8 = 0x01;
@@ -209,15 +209,33 @@ impl Terminal {
     /// Apply ANSI Select Graphic Rendition attributes using three
     /// phosphor-green intensity levels.
     fn process_sgr(&mut self, parameters: &[u16]) {
+        let mut level = self.foreground;
+        let mut intensity_explicit = false;
         for &parameter in parameters {
             match parameter {
-                0 | 39 => self.foreground = DEFAULT_FG,
-                1 | 92 => self.foreground = GREEN_BRIGHT,
-                2 | 90 => self.foreground = GREEN_DIM,
-                22 | 32 => self.foreground = GREEN_NORMAL,
+                0 | 39 => {
+                    level = DEFAULT_FG;
+                    intensity_explicit = true;
+                }
+                1 => {
+                    level = GREEN_BRIGHT;
+                    intensity_explicit = true;
+                }
+                2 => {
+                    level = GREEN_DIM;
+                    intensity_explicit = true;
+                }
+                22 => {
+                    level = GREEN_NORMAL;
+                    intensity_explicit = true;
+                }
+                32 if !intensity_explicit => level = GREEN_NORMAL,
+                90 if !intensity_explicit => level = GREEN_DIM,
+                92 if !intensity_explicit => level = GREEN_BRIGHT,
                 _ => {}
             }
         }
+        self.foreground = level;
     }
 
     fn capture_first_row_byte(&mut self, byte: u8) {
