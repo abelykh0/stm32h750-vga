@@ -199,24 +199,12 @@ pub(crate) fn run_kmd_command_handshake_smoke_test() -> bool {
 /// Complete the queued READ command against a deterministic in-memory disk.
 /// This exercises KMD parameter decoding, sector transfer, and DONE/ERR status
 /// without initializing or accessing the physical SD card.
-pub(crate) fn run_kmd_service_smoke_test() -> bool {
-    struct TestDisk;
-
-    impl crate::dvk_kmd::KmdDisk for TestDisk {
-        fn read_sector(
-            &self,
-            unit: u8,
-            sector: u16,
-            buffer: &mut [u8; 512],
-        ) -> Result<(), ()> {
-            if unit != 0 || sector != 0 {
-                return Err(());
-            }
-            for (index, byte) in buffer.iter_mut().enumerate() {
-                *byte = index as u8;
-            }
-            Ok(())
-        }
+pub(crate) fn run_kmd_service_smoke_test<D: crate::dvk_kmd::KmdDisk>(disks: &D) -> bool {
+    // Read the reference sector directly from the real FAT image. The KMD
+    // command below must independently fetch the same sector and DMA it to RAM.
+    let mut expected = [0u8; 512];
+    if disks.read_sector(0, 0, &mut expected).is_err() {
+        return false;
     }
 
     // KMD parameter block at 0100: unit/head=0, DMA=0200, CHS=(0,0,1),
@@ -231,7 +219,7 @@ pub(crate) fn run_kmd_service_smoke_test() -> bool {
 
     // The preceding guest handshake has queued this command in the live Qbus.
     let mut memory = crate::dvk_cpu_memory::CpuPhysicalMemory;
-    crate::dvk_qbus::service_foreground(&mut memory, &TestDisk);
+    crate::dvk_qbus::service_foreground(&mut memory, disks);
 
     let mut control = 0i32;
     crate::dvk_qbus::iopageR(
@@ -240,6 +228,10 @@ pub(crate) fn run_kmd_service_smoke_test() -> bool {
         crate::dvk_qbus::ACCESS_READ,
     ) == 0
         && control == 0o40
-        && crate::dvk_kmd::KmdMemory::read_word(&memory, 0o200) == Some(0x0100)
-        && crate::dvk_kmd::KmdMemory::read_word(&memory, 0o1176) == Some(0xFFFE)
+        && crate::dvk_kmd::KmdMemory::read_word(&memory, 0o200)
+            == Some(u16::from_le_bytes([expected[0], expected[1]]))
+        && crate::dvk_kmd::KmdMemory::read_word(&memory, 0o600)
+            == Some(u16::from_le_bytes([expected[256], expected[257]]))
+        && crate::dvk_kmd::KmdMemory::read_word(&memory, 0o1176)
+            == Some(u16::from_le_bytes([expected[510], expected[511]]))
 }
