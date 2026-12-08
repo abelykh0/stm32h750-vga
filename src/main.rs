@@ -15,7 +15,7 @@ mod cpu;
 
 use cortex_m_rt::entry;
 use panic_halt as _;
-use stm32h7xx_hal::{pac, prelude::*};
+use stm32h7xx_hal::pac;
 
 #[entry]
 fn main() -> ! {
@@ -26,7 +26,6 @@ fn main() -> ! {
     // Keep instruction caching enabled, but disable D-cache for the framebuffer test.
     core.SCB.disable_dcache(&mut core.CPUID);
     core.SCB.enable_icache();
-
     core.DCB.enable_trace();
     core.DWT.enable_cycle_counter();
 
@@ -43,7 +42,6 @@ fn main() -> ! {
     // Populate the text grid before LTDC starts rendering.
     text::init();
     demo::init();
-
     if rtc_ready {
         if let Some((hours, minutes, seconds)) = rtc::read_time() {
             text::set_clock_time(hours, minutes, seconds);
@@ -66,6 +64,7 @@ fn main() -> ! {
         rtc_ready,
         &mut core.NVIC,
     );
+
     // The default foreground loop is intentionally empty.
     #[cfg(not(feature = "cpu-measurement"))]
     loop {}
