@@ -4,6 +4,12 @@
 #include <stdint.h>
 
 /*
+ * Fixed 56 KiB physical RAM supplied by the firmware linker section.
+ * The embedded CPU port assigns its SIMH-compatible M pointer to this array.
+ */
+extern uint16_t pdp11_embedded_ram[56u * 1024u / 2u];
+
+/*
  * Checked physical-RAM access for firmware-side DMA devices.
  *
  * Return 1 on success and 0 on invalid arguments, unavailable RAM, or a range
