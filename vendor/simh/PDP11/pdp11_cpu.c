@@ -326,6 +326,18 @@ int32 last_pa;                                          /* pa from ReadMW/ReadMB
 int32 saved_sim_interval;                               /* saved at inst start */
 t_stat reason;                                          /* stop reason */
 
+#if defined (PDP11_EMBEDDED)
+/* Set before each sim_instr() call; return after a bounded instruction slice. */
+void pdp11_embedded_set_instruction_budget (uint32_t instructions)
+{
+    if (instructions == 0)
+        instructions = 1;
+    if (instructions > 0x7FFFFFFFu)
+        instructions = 0x7FFFFFFFu;
+    sim_interval = (int32) instructions;
+}
+#endif
+
 extern int32 CPUERR, MAINT;
 extern CPUTAB cpu_tab[];
 
@@ -730,9 +742,11 @@ sim_vm_pc_value = &pdp11_pc_value;
         5. Interrupt system
 */
 
+#if !defined (PDP11_EMBEDDED)
 reason = build_dib_tab ();                              /* build, chk dib_tab */
 if (reason != SCPE_OK)
     return reason;
+#endif
 if (MEMSIZE >= (cpu_tab[cpu_model].maxm - IOPAGESIZE))  /* mem size >= max - io page? */
     MEMSIZE = cpu_tab[cpu_model].maxm - IOPAGESIZE;     /* max - io page */
 cpu_type = 1u << cpu_model;                             /* reset type mask */
@@ -835,7 +849,9 @@ while (reason == 0)  {
         break;
         }
 
+#if !defined (PDP11_EMBEDDED)
     AIO_CHECK_EVENT;
+#endif
     if (sim_interval <= 0) {                            /* intv cnt expired? */
         /* Make sure all intermediate state is visible in simh registers */
         PSW = get_PSW ();
@@ -843,6 +859,11 @@ while (reason == 0)  {
             REGFILE[i][rs] = R[i];
         STACKFILE[cm] = SP;
         saved_PC = PC & 0177777;
+#if defined (PDP11_EMBEDDED)
+        /* State is committed above; return to the firmware foreground loop. */
+        reason = SCPE_OK;
+        break;
+#else
         pcq_r->qptr = pcq_p;                            /* update pc q ptr */
         set_r_display (rs, cm);
 
@@ -862,6 +883,7 @@ while (reason == 0)  {
 
         trap_req = calc_ints (ipl, trap_req);           /* recalc int req */
         continue;
+#endif
         }                                               /* end if sim_interval */
 
     if (trap_req) {                                     /* check traps, ints */
@@ -956,12 +978,14 @@ while (reason == 0)  {
        are handled explicitly.  */
     inst_psw = PSW;
     saved_sim_interval = sim_interval;
+#if !defined (PDP11_EMBEDDED)
     if (BPT_SUMM_PC) {                                  /* possible breakpoint */
         t_addr pa = relocR (PC | isenable);             /* relocate PC */
         if (sim_brk_test (PC, BPT_PCVIR) ||             /* Normal PC breakpoint? */
             sim_brk_test (pa, BPT_PCPHY))               /* Physical Address breakpoint? */
             ABORT (ABRT_BKPT);                          /* stop simulation */
         }
+#endif
 
     if (update_MM) {                                    /* if mm not frozen */
         MMR1 = 0;
@@ -2434,8 +2458,10 @@ for (i = 0; i < 6; i++)
     REGFILE[i][rs] = R[i];
 STACKFILE[cm] = SP;
 saved_PC = PC & 0177777;
+#if !defined (PDP11_EMBEDDED)
 pcq_r->qptr = pcq_p;                                    /* update pc q ptr */
 set_r_display (rs, cm);
+#endif
 return reason;
 }
 
