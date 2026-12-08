@@ -74,10 +74,13 @@ fn main() -> ! {
         dvk_cpu::initialize() && dvk_cpu::run_instruction_smoke_test();
     let memory_test_passed = cpu_test_passed && dvk_cpu_memory::smoke_test();
     let qbus_test_passed = memory_test_passed && dvk_qbus::smoke_test();
-    let guest_qbus_test_passed =
+    let guest_qbus_read_passed =
         qbus_test_passed && dvk_cpu::run_qbus_read_smoke_test();
+    let guest_qbus_write_passed =
+        guest_qbus_read_passed && dvk_cpu::run_qbus_write_smoke_test();
     let pdp_test_passed =
-        cpu_test_passed && memory_test_passed && qbus_test_passed && guest_qbus_test_passed;
+        cpu_test_passed && memory_test_passed && qbus_test_passed
+            && guest_qbus_read_passed && guest_qbus_write_passed;
 
     let status = if pdp_test_passed {
         b"PDP-11 CPU/QBUS: PASS"
