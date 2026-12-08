@@ -22,7 +22,7 @@ mod cpu;
 
 use cortex_m_rt::entry;
 use panic_halt as _;
-use stm32h7xx_hal::pac;
+use stm32h7xx_hal::{pac, prelude::*};
 
 #[entry]
 fn main() -> ! {
@@ -62,17 +62,23 @@ fn main() -> ! {
     cpu::calibrate();
 
     // VGA scheduling and text updates remain entirely interrupt-driven.
-    let _led = ltdc::init(
+    let (_led, mut sdmmc) = ltdc::init(
         dp.GPIOA,
         dp.GPIOB,
         dp.GPIOC,
         dp.GPIOD,
         dp.GPIOE,
+        dp.SDMMC1,
         dp.LTDC,
         ccdr,
         rtc_ready,
         &mut core.NVIC,
     );
+    // Card probing and FAT mounting happen only after LTDC interrupts are active,
+    // so a missing or slow SD card cannot prevent video startup.
+    let _card_init = sdmmc.init(10.MHz());
+    let _disk_images = dvk_disk::DiskImages::mount(sdmmc);
+
     // The default foreground loop is intentionally empty.
     #[cfg(not(feature = "cpu-measurement"))]
     loop {}
