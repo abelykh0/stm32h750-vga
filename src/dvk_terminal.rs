@@ -44,6 +44,8 @@ pub struct Terminal {
     mode: TerminalMode,
     cursor_drawn: bool,
     cursor_visible: bool,
+    // KOI-7 SO/SI selects the Russian N1 or Latin N0 output set.
+    koi7_russian: bool,
     cursor_saved: text::TextCell,
     output_trace: [u8; 128],
     output_trace_head: usize,
@@ -62,6 +64,7 @@ impl Terminal {
             mode: TerminalMode::Vt52,
             cursor_drawn: false,
             cursor_visible: true,
+            koi7_russian: false,
             cursor_saved: text::TextCell { character: b' ', foreground: FG, background: BG },
             output_trace: [0; 128],
             output_trace_head: 0,
@@ -164,6 +167,8 @@ impl Terminal {
             } // Home
             0x0B => self.erase_to_end_of_line(),
             0x0C => self.clear_and_home(),
+            0x0E => self.koi7_russian = true,  // SO: select KOI-7 N1
+            0x0F => self.koi7_russian = false, // SI: select KOI-7 N0
             0x12 => self.scroll_up(),
             0x13 => self.insert_character(),
             0x14 => self.delete_character(),
@@ -196,6 +201,8 @@ impl Terminal {
             0x0A => self.line_feed(), // LF
             0x0C => self.clear_and_home(), // FF
             0x0D => self.col = 0, // CR
+            0x0E => self.koi7_russian = true,  // SO: select KOI-7 N1
+            0x0F => self.koi7_russian = false, // SI: select KOI-7 N0
             0x18 | 0x1F => {} // CAN / US
             0x1B => self.parser = ParserState::Escape,
             0x20..=0x7E => self.put_character(byte),
@@ -225,7 +232,9 @@ impl Terminal {
     }
 
     fn put_character(&mut self, byte: u8) {
-        self.set_cell(self.row, self.col, byte);
+        // The renderer's glyph table is indexed by Windows-1251, while the
+        // guest terminal stream is KOI-7. Translate only at the display edge.
+        self.set_cell(self.row, self.col, koi7_to_font_byte(byte, self.koi7_russian));
         if self.col + 1 < COLS {
             self.col += 1;
         } else {
@@ -368,6 +377,54 @@ impl Terminal {
             FG,
             BG,
         );
+    }
+}
+
+/// Convert a printable KOI-7 byte into the Windows-1251 glyph index used by
+/// `font_data::GLYPHS_A4`. N0 is ASCII-compatible except for currency/overline;
+/// N1 replaces 0x40..0x7E with the phonetic Russian alphabet.
+#[inline]
+fn koi7_to_font_byte(byte: u8, russian: bool) -> u8 {
+    if !russian {
+        return match byte {
+            0x24 => 0xA4, // KOI-7 N0 currency sign (¤), not ASCII '
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[inline]
+fn decode_coordinate(byte: u8, limit: usize) -> usize {
+    let coordinate = byte as usize;
+    if coordinate < 32 {
+        limit
+    } else {
+        coordinate - 32
+    }
+}
+
+            0x7E => 0xAF, // KOI-7 N0 overline (¯), not ASCII '~'
+            _ => byte,
+        };
+    }
+
+    const LOWER: [u8; 32] = [
+        0xFE, 0xE0, 0xE1, 0xF6, 0xE4, 0xE5, 0xF4, 0xE3,
+        0xF5, 0xE8, 0xE9, 0xEA, 0xEB, 0xEC, 0xED, 0xEE,
+        0xEF, 0xFF, 0xF0, 0xF1, 0xF2, 0xF3, 0xE6, 0xE2,
+        0xFC, 0xFB, 0xE7, 0xF8, 0xFD, 0xF9, 0xF7, 0xFA,
+    ];
+    const UPPER: [u8; 31] = [
+        0xDE, 0xC0, 0xC1, 0xD6, 0xC4, 0xC5, 0xD4, 0xC3,
+        0xD5, 0xC8, 0xC9, 0xCA, 0xCB, 0xCC, 0xCD, 0xCE,
+        0xCF, 0xDF, 0xD0, 0xD1, 0xD2, 0xD3, 0xC6, 0xC2,
+        0xDC, 0xDB, 0xC7, 0xD8, 0xDD, 0xD9, 0xD7,
+    ];
+
+    match byte {
+        0x40..=0x5F => LOWER[(byte - 0x40) as usize],
+        0x60..=0x7E => UPPER[(byte - 0x60) as usize],
+        _ => byte,
     }
 }
 
