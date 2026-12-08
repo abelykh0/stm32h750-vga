@@ -101,17 +101,29 @@ fn main() -> ! {
         .as_ref()
         .map(|images| images.validate_kmd0().is_ok())
         .unwrap_or(false);
-    // Keep the mounted filesystem alive for the next KMD integration step.
+    // The handshake test left a real guest-issued KMD READ queued. Complete it
+    // against the mounted image and compare the DMA result with a direct sector read.
+    let kmd_read_passed = if image_valid {
+        disk_images
+            .as_ref()
+            .map(|images| dvk_cpu::run_kmd_service_smoke_test(images))
+            .unwrap_or(false)
+    } else {
+        false
+    };
+    // Keep the mounted filesystem alive for subsequent guest disk requests.
     let _disk_images = disk_images;
 
     let status: &[u8] = if !pdp_core_passed {
         b"PDP-11 CPU/QBUS: FAIL"
+    } else if kmd_read_passed {
+        b"PDP PASS - KMD SECTOR READ OK"
     } else if image_valid {
-        b"PDP PASS - KMD IMAGE OK (819200 BYTES)"
+        b"PDP PASS - KMD IMAGE OK; READ FAIL"
     } else {
         b"PDP PASS - KMD IMAGE FAIL"
     };
-    let status_color = if pdp_core_passed && image_valid { 0x07E0 } else { 0xF800 };
+    let status_color = if pdp_core_passed && kmd_read_passed { 0x07E0 } else { 0xF800 };
     for (column, character) in status.iter().copied().enumerate() {
         text::set_cell(
             3 * text::TEXT_COLUMNS + column,
