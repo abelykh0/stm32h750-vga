@@ -319,7 +319,7 @@ fn service_keyboard_input() {
             crate::ps2_keyboard::KEY_ESCAPE => queue_console_byte(0x1B),
             byte if byte <= 0xFF => {
                 let byte = byte as u8;
-                queue_console_byte(if byte == 0x0A { 0x0D } else { byte });
+                queue_console_byte(match byte { 0x0A => 0x0D, 0x08 => 0x7F, _ => byte });
             }
             _ => {}
         }
