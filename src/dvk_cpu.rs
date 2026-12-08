@@ -11,6 +11,10 @@ unsafe extern "C" {
     fn pdp11_embedded_set_pc(address: u16) -> i32;
     fn pdp11_embedded_get_pc() -> u16;
     fn pdp11_embedded_get_register(register_number: u32, value: *mut u16) -> i32;
+    fn pdp11_embedded_prepare_boot(unit: u16) -> i32;
+    fn pdp11_embedded_write_bytes(address: u32, source: *const u8, length: u32) -> i32;
+    fn pdp11_embedded_set_interrupt(priority_level: u8, vector: u16);
+    fn pdp11_embedded_clear_interrupt();
     fn sim_instr() -> i32;
 }
 
@@ -234,4 +238,55 @@ pub(crate) fn run_kmd_service_smoke_test<D: crate::dvk_kmd::KmdDisk>(disks: &D) 
             == Some(u16::from_le_bytes([expected[256], expected[257]]))
         && crate::dvk_kmd::KmdMemory::read_word(&memory, 0o1176)
             == Some(u16::from_le_bytes([expected[510], expected[511]]))
+}
+
+
+/// Load KMD unit 0's boot sector at physical address zero and prepare the
+/// CPU exactly as SIMH's KMD boot routine does.
+pub(crate) fn load_boot_sector<D: crate::dvk_kmd::KmdDisk>(disks: &D, unit: u8) -> bool {
+    let mut sector = [0u8; 512];
+    if disks.read_sector(unit, 0, &mut sector).is_err() {
+        return false;
+    }
+
+    // The sector is copied only after the complete disk read succeeds.
+    unsafe {
+        pdp11_embedded_write_bytes(0, sector.as_ptr(), sector.len() as u32) == 1
+            && pdp11_embedded_prepare_boot(unit as u16) == 1
+    }
+}
+
+/// Run bounded PDP-11 slices, then service storage and republish the KMD IRQ.
+/// SDMMC/FatFs access stays in this foreground loop, never in an ISR.
+pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(disks: &D) -> ! {
+    let mut memory = crate::dvk_cpu_memory::CpuPhysicalMemory;
+
+    loop {
+        let result = run_slice(256);
+        if result != 0 {
+            // A SIMH stop reason indicates an unhandled guest trap or CPU stop.
+            let message = b"PDP BOOT STOP";
+            for (column, character) in message.iter().copied().enumerate() {
+                crate::text::set_cell(
+                    3 * crate::text::TEXT_COLUMNS + column,
+                    character,
+                    0xF800,
+                    0x001F,
+                );
+            }
+            loop {
+                core::hint::spin_loop();
+            }
+        }
+
+        crate::dvk_qbus::service_foreground(&mut memory, disks);
+        match crate::dvk_qbus::pending_interrupt() {
+            Some((level, vector)) => unsafe {
+                pdp11_embedded_set_interrupt(level, vector);
+            },
+            None => unsafe {
+                pdp11_embedded_clear_interrupt();
+            },
+        }
+    }
 }
