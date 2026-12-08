@@ -1,0 +1,181 @@
+//! Native 15IE-00-013 terminal protocol for the DVK console.
+//!
+//! The terminal occupies the upper-left 80x24 cells of the existing 160x45
+//! text grid. It writes directly through the shared text-cell API; it owns no
+//! framebuffer and allocates no heap memory.
+//!
+//! This module is intentionally not wired into `main.rs` yet. The future
+//! console TTO device should pass output bytes to `write_byte`.
+
+use crate::text::{self, TEXT_COLUMNS};
+
+const COLS: usize = 80;
+const ROWS: usize = 24;
+const FG: u16 = 0xFFFF;
+const BG: u16 = 0x0000;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ParserState {
+    Normal,
+    AddressRow,
+    AddressColumn { row: usize },
+}
+
+/// Parser and cursor state for one emulated DVK terminal.
+pub struct Terminal {
+    row: usize,
+    col: usize,
+    parser: ParserState,
+}
+
+impl Terminal {
+    /// Create a terminal with its display cleared and cursor at home.
+    pub fn new() -> Self {
+        let mut terminal = Self {
+            row: 0,
+            col: 0,
+            parser: ParserState::Normal,
+        };
+        terminal.clear_and_home();
+        terminal
+    }
+
+    /// Feed a byte from the emulated console output register.
+    #[inline]
+    pub fn write_byte(&mut self, byte: u8) {
+        match self.parser {
+            ParserState::AddressRow => {
+                self.parser = ParserState::AddressColumn {
+                    row: decode_coordinate(byte, ROWS),
+                };
+            }
+            ParserState::AddressColumn { row } => {
+                self.parser = ParserState::Normal;
+                let col = decode_coordinate(byte, COLS);
+                if row < ROWS && col < COLS {
+                    self.row = row;
+                    self.col = col;
+                }
+            }
+            ParserState::Normal => self.process_normal(byte),
+        }
+    }
+
+    /// Feed a sequence of bytes without resetting parser state between calls.
+    #[inline]
+    pub fn write(&mut self, bytes: &[u8]) {
+        for &byte in bytes {
+            self.write_byte(byte);
+        }
+    }
+
+    /// Return the current zero-based cursor position.
+    #[inline]
+    pub fn cursor(&self) -> (usize, usize) {
+        (self.row, self.col)
+    }
+
+    fn process_normal(&mut self, byte: u8) {
+        match byte {
+            0x07 => {
+                // BEL is recognized. Audio output is a separate target service
+                // and is not connected in this display-only terminal module.
+            }
+            0x08 => self.col = self.col.saturating_sub(1), // BS
+            0x09 => self.col = (((self.col / 8) + 1) * 8).min(COLS - 1), // HT
+            0x0A => self.line_feed(),                       // LF
+            0x0C | 0x1F => self.clear_and_home(),            // FF / US
+            0x0D => self.col = 0,                           // CR
+            0x18 => self.erase_to_end_of_line(),            // CAN
+            0x19 => self.col = (self.col + 1).min(COLS - 1), // EM
+            0x1A => self.row = self.row.saturating_sub(1),   // SUB
+            0x1B => self.parser = ParserState::AddressRow,   // ESC row col
+            0x1C => {                                       // FS
+                self.row = 0;
+                self.col = 0;
+            }
+            0x20..=0x7E => self.put_character(byte),
+            _ => {}
+        }
+    }
+
+    fn put_character(&mut self, byte: u8) {
+        self.set_cell(self.row, self.col, byte);
+        if self.col + 1 < COLS {
+            self.col += 1;
+        } else {
+            self.col = 0;
+            self.line_feed();
+        }
+    }
+
+    fn line_feed(&mut self) {
+        if self.row + 1 < ROWS {
+            self.row += 1;
+            return;
+        }
+
+        // Scroll only the terminal's 80x24 viewport. The surrounding 160x45
+        // text grid remains untouched.
+        for row in 1..ROWS {
+            for col in 0..COLS {
+                let source = text::cell_at((row * TEXT_COLUMNS) + col);
+                text::set_cell(
+                    ((row - 1) * TEXT_COLUMNS) + col,
+                    source.character,
+                    source.foreground,
+                    source.background,
+                );
+            }
+        }
+        self.clear_row(ROWS - 1);
+        self.row = ROWS - 1;
+    }
+
+    fn clear_and_home(&mut self) {
+        for row in 0..ROWS {
+            self.clear_row(row);
+        }
+        self.row = 0;
+        self.col = 0;
+    }
+
+    fn erase_to_end_of_line(&self) {
+        for col in self.col..COLS {
+            self.set_cell(self.row, col, b' ');
+        }
+    }
+
+    #[inline]
+    fn clear_row(&self, row: usize) {
+        for col in 0..COLS {
+            self.set_cell(row, col, b' ');
+        }
+    }
+
+    #[inline]
+    fn set_cell(&self, row: usize, col: usize, character: u8) {
+        text::set_cell(
+            row * TEXT_COLUMNS + col,
+            character,
+            FG,
+            BG,
+        );
+    }
+}
+
+impl Default for Terminal {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[inline]
+fn decode_coordinate(byte: u8, limit: usize) -> usize {
+    let coordinate = byte as usize;
+    if coordinate < 32 {
+        limit
+    } else {
+        coordinate - 32
+    }
+}
