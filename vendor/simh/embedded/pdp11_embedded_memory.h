@@ -31,8 +31,8 @@ int pdp11_embedded_write_bytes(uint32_t physical_address,
                                const uint8_t *source,
                                uint32_t length);
 
-#endif
-
 /* Reset the target's currently mapped device models for the PDP-11 RESET
    instruction. Implemented by the Rust Qbus owner. */
 void pdp11_embedded_reset_devices(void);
+
+#endif
