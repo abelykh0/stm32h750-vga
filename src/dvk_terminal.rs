@@ -1,4 +1,4 @@
-//! VT52-compatible scope terminal protocol used by RT-11 on the 15IE-00-013.
+//! Native 15IE-00-013 and VT52-compatible scope terminal protocol used by RT-11.
 //!
 //! The terminal occupies a centered 80x24 viewport in the existing 160x45
 //! text grid, surrounded by a one-cell pseudo-graphic frame. It writes directly
