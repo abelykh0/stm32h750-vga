@@ -15,12 +15,19 @@ pub(crate) const DVK2_KMD_BASE: u32 = IOPAGE_BASE + 0o012140;
 
 /// SIMH's vendored single-line DL11 transmitter map (IOBA_TTO).
 /// The TTO control/status and buffer registers are at +017564 and +017566.
+pub(crate) const DL11_RCSR: u32 = IOPAGE_BASE + 0o017560;
+pub(crate) const DL11_RBUF: u32 = IOPAGE_BASE + 0o017562;
 pub(crate) const DL11_XCSR: u32 = IOPAGE_BASE + 0o017564;
 pub(crate) const DL11_XBUF: u32 = IOPAGE_BASE + 0o017566;
 const DL11_XCSR_DONE: u16 = 0o000200;
 const DL11_XCSR_IE: u16 = 0o000100;
+const DL11_RCSR_DONE: u16 = 0o000200;
+const DL11_RCSR_IE: u16 = 0o000100;
 const DL11_TTO_PRIORITY: u8 = 4;
 const DL11_TTO_VECTOR: u16 = 0o000064;
+const DL11_TTI_PRIORITY: u8 = 4;
+const DL11_TTI_VECTOR: u16 = 0o000060;
+const INPUT_QUEUE_MASK: usize = 63;
 const CONSOLE_QUEUE_MASK: usize = 255;
 
 /// SIMH access modes passed to iopageR/iopageW.
@@ -39,6 +46,12 @@ pub(crate) struct Qbus {
     console_writes: u32,
     tto_interrupt_enable: bool,
     tto_done: bool,
+    rti_interrupt_enable: bool,
+    rti_done: bool,
+    rti_data: u8,
+    input_queue: [u8; 64],
+    input_head: usize,
+    input_tail: usize,
     io_write_count: u32,
     last_io_address: u32,
     last_io_value: u16,
@@ -59,6 +72,12 @@ impl Qbus {
             console_writes: 0,
             tto_interrupt_enable: false,
             tto_done: true,
+            rti_interrupt_enable: false,
+            rti_done: false,
+            rti_data: 0,
+            input_queue: [0; 64],
+            input_head: 0,
+            input_tail: 0,
             io_write_count: 0,
             last_io_address: 0,
             last_io_value: 0,
@@ -82,6 +101,12 @@ impl Qbus {
             console_writes: 0,
             tto_interrupt_enable: false,
             tto_done: true,
+            rti_interrupt_enable: false,
+            rti_done: false,
+            rti_data: 0,
+            input_queue: [0; 64],
+            input_head: 0,
+            input_tail: 0,
             io_write_count: 0,
             last_io_address: 0,
             last_io_value: 0,
@@ -95,12 +120,27 @@ impl Qbus {
         if access != ACCESS_READ {
             return None;
         }
+        if address == DL11_RCSR {
+            return Some((if self.rti_done { DL11_RCSR_DONE } else { 0 })
+                | if self.rti_interrupt_enable { DL11_RCSR_IE } else { 0 });
+        }
+        if address == DL11_RBUF {
+            return Some(u16::from(self.rti_data));
+        }
         if address == DL11_XCSR {
             // DL11 TCSR: DONE is read-only; IE is writable.
             return Some(
                 DL11_XCSR_DONE
                     | if self.tto_interrupt_enable { DL11_XCSR_IE } else { 0 },
             );
+        }
+        if address == DL11_RCSR {
+            self.rti_interrupt_enable = (value & DL11_RCSR_IE) != 0;
+            return true;
+        }
+        if address == DL11_RBUF {
+            self.rti_done = false;
+            return true;
         }
         if address == DL11_XBUF {
             return Some(0);
@@ -155,6 +195,11 @@ impl Qbus {
         self.console_writes = 0;
         self.tto_interrupt_enable = false;
         self.tto_done = true;
+        self.rti_interrupt_enable = false;
+        self.rti_done = false;
+        self.rti_data = 0;
+        self.input_head = 0;
+        self.input_tail = 0;
         self.reset_io_trace();
     }
 
@@ -178,6 +223,24 @@ impl Qbus {
         self.console_writes
     }
 
+    /// Queue one byte from the physical keyboard for the guest DL11.
+    pub(crate) fn queue_console_input(&mut self, byte: u8) {
+        let next = (self.input_head + 1) & INPUT_QUEUE_MASK;
+        if next != self.input_tail {
+            self.input_queue[self.input_head] = byte;
+            self.input_head = next;
+        }
+    }
+
+    /// Present the next character after the guest acknowledges the previous one.
+    pub(crate) fn service_console_input(&mut self) {
+        if !self.rti_done && self.input_tail != self.input_head {
+            self.rti_data = self.input_queue[self.input_tail];
+            self.input_tail = (self.input_tail + 1) & INPUT_QUEUE_MASK;
+            self.rti_done = true;
+        }
+    }
+
     /// Transfer queued guest console characters to the display terminal.
     pub(crate) fn drain_console(&mut self, terminal: &mut crate::dvk_terminal::Terminal) {
         while self.console_tail != self.console_head {
@@ -198,6 +261,8 @@ impl Qbus {
         // KMD runs at IPL 5 and takes precedence over the DL11 at IPL 4.
         if self.kmd.interrupt_requested() {
             Some((INTERRUPT_PRIORITY_LEVEL, INTERRUPT_VECTOR))
+        } else if self.rti_interrupt_enable && self.rti_done {
+            Some((DL11_TTI_PRIORITY, DL11_TTI_VECTOR))
         } else if self.tto_interrupt_enable && self.tto_done {
             Some((DL11_TTO_PRIORITY, DL11_TTO_VECTOR))
         } else {
@@ -279,6 +344,18 @@ mod tests {
 pub(crate) fn service_foreground<M: KmdMemory, D: KmdDisk>(memory: &mut M, disks: &D) {
     let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
     bus.service_kmd(memory, disks);
+}
+
+/// Queue one physical keyboard character for the emulated DL11 receiver.
+pub(crate) fn queue_console_input(byte: u8) {
+    let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
+    bus.queue_console_input(byte);
+}
+
+/// Service the DL11 receiver after the guest has consumed its previous byte.
+pub(crate) fn service_console_input() {
+    let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
+    bus.service_console_input();
 }
 
 /// Drain characters written to the emulated DL11 console transmitter.
