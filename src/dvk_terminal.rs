@@ -360,7 +360,7 @@ impl Terminal {
             b'Y' => self.parser = ParserState::AddressRow,
             b'?' | b'.' => self.cursor_visible = false, // KGD native: hide cursor
             b'@' | b',' => self.cursor_visible = true,  // KGD native: show cursor
-            b'[' => self.parser = ParserState::Csi { private: false, parameter: 0 },
+            b'[' => self.parser = ParserState::Csi { private: false, parameters: [0; 4], count: 0 },
             b'^' => self.parser = ParserState::StringIgnore, // PM: ignore string through ST
             b'e' => self.cursor_visible = true,  // VT52 compatibility
             b'f' => self.cursor_visible = false, // VT52 compatibility
