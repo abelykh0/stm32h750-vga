@@ -159,3 +159,20 @@ or target-runtime issues when first compiled. In particular, the use of
 `setjmp/longjmp` for architectural aborts must be verified against the actual
 ARM embedded C runtime before linking. Do not treat the source guards as a
 successful CPU build.
+
+
+## Fixed-model source work in progress
+
+The current source now supplies the fixed DVK-2 `CPUTAB` entry and CPUERR /
+MAINT state locally, sets the default option mask to `SOP_DVK2`, and provides
+unreachable optional FPP/CIS/FIS decode stubs. The embedded compatibility
+header also provides the opaque `FILE` type needed by declarations in the
+shared CPU-model header without including stdio. Hosted CPU callback
+prototypes and breakpoint/history code paths are excluded under
+`PDP11_EMBEDDED`.
+
+The source audit still does not replace a compile. The first actual compiler
+run is needed to verify all target headers, the `setjmp/longjmp` implementation,
+ABI widths, and linker symbols. In particular, the CPU's use of
+`setjmp/longjmp` remains an open target-runtime dependency; it has not been
+proven available or linked on this Cortex-M firmware target.
