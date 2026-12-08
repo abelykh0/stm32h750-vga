@@ -875,10 +875,11 @@ int32 mba_get_csr (uint32 mbus);
 void mba_upd_ata (uint32 mbus, uint32 val);
 void mba_set_exc (uint32 mbus);
 void mba_set_don (uint32 mbus);
+#if !defined (PDP11_EMBEDDED)
 void mba_set_enbdis (DEVICE *dptr);
 t_stat mba_show_num (FILE *st, UNIT *uptr, int32 val, CONST void *desc);
-
 t_stat build_dib_tab (void);
+#endif
 
 void cpu_set_boot (int32 pc);
 
@@ -894,7 +895,9 @@ extern int32 autcon_enb;                                /* autoconfig enable */
 extern int32 int_req[IPL_HLVL];                         /* interrupt requests */
 extern uint16 *M;                                       /* Memory */
 
+#if !defined (PDP11_EMBEDDED)
 extern DEVICE cpu_dev;
+#endif
 extern UNIT cpu_unit;
 
 #if defined (UC15)                                      /* UC15 */
