@@ -81,7 +81,7 @@ pub(crate) fn run_qbus_read_smoke_test() -> bool {
     const TEST_PC: u16 = 8;
     const KMD_CONTROL_VIRTUAL: u16 = 0o172140;
     const PROGRAM: [u16; 2] = [
-        0o17700, // MOV @#0172140,R0 (absolute source, register destination)
+        0o13700, // MOV @#0172140,R0 (absolute source, register destination)
         KMD_CONTROL_VIRTUAL,
     ];
 
