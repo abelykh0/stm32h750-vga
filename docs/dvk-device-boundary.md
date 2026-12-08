@@ -54,6 +54,7 @@ plane only after its dependencies have been mapped.
   from `main.rs` or connected to the emulated console.
 - Native terminal parser is present as an isolated Rust module, not yet
   enabled from `main.rs` or connected to the emulated console output device.
-- KMD source has been vendored for reference; its FatFs backend and guest-visible
-  register behavior have not yet been ported.
+- Upstream `pdp11_kmd.c` is vendored as a reference; it uses hosted file I/O,
+  has unimplemented commands and event handling, and is not the target driver.
+  Its KMD register semantics must be reimplemented against FatFs.
 - The PDP-11 CPU source is vendored but not compiled by Cargo.
