@@ -24,6 +24,8 @@ int pdp11_embedded_prepare_boot(uint16_t unit);
 /* Publish one pending device interrupt; vector is the assigned PDP-11 vector. */
 void pdp11_embedded_set_interrupt(uint8_t priority_level, uint16_t vector);
 void pdp11_embedded_clear_interrupt(void);
+/* Assert the hardware STOP input; the CPU takes vector 000004. */
+void pdp11_embedded_request_halt(void);
 
 /*
  * Checked physical-RAM access for firmware-side DMA devices.
