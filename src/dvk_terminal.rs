@@ -1,11 +1,8 @@
 //! Native 15IE-00-013 terminal protocol for the DVK console.
 //!
-//! The terminal occupies the upper-left 80x24 cells of the existing 160x45
-//! text grid. It writes directly through the shared text-cell API; it owns no
-//! framebuffer and allocates no heap memory.
-//!
-//! This module is intentionally not wired into `main.rs` yet. The future
-//! console TTO device should pass output bytes to `write_byte`.
+//! The terminal occupies a centered 80x24 viewport in the existing 160x45
+//! text grid, surrounded by a one-cell pseudo-graphic frame. It writes directly
+//! through the shared text-cell API and allocates no heap memory.
 
 use crate::text::{self, TEXT_COLUMNS};
 
@@ -131,9 +128,9 @@ impl Terminal {
         // text grid remains untouched.
         for row in 1..ROWS {
             for col in 0..COLS {
-                let source = text::cell_at((row * TEXT_COLUMNS) + col);
+                let source = text::cell_at((TOP + row) * TEXT_COLUMNS + LEFT + 1 + col);
                 text::set_cell(
-                    (TOP + row - 1) * TEXT_COLUMNS + LEFT + col,
+                    (TOP + row) * TEXT_COLUMNS + LEFT + 1 + col - TEXT_COLUMNS,
                     source.character,
                     source.foreground,
                     source.background,
@@ -166,7 +163,7 @@ impl Terminal {
     #[inline]
     fn set_frame_cell(&self, row: usize, col: usize, character: u8) {
         text::set_cell(
-            (TOP + 1 + row) * TEXT_COLUMNS + LEFT + 1 + col,
+            row * TEXT_COLUMNS + col,
             character,
             BORDER_FG,
             BG,
@@ -197,7 +194,7 @@ impl Terminal {
     #[inline]
     fn set_cell(&self, row: usize, col: usize, character: u8) {
         text::set_cell(
-            row * TEXT_COLUMNS + col,
+            (TOP + 1 + row) * TEXT_COLUMNS + LEFT + 1 + col,
             character,
             FG,
             BG,
