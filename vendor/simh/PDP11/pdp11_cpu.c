@@ -229,6 +229,9 @@
 /* Definitions */
 
 #include "pdp11_defs.h"
+#if defined (PDP11_EMBEDDED)
+#include "../embedded/pdp11_embedded_memory.h"
+#endif
 #include "pdp11_cpumod.h"
 
 #define PCQ_SIZE        64                              /* must be 2**n */
