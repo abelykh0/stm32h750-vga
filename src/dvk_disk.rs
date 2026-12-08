@@ -16,6 +16,7 @@ const SECTOR_SIZE: usize = 512;
 const IMAGE_SECTORS: u16 = 80 * 2 * 10;
 const IMAGE_SIZE: u64 = IMAGE_SECTORS as u64 * SECTOR_SIZE as u64;
 const KMD0_IMAGE: &str = "MY80_System.DSK";
+const KMD1_IMAGE: &str = "MIX_SC_KCGD_MY.DSK";
 
 /// ASCII-compatible OEM conversion is sufficient for the fixed image filename.
 #[derive(Clone, Copy, Debug)]
@@ -178,9 +179,10 @@ static mut FILESYSTEM: core::mem::MaybeUninit<FatFileSystem> =
     core::mem::MaybeUninit::uninit();
 static mut FILESYSTEM_MOUNTED: bool = false;
 
-/// Mounted FAT volume and one persistent read-only KMD image handle.
+/// Mounted FAT volume and two persistent read-only KMD image handles.
 pub(crate) struct DiskImages {
-    file: core::cell::UnsafeCell<KmdFile>,
+    file0: core::cell::UnsafeCell<KmdFile>,
+    file1: core::cell::UnsafeCell<KmdFile>,
 }
 
 impl DiskImages {
@@ -206,11 +208,17 @@ impl DiskImages {
             // even a later open/validation failure must not reinitialize it.
             *core::ptr::addr_of_mut!(FILESYSTEM_MOUNTED) = true;
             let fs: &'static FatFileSystem = &*fs_ptr;
-            let file = fs.root_dir().open_file(KMD0_IMAGE).map_err(|_| ())?;
-            let result = Self { file: core::cell::UnsafeCell::new(file) };
-            let image_length = result.file_mut().seek(SeekFrom::End(0)).map_err(|_| ())?;
-            if image_length != IMAGE_SIZE {
-                return Err(());
+            let file0 = fs.root_dir().open_file(KMD0_IMAGE).map_err(|_| ())?;
+            let file1 = fs.root_dir().open_file(KMD1_IMAGE).map_err(|_| ())?;
+            let result = Self {
+                file0: core::cell::UnsafeCell::new(file0),
+                file1: core::cell::UnsafeCell::new(file1),
+            };
+            for unit in 0..=1 {
+                let image_length = result.file_mut(unit).seek(SeekFrom::End(0)).map_err(|_| ())?;
+                if image_length != IMAGE_SIZE {
+                    return Err(());
+                }
             }
             Ok(result)
         }
@@ -219,31 +227,45 @@ impl DiskImages {
     /// Verify that the root directory contains the expected 800 KB KMD image.
     /// This checks metadata and file length only; no image data sector is read.
     pub(crate) fn validate_kmd0(&self) -> Result<(), ()> {
-        let image_length = self.file_mut().seek(SeekFrom::End(0)).map_err(|_| ())?;
+        self.validate_unit(0)
+    }
+
+    /// Verify that the root directory contains the expected second 800 KB image.
+    pub(crate) fn validate_kmd1(&self) -> Result<(), ()> {
+        self.validate_unit(1)
+    }
+
+    fn validate_unit(&self, unit: u8) -> Result<(), ()> {
+        let image_length = self.file_mut(unit).seek(SeekFrom::End(0)).map_err(|_| ())?;
         if image_length == IMAGE_SIZE { Ok(()) } else { Err(()) }
     }
 
     /// Access the retained file handle. All disk service is serialized in the
     /// foreground emulator loop; no ISR or concurrent caller may access it.
-    fn file_mut(&self) -> &mut KmdFile {
+    fn file_mut(&self, unit: u8) -> &mut KmdFile {
         // SAFETY: DiskImages is used by the single foreground CPU/device loop.
         // KMD storage service is never called from an interrupt or another task.
-        unsafe { &mut *self.file.get() }
+        unsafe {
+            match unit {
+                0 => &mut *self.file0.get(),
+                1 => &mut *self.file1.get(),
+                _ => core::hint::unreachable_unchecked(),
+            }
+        }
     }
 
-    /// Read one 512-byte sector from KMD unit 0.
-    /// Units 1–3 are not assigned image files yet.
+    /// Read one 512-byte sector from KMD unit 0 or unit 1.
     pub(crate) fn read_sector(
         &self,
         unit: u8,
         sector: u16,
         buffer: &mut [u8; SECTOR_SIZE],
     ) -> Result<(), ()> {
-        if unit != 0 || sector >= IMAGE_SECTORS {
+        if unit > 1 || sector >= IMAGE_SECTORS {
             return Err(());
         }
 
-        let file = self.file_mut();
+        let file = self.file_mut(unit);
         file.seek(SeekFrom::Start(u64::from(sector) * SECTOR_SIZE as u64))
             .map_err(|_| ())?;
         let count = file.read(buffer).map_err(|_| ())?;
