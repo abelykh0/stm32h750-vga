@@ -207,7 +207,7 @@ impl DiskImages {
             *core::ptr::addr_of_mut!(FILESYSTEM_MOUNTED) = true;
             let fs: &'static FatFileSystem = &*fs_ptr;
             let file = fs.root_dir().open_file(KMD0_IMAGE).map_err(|_| ())?;
-            let mut result = Self { file: core::cell::UnsafeCell::new(file) };
+            let result = Self { file: core::cell::UnsafeCell::new(file) };
             let image_length = result.file_mut().seek(SeekFrom::End(0)).map_err(|_| ())?;
             if image_length != IMAGE_SIZE {
                 return Err(());
