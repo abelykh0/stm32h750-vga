@@ -234,3 +234,21 @@ The KMD register state is a single static instance accessed synchronously by
 the foreground CPU interpreter. It is not an ISR API and is not safe for
 concurrent calls. The write shim only queues controller work; SDMMC/FatFs
 remains a separate foreground service operation.
+
+The Qbus module also exposes scheduler-facing Rust functions:
+`service_foreground(memory, disks)` executes one queued KMD operation, and
+`pending_interrupt()` samples the controller's current IPL/vector request.
+The intended main-loop order is:
+
+1. Execute one bounded PDP-11 instruction slice.
+2. Service one queued KMD request in foreground (SDMMC/FatFs may block here,
+   but never in the CPU interpreter or an ISR).
+3. Sample `pending_interrupt()` and publish the returned IPL/vector to
+   `pdp11_embedded_set_interrupt()`; clear the CPU-side sample when it
+   returns `None`.
+4. Repeat without delaying or changing LTDC/DMA2D interrupt cadence.
+
+The interrupt must be republished after each slice while KMD remains
+interrupt-pending, because the CPU bridge acknowledges the published sample
+when it obtains the vector. These scheduler functions are prepared but are
+not called from `main.rs` yet; CPU execution and its C symbols are not linked.
