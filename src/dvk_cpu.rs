@@ -162,8 +162,8 @@ pub(crate) fn run_kmd_command_handshake_smoke_test() -> bool {
         KMD_CONTROL_VIRTUAL,
         0o13700, // MOV @#0172140,R0: expect TR
         KMD_CONTROL_VIRTUAL,
-        0o12737, // MOV #0,@#0172142: provide parameter-block address
-        0,
+        0o12737, // MOV #0100,@#0172142: provide parameter-block address
+        0o00100,
         KMD_DATA_VIRTUAL,
         0o13701, // MOV @#0172140,R1: TR must be cleared; DONE remains clear
         KMD_CONTROL_VIRTUAL,
@@ -191,6 +191,55 @@ pub(crate) fn run_kmd_command_handshake_smoke_test() -> bool {
             && pdp11_embedded_get_register(2, &mut r2) == 1
             && r0 == 0o200
             && r1 == 0
-            && r2 == 0
+            && r2 == 0o100
     }
+}
+
+
+/// Complete the queued READ command against a deterministic in-memory disk.
+/// This exercises KMD parameter decoding, sector transfer, and DONE/ERR status
+/// without initializing or accessing the physical SD card.
+pub(crate) fn run_kmd_service_smoke_test() -> bool {
+    struct TestDisk;
+
+    impl crate::dvk_kmd::KmdDisk for TestDisk {
+        fn read_sector(
+            &self,
+            unit: u8,
+            sector: u16,
+            buffer: &mut [u8; 512],
+        ) -> Result<(), ()> {
+            if unit != 0 || sector != 0 {
+                return Err(());
+            }
+            for (index, byte) in buffer.iter_mut().enumerate() {
+                *byte = index as u8;
+            }
+            Ok(())
+        }
+    }
+
+    // KMD parameter block at 0100: unit/head=0, DMA=0200, CHS=(0,0,1),
+    // word count=256 (one 512-byte sector).
+    let ram = core::ptr::addr_of_mut!(crate::dvk_cpu_ram::pdp11_embedded_ram)
+        .cast::<u16>();
+    let parameters = [0u16, 0o200, 1, 256];
+    for (index, value) in parameters.iter().enumerate() {
+        // SAFETY: the startup smoke test exclusively owns guest RAM.
+        unsafe { core::ptr::write_volatile(ram.add((0o100usize / 2) + index), *value) };
+    }
+
+    // The preceding guest handshake has queued this command in the live Qbus.
+    let mut memory = crate::dvk_cpu_memory::CpuPhysicalMemory;
+    crate::dvk_qbus::service_foreground(&mut memory, &TestDisk);
+
+    let mut control = 0i32;
+    crate::dvk_qbus::iopageR(
+        &mut control,
+        crate::dvk_qbus::DVK2_KMD_BASE,
+        crate::dvk_qbus::ACCESS_READ,
+    ) == 0
+        && control == 0o40
+        && memory.read_word(0o200) == Some(0x0100)
+        && memory.read_word(0o376) == Some(0xFFFE)
 }
