@@ -51,6 +51,14 @@ pub struct Terminal {
     // KOI-7 SO/SI selects the Russian N1 or Latin N0 output set.
     koi7_russian: bool,
     cursor_saved: text::TextCell,
+    recent_bytes: [u8; 8],
+    recent_head: usize,
+    recent_len: usize,
+    last_escape: [u8; 4],
+    last_escape_len: usize,
+    escape_count: u32,
+    cursor_hide_count: u32,
+    cursor_show_count: u32,
 }
 
 impl Terminal {
@@ -67,6 +75,14 @@ impl Terminal {
             cursor_visible: true,
             koi7_russian: false,
             cursor_saved: text::TextCell { character: b' ', foreground: FG, background: BG },
+            recent_bytes: [0; 8],
+            recent_head: 0,
+            recent_len: 0,
+            last_escape: [0; 4],
+            last_escape_len: 0,
+            escape_count: 0,
+            cursor_hide_count: 0,
+            cursor_show_count: 0,
         };
         terminal.draw_frame();
         terminal.clear_and_home();
@@ -77,14 +93,19 @@ impl Terminal {
     /// Feed a byte from the emulated console output register.
     #[inline]
     pub fn write_byte(&mut self, byte: u8) {
+        self.recent_bytes[self.recent_head] = byte;
+        self.recent_head = (self.recent_head + 1) % self.recent_bytes.len();
+        self.recent_len = (self.recent_len + 1).min(self.recent_bytes.len());
         self.erase_cursor();
         match self.parser {
             ParserState::AddressRow => {
+                self.append_escape_byte(byte);
                 self.parser = ParserState::AddressColumn {
                     row: decode_coordinate(byte, ROWS),
                 };
             }
             ParserState::AddressColumn { row } => {
+                self.append_escape_byte(byte);
                 self.parser = ParserState::Normal;
                 let col = decode_coordinate(byte, COLS);
                 if row < ROWS && col < COLS {
@@ -93,18 +114,23 @@ impl Terminal {
                 }
             }
             ParserState::Escape => {
+                self.append_escape_byte(byte);
                 self.parser = ParserState::Normal;
                 self.process_escape(byte);
             }
             ParserState::NativeEscape => {
+                self.append_escape_byte(byte);
                 self.parser = ParserState::Normal;
                 match byte {
-                    b'e' => self.cursor_visible = true,
-                    b'f' => self.cursor_visible = false,
+                    b'e' => { self.cursor_visible = true; self.cursor_show_count = self.cursor_show_count.saturating_add(1); }
+                    b'f' => { self.cursor_visible = false; self.cursor_hide_count = self.cursor_hide_count.saturating_add(1); }
                     _ => {}
                 }
             }
-            ParserState::Normal => self.process_normal(byte),
+            ParserState::Normal => {
+                if byte == 0x1B { self.begin_escape(); }
+                self.process_normal(byte)
+            },
         }
         self.draw_cursor();
     }
@@ -121,6 +147,40 @@ impl Terminal {
     #[inline]
     pub fn cursor(&self) -> (usize, usize) {
         (self.row, self.col)
+    }
+
+    /// Snapshot data for the temporary on-screen terminal-protocol diagnostic.
+    pub fn diagnostic_recent_byte(&self, age: usize) -> u8 {
+        if age >= self.recent_len { return 0; }
+        let index = (self.recent_head + self.recent_bytes.len() - 1 - age) % self.recent_bytes.len();
+        self.recent_bytes[index]
+    }
+
+    pub fn diagnostic_recent_len(&self) -> usize { self.recent_len }
+    pub fn diagnostic_escape_byte(&self, index: usize) -> u8 {
+        if index < self.last_escape_len { self.last_escape[index] } else { 0 }
+    }
+    pub fn diagnostic_escape_len(&self) -> usize { self.last_escape_len }
+    pub fn diagnostic_escape_count(&self) -> u32 { self.escape_count }
+    pub fn diagnostic_cursor_hide_count(&self) -> u32 { self.cursor_hide_count }
+    pub fn diagnostic_cursor_show_count(&self) -> u32 { self.cursor_show_count }
+    pub fn diagnostic_cursor_visible(&self) -> bool { self.cursor_visible }
+    pub fn diagnostic_mode(&self) -> u8 {
+        match self.mode { TerminalMode::Vt52 => b'V', TerminalMode::Native15Ie => b'N' }
+    }
+
+    fn begin_escape(&mut self) {
+        self.last_escape = [0; 4];
+        self.last_escape[0] = 0x1B;
+        self.last_escape_len = 1;
+        self.escape_count = self.escape_count.saturating_add(1);
+    }
+
+    fn append_escape_byte(&mut self, byte: u8) {
+        if self.last_escape_len < self.last_escape.len() {
+            self.last_escape[self.last_escape_len] = byte;
+            self.last_escape_len += 1;
+        }
     }
 
     fn erase_cursor(&mut self) {
@@ -217,8 +277,8 @@ impl Terminal {
             b'J' => self.erase_to_end_of_screen(),
             b'K' => self.erase_to_end_of_line(),
             b'Y' => self.parser = ParserState::AddressRow,
-            b'e' => self.cursor_visible = true,  // VT52 cursor on
-            b'f' => self.cursor_visible = false, // VT52 cursor off
+            b'e' => { self.cursor_visible = true; self.cursor_show_count = self.cursor_show_count.saturating_add(1); }  // VT52 cursor on
+            b'f' => { self.cursor_visible = false; self.cursor_hide_count = self.cursor_hide_count.saturating_add(1); } // VT52 cursor off
             _ => {}
         }
     }
