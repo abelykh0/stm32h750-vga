@@ -369,7 +369,7 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
     const TARGET_INSTRUCTIONS_PER_SECOND: u32 = 3_000_000;
     const CORE_CLOCK_HZ: u32 = 480_000_000;
     const SLICE_CYCLES: u32 =
-        CORE_CLOCK_HZ * SLICE_INSTRUCTIONS / TARGET_INSTRUCTIONS_PER_SECOND;
+        CORE_CLOCK_HZ / TARGET_INSTRUCTIONS_PER_SECOND * SLICE_INSTRUCTIONS;
     let mut next_slice_deadline = cortex_m::peripheral::DWT::cycle_count();
 
     loop {
@@ -381,8 +381,8 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
             // instead of running catch-up slices and producing a burst.
             next_slice_deadline = now;
         } else {
-            while cortex_m::peripheral::DWT::cycle_count()
-                .wrapping_sub(next_slice_deadline) as i32 < 0
+            while (cortex_m::peripheral::DWT::cycle_count()
+                .wrapping_sub(next_slice_deadline) as i32) < 0
             {
                 core::hint::spin_loop();
             }
