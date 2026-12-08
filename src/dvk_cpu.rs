@@ -420,4 +420,11 @@ fn write_hex_diagnostic(
     put_hex(base, 35, u32::from(io_value), 4);
     put_text(base, 41, b"N:");
     put_hex(base, 43, io_writes, 8);
+    let (polls, frames, keys) = crate::ps2_keyboard::diagnostics();
+    put_text(base, 54, b"PS2:");
+    put_hex(base, 58, polls, 4);
+    put_text(base, 63, b"/");
+    put_hex(base, 64, frames, 4);
+    put_text(base, 69, b"/");
+    put_hex(base, 70, keys, 4);
 }
