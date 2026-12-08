@@ -256,6 +256,7 @@ impl Terminal {
             b'J' => self.erase_to_end_of_screen(),
             b'K' => self.erase_to_end_of_line(),
             b'Y' => self.parser = ParserState::AddressRow,
+            b'[' => self.parser = ParserState::Csi { private: false, parameter: 0 },
             b'e' => self.cursor_visible = true,  // VT52 cursor on
             b'f' => self.cursor_visible = false, // VT52 cursor off
             _ => self.capture_unknown_escape(byte),
