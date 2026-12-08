@@ -8,6 +8,15 @@
 const CR_GO: u16 = 0o000001;
 const CR_CMD_MASK: u16 = 0o000036;
 const CR_CMD_READ: u16 = 0o000000;
+const CR_CMD_WRITE: u16 = 0o000002;
+const CR_CMD_WRITE_MARK: u16 = 0o000006;
+const CR_CMD_FORMAT: u16 = 0o000014;
+const CR_CMD_FORMAT_WRITE: u16 = 0o000032;
+const CR_CMD_FORMAT_IBM: u16 = 0o000034;
+const CR_CMD_READ_STATUS: u16 = 0o000022;
+
+// ROM 092 internal error/status word: bit 0 means write-protected media.
+const STATUS_WRITE_PROTECTED: u16 = 0o000001;
 const CR_DONE: u16 = 0o000040;
 const CR_IE: u16 = 0o000100;
 const CR_TR: u16 = 0o000200;
@@ -30,6 +39,7 @@ const IMAGE_SECTORS: u32 = CYLINDERS * HEADS * SECTORS_PER_TRACK;
 /// Read-only sector source used by the KMD controller.
 pub(crate) trait KmdDisk {
     fn read_sector(&self, unit: u8, sector: u16, buffer: &mut [u8; 512]) -> Result<(), ()>;
+    fn is_read_only(&self, unit: u8) -> bool;
 }
 
 /// Guest physical memory operations needed by the KMD controller.
@@ -51,6 +61,7 @@ pub(crate) struct Kmd {
     control: u16,
     data: u16,
     pending: Option<PendingCommand>,
+    status: u16,
 }
 
 impl Kmd {
@@ -59,6 +70,7 @@ impl Kmd {
             control: CR_DONE,
             data: 0,
             pending: None,
+            status: 0,
         }
     }
 
@@ -66,6 +78,7 @@ impl Kmd {
         self.control = CR_DONE;
         self.data = 0;
         self.pending = None;
+        self.status = 0;
     }
 
     /// Read a register in the controller's four-byte Qbus I/O window.
@@ -109,7 +122,8 @@ impl Kmd {
     }
 
     /// Execute one queued command from foreground context.
-    /// Only READ (command 0) is supported; all other commands complete with ERR.
+    /// READ (0) and READ ERROR STATUS (9) are supported. Writes remain
+    /// rejected, but ROM 092's write-protect status is reported accurately.
     pub(crate) fn service<M: KmdMemory, D: KmdDisk>(
         &mut self,
         memory: &mut M,
@@ -119,10 +133,27 @@ impl Kmd {
             return;
         };
 
-        let success = if command.control & CR_CMD_MASK == CR_CMD_READ {
-            self.service_read(memory, disks, command)
-        } else {
-            false
+        let command_code = command.control & CR_CMD_MASK;
+        let success = match command_code {
+            CR_CMD_READ => {
+                self.status = 0;
+                self.service_read(memory, disks, command)
+            }
+            CR_CMD_READ_STATUS => {
+                // ROM 092 command 11 (host KMD command 9) returns its
+                // internal error/status word in the data register.
+                self.data = self.status;
+                true
+            }
+            CR_CMD_WRITE | CR_CMD_WRITE_MARK | CR_CMD_FORMAT
+            | CR_CMD_FORMAT_WRITE | CR_CMD_FORMAT_IBM => {
+                self.status = 0;
+                self.service_write_rejected(memory, disks, command)
+            }
+            _ => {
+                self.status = 0;
+                false
+            }
         };
 
         self.control |= CR_DONE;
@@ -131,6 +162,29 @@ impl Kmd {
         } else {
             self.control |= CR_ERR;
         }
+    }
+
+    fn service_write_rejected<M: KmdMemory, D: KmdDisk>(
+        &mut self,
+        memory: &M,
+        disks: &D,
+        command: PendingCommand,
+    ) -> bool {
+        // The command parameter block starts with the drive selector in the
+        // low two bits. Only report WPR when the selected image's FAT entry
+        // actually carries the READ_ONLY attribute.
+        let pa = command.parameter_address;
+        if pa & 1 != 0 || pa.checked_add(2).is_none() || pa + 2 > memory.byte_len() {
+            return false;
+        }
+        let Some(param0) = memory.read_word(pa) else {
+            return false;
+        };
+        let unit = (param0 & 0x0003) as u8;
+        if disks.is_read_only(unit) {
+            self.status |= STATUS_WRITE_PROTECTED;
+        }
+        false
     }
 
     fn service_read<M: KmdMemory, D: KmdDisk>(
