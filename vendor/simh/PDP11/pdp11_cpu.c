@@ -330,6 +330,7 @@ int32 last_pa;                                          /* pa from ReadMW/ReadMB
 int32 saved_sim_interval;                               /* saved at inst start */
 #if defined (PDP11_EMBEDDED)
 int32 sim_interval = 0;                                 /* bounded CPU slice */
+volatile int32 pdp11_embedded_abort_reason = 0;
 #endif
 t_stat reason;                                          /* stop reason */
 
@@ -882,6 +883,10 @@ reason = 0;
 */
 
 abortval = setjmp (save_env);                           /* set abort hdlr */
+#if defined (PDP11_EMBEDDED)
+if (abortval != 0)
+    abortval = pdp11_embedded_abort_reason;
+#endif
 if (abortval == ABRT_BKPT) {
     /* Breakpoint encountered.  */
     reason = STOP_IBKPT;
