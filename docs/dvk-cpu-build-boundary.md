@@ -176,3 +176,21 @@ run is needed to verify all target headers, the `setjmp/longjmp` implementation,
 ABI widths, and linker symbols. In particular, the CPU's use of
 `setjmp/longjmp` remains an open target-runtime dependency; it has not been
 proven available or linked on this Cortex-M firmware target.
+
+
+## Cargo C compilation hook added
+
+`Cargo.toml` now declares the `cc` crate as a build dependency, and
+`build.rs` compiles only `vendor/simh/PDP11/pdp11_cpu.c` with
+`PDP11_EMBEDDED` defined and the two SIMH include directories. It tracks the
+CPU source, model/header files, and embedded compatibility/memory include
+fragments for rebuilds. The hosted I/O library and other SIMH translation
+units are intentionally not compiled.
+
+This enables the first real compiler pass when the firmware is built with its
+configured `thumbv7em-none-eabihf` target and an appropriate ARM C toolchain.
+No local firmware build has been run in this environment, and Cargo.lock has
+not been regenerated here. The next validation is a normal Cargo build on the
+project toolchain; resolve the first compiler/linker diagnostic without
+adding unrelated SIMH sources. The CPU is still not instantiated or called by
+`main.rs`.
