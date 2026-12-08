@@ -79,7 +79,7 @@ fn main() -> ! {
     let status_color = if pdp_test_passed { 0xFFFF } else { 0xF800 };
     for (column, character) in status.iter().copied().enumerate() {
         text::set_cell(
-            2 * text::TEXT_COLUMNS + column,
+            3 * text::TEXT_COLUMNS + column,
             character,
             status_color,
             0x001F,
