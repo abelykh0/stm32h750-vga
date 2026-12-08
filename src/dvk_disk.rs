@@ -169,10 +169,18 @@ impl FatSeek for SdCardStream {
 
 type FatFileSystem =
     fatfs::FileSystem<SdCardStream, fatfs::DefaultTimeProvider, ImageNameConverter>;
+type KmdFile = fatfs::File<'static, SdCardStream, fatfs::DefaultTimeProvider, ImageNameConverter>;
 
-/// Mounted FAT volume and read-only KMD image access.
+// Keep the FAT volume at a stable address for the lifetime of the firmware.
+// The open KMD File below borrows this filesystem and is retained for the
+// entire emulator session. Mount is intentionally a one-time operation.
+static mut FILESYSTEM: core::mem::MaybeUninit<FatFileSystem> =
+    core::mem::MaybeUninit::uninit();
+static mut FILESYSTEM_MOUNTED: bool = false;
+
+/// Mounted FAT volume and one persistent read-only KMD image handle.
 pub(crate) struct DiskImages {
-    filesystem: FatFileSystem,
+    file: core::cell::UnsafeCell<KmdFile>,
 }
 
 impl DiskImages {
@@ -180,24 +188,45 @@ impl DiskImages {
     pub(crate) fn mount(
         sdmmc: Sdmmc<pac::SDMMC1, SdCard>,
     ) -> Result<Self, ()> {
-        let stream = SdCardStream::new(sdmmc);
-        let filesystem = fatfs::FileSystem::new(
-            stream,
-            fatfs::FsOptions::new().oem_cp_converter(ImageNameConverter),
-        ).map_err(|_| ())?;
-        Ok(Self { filesystem })
+        // SAFETY: the firmware mounts this volume exactly once, before the
+        // emulator starts. Keeping it in static storage gives the retained
+        // File handle a stable 'static borrow; it is never moved or unmounted.
+        unsafe {
+            if *core::ptr::addr_of!(FILESYSTEM_MOUNTED) {
+                return Err(());
+            }
+            let stream = SdCardStream::new(sdmmc);
+            let filesystem = fatfs::FileSystem::new(
+                stream,
+                fatfs::FsOptions::new().oem_cp_converter(ImageNameConverter),
+            ).map_err(|_| ())?;
+            let fs_ptr = core::ptr::addr_of_mut!(FILESYSTEM).cast::<FatFileSystem>();
+            fs_ptr.write(filesystem);
+            let fs: &'static FatFileSystem = &*fs_ptr;
+            let file = fs.root_dir().open_file(KMD0_IMAGE).map_err(|_| ())?;
+            let mut result = Self { file: core::cell::UnsafeCell::new(file) };
+            let image_length = result.file_mut().seek(SeekFrom::End(0)).map_err(|_| ())?;
+            if image_length != IMAGE_SIZE {
+                return Err(());
+            }
+            *core::ptr::addr_of_mut!(FILESYSTEM_MOUNTED) = true;
+            Ok(result)
+        }
     }
 
     /// Verify that the root directory contains the expected 800 KB KMD image.
     /// This checks metadata and file length only; no image data sector is read.
     pub(crate) fn validate_kmd0(&self) -> Result<(), ()> {
-        let mut file = self.filesystem.root_dir().open_file(KMD0_IMAGE).map_err(|_| ())?;
-        let image_length = file.seek(SeekFrom::End(0)).map_err(|_| ())?;
-        if image_length == IMAGE_SIZE {
-            Ok(())
-        } else {
-            Err(())
-        }
+        let image_length = self.file_mut().seek(SeekFrom::End(0)).map_err(|_| ())?;
+        if image_length == IMAGE_SIZE { Ok(()) } else { Err(()) }
+    }
+
+    /// Access the retained file handle. All disk service is serialized in the
+    /// foreground emulator loop; no ISR or concurrent caller may access it.
+    fn file_mut(&self) -> &mut KmdFile {
+        // SAFETY: DiskImages is used by the single foreground CPU/device loop.
+        // KMD storage service is never called from an interrupt or another task.
+        unsafe { &mut *self.file.get() }
     }
 
     /// Read one 512-byte sector from KMD unit 0.
@@ -212,12 +241,7 @@ impl DiskImages {
             return Err(());
         }
 
-        let mut file = self.filesystem.root_dir().open_file(KMD0_IMAGE).map_err(|_| ())?;
-        let image_length = file.seek(SeekFrom::End(0)).map_err(|_| ())?;
-        if image_length != IMAGE_SIZE {
-            return Err(());
-        }
-
+        let file = self.file_mut();
         file.seek(SeekFrom::Start(u64::from(sector) * SECTOR_SIZE as u64))
             .map_err(|_| ())?;
         let count = file.read(buffer).map_err(|_| ())?;
