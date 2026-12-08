@@ -4,9 +4,6 @@
 mod board;
 mod ltdc;
 mod text;
-mod dvk_terminal;
-mod dvk_cpu_ram;
-mod dvk_cpu;
 mod renderer;
 mod font_data;
 mod demo;
