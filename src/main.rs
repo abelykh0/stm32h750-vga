@@ -16,6 +16,7 @@ mod dvk_kmd;
 mod dvk_qbus;
 mod dvk_disk;
 mod dvk_terminal;
+mod ps2_keyboard;
 #[cfg(feature = "cpu-measurement")]
 mod cpu;
 
@@ -70,6 +71,10 @@ fn main() -> ! {
         &mut core.NVIC,
     );
 
+
+    // PS/2 keyboard uses PB15 (CLK) and PB14 (DATA), matching the files branch.
+    // It is polled in the foreground; no additional interrupt or timer is used.
+    ps2_keyboard::init();
 
     // Run the bounded PDP-11 instruction test only after video is active.
     // Guest RAM is reserved in SRAM1; KMD storage is serviced from foreground context.
