@@ -6,10 +6,7 @@
 const SCPE_NXM: i32 = 64;
 
 #[unsafe(no_mangle)]
-pub extern "C" fn iopageR(data: *mut i32, _address: u32, _access: i32) -> i32 {
-    if !data.is_null() {
-        // The caller must treat this as a non-existent Qbus address.
-    }
+pub extern "C" fn iopageR(_data: *mut i32, _address: u32, _access: i32) -> i32 {
     SCPE_NXM
 }
 
