@@ -47,13 +47,13 @@ column 1). Parser state persists across calls.
 
 ## KMD controller porting notes
 
-The vendored upstream controller exposes two 16-bit registers in a four-byte
-I/O window: control register (CR) and data register (DR). Its DIB requests
-`IOBA_AUTO` and `VEC_AUTO`, so the Qbus autoconfigurator assigns the actual
-register base and interrupt vector; neither should be hard-coded in the
-firmware. The interrupt class is fixed by the upstream definitions at IPL 5,
-source slot 28 (`IVCL(KMD) = 0274`); this is an interrupt-priority class, not
-the actual vector address. The command parameter
+The vendored generic controller exposes two 16-bit registers in a four-byte
+I/O window: control register (CR) and data register (DR). Its generic DIB
+requests `IOBA_AUTO` and `VEC_AUTO`, but the DVK-specific SIMH implementation
+uses a fixed map: `IOBA_KMD = IOPAGEBASE + 012140`, `VEC_KMD = 0170`, IPL 5.
+The firmware uses that DVK-specific map: absolute physical base `017772140`,
+CR at offset 0 and DR at offset 2. The generic vendored SIMH interrupt slot
+number is not reused by the embedded single-source bridge. The command parameter
 block is in guest memory at the physical address formed from DR and the CR
 address-extension bits. Its four words describe unit/head, DMA address, CHS,
 and transfer length. Data moves between the emulated 56 KB memory and the
@@ -76,12 +76,11 @@ bounds, and the complete byte transfer range, including a partial final sector, 
 ERR. The memory interface is deliberately abstract until the PDP-11 core's
 physical-memory implementation is integrated.
 
-The CPU integration still needs to dispatch the auto-assigned KMD Qbus register
+The CPU integration still needs to dispatch the fixed KMD Qbus register
 window to these accessors, call `service` between instruction batches, and
-translate `interrupt_requested()` into a level-5 request using the
-autoconfigured vector. The source slot and priority class are recorded in
-`src/dvk_kmd.rs`; the actual vector must come from the embedded Qbus
-configuration rather than from the class constant.
+translate the KMD request into IPL 5 / vector `0170` through the embedded
+interrupt bridge. Do not call FatFs from an ISR or from inside the instruction
+interpreter.
 Do not call FatFs from an ISR or from inside the instruction interpreter.
 
 ## CPU boundary
@@ -114,9 +113,11 @@ plane only after its dependencies have been mapped.
   from `main.rs` or connected to the emulated console.
 - Native terminal parser is present as an isolated Rust module, not yet
   enabled from `main.rs` or connected to the emulated console output device.
-- The read-only KMD register model is present in `src/dvk_kmd.rs`; READ
-  requests are queued and serviced against the FatFs sector API using an
-  abstract guest-memory trait. It is not yet connected to a concrete PDP-11
-  memory implementation, Qbus dispatch, or CPU interrupt controller. WRITE
-  and other commands intentionally return ERR.
+- The read-only KMD register model and configurable Qbus dispatcher are present
+  in `src/dvk_kmd.rs` and `src/dvk_qbus.rs`. The DVK-2 base/vector are fixed
+  from the DVK-specific SIMH map. READ requests are queued and serviced against
+  the FatFs sector API using the guest-memory trait; the concrete C memory
+  bridge exists but cannot link until the CPU C translation unit is compiled.
+  Qbus dispatch, foreground service, and interrupt publication are not yet
+  wired into the CPU loop. WRITE and other commands intentionally return ERR.
 - The PDP-11 CPU source is vendored but not compiled by Cargo.
