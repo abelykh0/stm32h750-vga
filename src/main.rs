@@ -56,13 +56,12 @@ fn main() -> ! {
     cpu::calibrate();
 
     // VGA scheduling and text updates remain entirely interrupt-driven.
-    let (_led, _sdmmc) = ltdc::init(
+    let _led = ltdc::init(
         dp.GPIOA,
         dp.GPIOB,
         dp.GPIOC,
         dp.GPIOD,
         dp.GPIOE,
-        dp.SDMMC1,
         dp.LTDC,
         ccdr,
         rtc_ready,
@@ -88,9 +87,7 @@ fn main() -> ! {
             && guest_qbus_read_passed && guest_qbus_write_passed
             && kmd_handshake_passed;
 
-    // Isolation stage: SDMMC1 and card initialization are enabled in ltdc::init(),
-    // but do not mount FatFs or perform any filesystem/file I/O yet.
-    let _ = _sdmmc;
+    // SDMMC is fully disabled for this video-isolation test.
     let status: &[u8] = if pdp_core_passed {
         b"PDP CORE PASS - SDMMC INIT ONLY"
     } else {
