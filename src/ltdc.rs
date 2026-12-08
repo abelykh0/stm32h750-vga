@@ -234,11 +234,13 @@ pub fn init(
     let sd_d2 = gpioc.pc10.into_alternate().internal_pull_up(true).speed(Speed::VeryHigh);
     let sd_d3 = gpioc.pc11.into_alternate().internal_pull_up(true).speed(Speed::VeryHigh);
     // Construct only; do not initialize the card or perform SDMMC transfers yet.
-    let _sdmmc: Sdmmc<_, SdCard> = sdmmc_peripheral.sdmmc(
+    let mut sdmmc: Sdmmc<_, SdCard> = sdmmc_peripheral.sdmmc(
         (sd_clk, sd_cmd, sd_d0, sd_d1, sd_d2, sd_d3),
         ccdr.peripheral.SDMMC1,
         &ccdr.clocks,
     );
+    // Match the files branch card-initialization clock; no filesystem access yet.
+    let _card_init = sdmmc.init(10.MHz());
 
     // PE3 is the board LED
     let led = gpioe.pe3.into_push_pull_output();
