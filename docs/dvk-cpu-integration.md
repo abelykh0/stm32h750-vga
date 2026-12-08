@@ -1,0 +1,85 @@
+# DVK PDP-11 CPU integration seam
+
+This note records the concrete boundary found in the vendored upstream
+`vendor/simh/PDP11/pdp11_cpu.c`. The instruction decode and execution body
+should remain upstream code. The embedded port should replace the simulator
+services around it, not rewrite the PDP-11 opcodes.
+
+## Execution loop
+
+The interpreter entry point is `sim_instr()`, not `cpu_ex()`. Its main loop:
+
+1. Restores the architectural state from the SIMH globals (`saved_PC`,
+   `REGFILE`, `STACKFILE`, `PSW`, and the active register aliases).
+2. Calls `build_dib_tab()` to construct the hosted Qbus device dispatch.
+3. Enters `while (reason == 0)`, checks asynchronous events and
+   `sim_interval`, then fetches and executes instructions.
+4. Decrements `sim_interval` once per executed instruction.
+5. When `sim_interval <= 0`, saves the architectural state, calls
+   `sim_process_event()`, restores the state, and continues.
+6. On exit, saves the architectural state back to the SIMH globals.
+
+This is a useful slice boundary. A small embedded-only change at the
+`sim_interval` expiration point can save state and yield to the firmware
+foreground scheduler. The scheduler can then poll PS/2, service a pending KMD
+read through FatFs, feed terminal output, and update the next instruction
+budget. The next slice restores the saved CPU state. No opcode implementation
+needs to change for bounded execution.
+
+Do not call the SDMMC/FatFs service from `sim_process_event` if that path can
+also be reached from an interrupt. The embedded yield callback must execute
+only in the foreground. It must not mask interrupts or change LTDC/DMA2D
+priorities.
+
+## Memory and DMA
+
+The CPU exports `uint16 *M`, the physical memory array. The memory access
+macros `RdMemW/B` and `WrMemW/B` index it using physical byte addresses.
+The CPU's `PReadW/PReadB/PWriteW/PWriteB` functions first test
+`ADDR_IS_MEM(pa)`; otherwise they dispatch into the Qbus I/O page.
+
+KMD DMA is not a virtual CPU memory access. It must use the physical memory
+array and the configured physical memory size, without calling `relocR` or
+`relocW`. A narrow C bridge can expose checked physical word reads and byte
+writes over `M` to the Rust `KmdMemory` implementation. The bridge must
+check the full byte range before copying and must not expose the raw pointer to
+untrusted Rust code.
+
+The configured DVK-2 memory size is 56 KB. The embedded memory bridge should
+report the actual configured byte count, not the maximum address width of the
+PDP-11 architecture.
+
+## Qbus dispatch and interrupts
+
+The CPU source calls external `iopageR()` and `iopageW()` functions for
+physical I/O-page accesses. These are the natural insertion points for a small
+firmware dispatcher that routes the KMD's four-byte register window and later
+the console registers. It is not necessary to bring in the complete SIMH
+device table or hosted auto-configuration framework.
+
+Upstream KMD uses `IOBA_AUTO` and `VEC_AUTO`, so its actual Qbus base and
+interrupt vector are assigned by SIMH auto-configuration. The upstream KMD
+interrupt class is IPL 5, source slot 28 (`IVCL(KMD) = 0274`). The class is
+not the vector address. The firmware port must choose and document a stable
+embedded KMD base/vector consistent with the DVK-2 Qbus map, then use that
+same vector for the interrupt acknowledge path.
+
+The CPU source also calls `calc_ints()` and `get_vector()` to select
+interrupts. These functions depend on SIMH's device interrupt tables. For the
+embedded port, retain the CPU's architectural trap/interrupt entry sequence
+but replace the request selection with a small platform interrupt interface
+that supplies the pending level and vector. KMD's request remains level
+sensitive: it is asserted while both IE and DONE are set.
+
+## Hosted dependencies still to isolate
+
+`sim_instr()` currently depends on SIMH facilities outside the instruction
+engine, including `build_dib_tab`, `sim_process_event`, breakpoint checks,
+history support, and the hosted interrupt selection functions. Some of these
+can be compiled out for firmware; the memory, I/O dispatch, and interrupt
+interfaces need embedded replacements.
+
+The source is not yet compiled by Cargo. Do not add a broad SIMH SCP port or
+copy the complete host-side device table just to get the interpreter building.
+First isolate the event-yield, physical-memory, Qbus I/O, and interrupt seams;
+then add the C build and resolve remaining compile-time dependencies.
