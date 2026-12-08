@@ -37,6 +37,7 @@ enum ParserState {
     Escape,
     AddressRow,
     AddressColumn { row: usize },
+    NativeEscape,
 }
 
 /// Parser and cursor state for one emulated DVK terminal.
@@ -50,9 +51,6 @@ pub struct Terminal {
     // KOI-7 SO/SI selects the Russian N1 or Latin N0 output set.
     koi7_russian: bool,
     cursor_saved: text::TextCell,
-    output_trace: [u8; 128],
-    output_trace_head: usize,
-    output_trace_len: usize,
 }
 
 impl Terminal {
@@ -69,9 +67,6 @@ impl Terminal {
             cursor_visible: true,
             koi7_russian: false,
             cursor_saved: text::TextCell { character: b' ', foreground: FG, background: BG },
-            output_trace: [0; 128],
-            output_trace_head: 0,
-            output_trace_len: 0,
         };
         terminal.draw_frame();
         terminal.clear_and_home();
@@ -104,6 +99,14 @@ impl Terminal {
                 self.parser = ParserState::Normal;
                 self.process_escape(byte);
             }
+            ParserState::NativeEscape => {
+                self.parser = ParserState::Normal;
+                match byte {
+                    b'e' => self.cursor_visible = true,
+                    b'f' => self.cursor_visible = false,
+                    _ => {}
+                }
+            }
             ParserState::Normal => self.process_normal(byte),
         }
         self.draw_cursor();
@@ -121,18 +124,6 @@ impl Terminal {
     #[inline]
     pub fn cursor(&self) -> (usize, usize) {
         (self.row, self.col)
-    }
-
-    /// Number of bytes currently retained in the rolling output trace.
-    #[inline]
-    pub fn output_trace_len(&self) -> usize { self.output_trace_len }
-
-    /// Return a captured byte by age, where zero is the newest byte.
-    #[inline]
-    pub fn output_trace_byte(&self, age: usize) -> u8 {
-        if age >= self.output_trace_len { return 0; }
-        let index = (self.output_trace_head + self.output_trace.len() - 1 - age) % self.output_trace.len();
-        self.output_trace[index]
     }
 
     fn erase_cursor(&mut self) {
@@ -183,6 +174,7 @@ impl Terminal {
             } // Beginning of next line
             0x16 => self.scroll_down(),
             0x17 => self.mode = TerminalMode::Vt52,
+            0x1B => self.parser = ParserState::NativeEscape,
             0x19 => self.col = (self.col + 1).min(COLS - 1),
             0x1A => self.col = self.col.saturating_sub(1),
             0x1C => self.row = self.row.saturating_sub(1),
