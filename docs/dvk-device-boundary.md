@@ -20,11 +20,13 @@ guest-visible device semantics. Disk reads and writes must run in foreground
 service code, not in an interrupt handler.
 
 The `files` branch contains an SDMMC1/FatFs file browser using `starry-fatfs`
-and an `SdCardStream`, but that stream is explicitly read-only and the browser
-is UI-specific. It was not copied to `dvk`, in accordance with the request to
-bring over only the PS/2 keyboard implementation from that branch. Reuse the
-SDMMC transport and FatFs approach when building the disk backend, but implement
-writable image-file access independently of the browser UI.
+and an `SdCardStream`. The browser UI was not copied. The SDMMC block transport
+and read-only FatFs stream were adapted into `src/dvk_disk.rs`; SDMMC1 is
+initialized as a four-bit bus at 10 MHz, matching the known working setup from
+that branch. The first disk-image stage is intentionally read-only: KMD unit 0
+opens the root-level `MY80_System.DSK`, validates its exact 800 KB size, and
+reads 512-byte sectors. Units 1–3 have no image mapping yet. The FatFs write
+operation is rejected, and no format or image-modification path is exposed.
 
 The keyboard and terminal are the two directions of the emulated console
 device. PS/2 scan codes must be translated to console input bytes before they
@@ -87,5 +89,7 @@ plane only after its dependencies have been mapped.
   enabled from `main.rs` or connected to the emulated console output device.
 - Upstream `pdp11_kmd.c` is vendored as a reference; it uses hosted file I/O,
   has unimplemented commands and event handling, and is not the target driver.
-  Its KMD register semantics must be reimplemented against FatFs.
+  The read-only FatFs image backend is mounted from `main.rs`, but is not yet
+  connected to KMD registers or DMA. KMD register semantics still need to be
+  reimplemented against the sector-read API.
 - The PDP-11 CPU source is vendored but not compiled by Cargo.
