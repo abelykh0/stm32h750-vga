@@ -136,10 +136,6 @@ impl Qbus {
                     | if self.tto_interrupt_enable { DL11_XCSR_IE } else { 0 },
             );
         }
-        if address == DL11_RCSR {
-            self.rti_interrupt_enable = (value & DL11_RCSR_IE) != 0;
-            return true;
-        }
         if address == DL11_XBUF {
             return Some(0);
         }
@@ -156,6 +152,10 @@ impl Qbus {
     pub(crate) fn write(&mut self, address: u32, value: u16, access: i32) -> bool {
         if access != ACCESS_WRITE && access != ACCESS_WRITE_BYTE {
             return false;
+        }
+        if address == DL11_RCSR {
+            self.rti_interrupt_enable = (value & DL11_RCSR_IE) != 0;
+            return true;
         }
         if address == DL11_XBUF {
             let next = (self.console_head + 1) & CONSOLE_QUEUE_MASK;
