@@ -57,8 +57,6 @@ pub struct Terminal {
     last_escape: [u8; 4],
     last_escape_len: usize,
     escape_count: u32,
-    cursor_hide_count: u32,
-    cursor_show_count: u32,
 }
 
 impl Terminal {
@@ -81,8 +79,6 @@ impl Terminal {
             last_escape: [0; 4],
             last_escape_len: 0,
             escape_count: 0,
-            cursor_hide_count: 0,
-            cursor_show_count: 0,
         };
         terminal.draw_frame();
         terminal.clear_and_home();
@@ -122,8 +118,8 @@ impl Terminal {
                 self.append_escape_byte(byte);
                 self.parser = ParserState::Normal;
                 match byte {
-                    b'e' => { self.cursor_visible = true; self.cursor_show_count = self.cursor_show_count.saturating_add(1); }
-                    b'f' => { self.cursor_visible = false; self.cursor_hide_count = self.cursor_hide_count.saturating_add(1); }
+                    b'e' => self.cursor_visible = true,
+                    b'f' => self.cursor_visible = false,
                     _ => {}
                 }
             }
@@ -162,9 +158,6 @@ impl Terminal {
     }
     pub fn diagnostic_escape_len(&self) -> usize { self.last_escape_len }
     pub fn diagnostic_escape_count(&self) -> u32 { self.escape_count }
-    pub fn diagnostic_cursor_hide_count(&self) -> u32 { self.cursor_hide_count }
-    pub fn diagnostic_cursor_show_count(&self) -> u32 { self.cursor_show_count }
-    pub fn diagnostic_cursor_visible(&self) -> bool { self.cursor_visible }
     pub fn diagnostic_mode(&self) -> u8 {
         match self.mode { TerminalMode::Vt52 => b'V', TerminalMode::Native15Ie => b'N' }
     }
@@ -277,8 +270,8 @@ impl Terminal {
             b'J' => self.erase_to_end_of_screen(),
             b'K' => self.erase_to_end_of_line(),
             b'Y' => self.parser = ParserState::AddressRow,
-            b'e' => { self.cursor_visible = true; self.cursor_show_count = self.cursor_show_count.saturating_add(1); }  // VT52 cursor on
-            b'f' => { self.cursor_visible = false; self.cursor_hide_count = self.cursor_hide_count.saturating_add(1); } // VT52 cursor off
+            b'e' => self.cursor_visible = true,  // VT52 cursor on
+            b'f' => self.cursor_visible = false, // VT52 cursor off
             _ => {}
         }
     }
