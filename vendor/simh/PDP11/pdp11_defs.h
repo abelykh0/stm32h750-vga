@@ -841,24 +841,25 @@ typedef struct pdp_dib DIB;
 #define PC R[7]
 
 /* Codes for breakpoint support */
+#if !defined (PDP11_EMBEDDED)
 #define BPT_PCVIR SWMASK('E')
 #define BPT_PCPHY SWMASK('P')
 #define BPT_RDVIR SWMASK('R')
 #define BPT_RDPHY SWMASK('S')
 #define BPT_WRVIR SWMASK('W')
 #define BPT_WRPHY SWMASK('X')
-/* We can test for two types of breakpoints in one sim_brk_test call,
-   which is useful when checking for read or write in the
-   read-modify-write routines.  */
 #define BPT_RWVIR (BPT_RDVIR | BPT_WRVIR)
 #define BPT_RWPHY (BPT_RDPHY | BPT_WRPHY)
-/* Macros to check sim_brk_summ.  We have enough different breakpoint
-   types that checking for the specific bits before doing sim_brk_test
-   is worth the extra few instructions.  */
 #define BPT_SUMM_PC (sim_brk_summ & (BPT_PCVIR | BPT_PCPHY))
 #define BPT_SUMM_RD (sim_brk_summ & (BPT_RDVIR | BPT_RDPHY))
 #define BPT_SUMM_WR (sim_brk_summ & (BPT_WRVIR | BPT_WRPHY))
 #define BPT_SUMM_RW (sim_brk_summ & (BPT_RWVIR | BPT_RWPHY))
+#else
+#define BPT_SUMM_PC 0
+#define BPT_SUMM_RD 0
+#define BPT_SUMM_WR 0
+#define BPT_SUMM_RW 0
+#endif
 
 /* Function prototypes */
 
