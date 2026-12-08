@@ -77,9 +77,6 @@ impl Terminal {
     /// Feed a byte from the emulated console output register.
     #[inline]
     pub fn write_byte(&mut self, byte: u8) {
-        self.output_trace[self.output_trace_head] = byte;
-        self.output_trace_head = (self.output_trace_head + 1) % self.output_trace.len();
-        self.output_trace_len = (self.output_trace_len + 1).min(self.output_trace.len());
         self.erase_cursor();
         match self.parser {
             ParserState::AddressRow => {
