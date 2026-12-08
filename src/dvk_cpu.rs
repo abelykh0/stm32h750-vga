@@ -286,6 +286,34 @@ pub(crate) fn load_boot_sector<D: crate::dvk_kmd::KmdDisk>(disks: &D, unit: u8) 
     }
 }
 
+/// Poll PS/2 and enqueue translated characters for the guest DL11 receiver.
+fn service_keyboard_input() {
+    crate::ps2_keyboard::poll();
+    while let Some(key) = crate::ps2_keyboard::take_key_event() {
+        match key {
+            crate::ps2_keyboard::KEY_UP => {
+                for byte in [0x1B, b'[', b'A'] { crate::dvk_qbus::queue_console_input(byte); }
+            }
+            crate::ps2_keyboard::KEY_DOWN => {
+                for byte in [0x1B, b'[', b'B'] { crate::dvk_qbus::queue_console_input(byte); }
+            }
+            crate::ps2_keyboard::KEY_RIGHT => {
+                for byte in [0x1B, b'[', b'C'] { crate::dvk_qbus::queue_console_input(byte); }
+            }
+            crate::ps2_keyboard::KEY_LEFT => {
+                for byte in [0x1B, b'[', b'D'] { crate::dvk_qbus::queue_console_input(byte); }
+            }
+            crate::ps2_keyboard::KEY_ENTER => crate::dvk_qbus::queue_console_input(b'\\r'),
+            crate::ps2_keyboard::KEY_ESCAPE => crate::dvk_qbus::queue_console_input(0x1B),
+            byte if byte <= 0xFF => {
+                let byte = byte as u8;
+                crate::dvk_qbus::queue_console_input(if byte == b'\\n' { b'\\r' } else { byte });
+            }
+            _ => {}
+        }
+    }
+}
+
 /// Run bounded PDP-11 slices, then service storage and republish the KMD IRQ.
 /// SDMMC/FatFs access stays in this foreground loop, never in an ISR.
 pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
@@ -326,6 +354,8 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
             }
         }
 
+        service_keyboard_input();
+        crate::dvk_qbus::service_console_input();
         crate::dvk_qbus::service_foreground(&mut memory, disks);
         crate::dvk_qbus::drain_console_output(terminal);
 
