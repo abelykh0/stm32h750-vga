@@ -241,5 +241,5 @@ pub(crate) fn run_kmd_service_smoke_test() -> bool {
     ) == 0
         && control == 0o40
         && crate::dvk_kmd::KmdMemory::read_word(&memory, 0o200) == Some(0x0100)
-        && crate::dvk_kmd::KmdMemory::read_word(&memory, 0o376) == Some(0xFFFE)
+        && crate::dvk_kmd::KmdMemory::read_word(&memory, 0o1176) == Some(0xFFFE)
 }
