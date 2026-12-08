@@ -56,7 +56,7 @@ fn main() -> ! {
     cpu::calibrate();
 
     // VGA scheduling and text updates remain entirely interrupt-driven.
-    let (_led, sdmmc) = ltdc::init(
+    let (_led, mut sdmmc) = ltdc::init(
         dp.GPIOA,
         dp.GPIOB,
         dp.GPIOC,
