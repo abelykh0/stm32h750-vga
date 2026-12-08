@@ -65,6 +65,7 @@ impl Qbus {
             console_queue: [0; 256],
             console_head: 0,
             console_tail: 0,
+            console_writes: 0,
         })
     }
 
