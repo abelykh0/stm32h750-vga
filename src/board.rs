@@ -20,6 +20,8 @@ pub fn init(rcc: pac::RCC, pwr: pac::PWR, syscfg: &pac::SYSCFG) -> Ccdr {
     let rcc = rcc
         .use_hse(25.MHz())
         .sys_ck(480.MHz())
+        // PLL1 Q supplies the SDMMC1 kernel clock and the 48 MHz USB clock.
+        .pll1_q_ck(48.MHz())
         .pll1_strategy(PllConfigStrategy::Iterative)
         .pll3_strategy(PllConfigStrategy::Iterative)
         .pll3_r_ck(PIXEL_CLOCK_HZ.Hz())
@@ -30,6 +32,7 @@ pub fn init(rcc: pac::RCC, pwr: pac::PWR, syscfg: &pac::SYSCFG) -> Ccdr {
         .pclk4(120.MHz());
 
     let ccdr = rcc.freeze(pwrcfg, syscfg);
+    configure_usb_clock();
     configure_pixel_pll();
 
     assert_eq!(ccdr.clocks.sys_ck().raw(), 480_000_000);
@@ -76,4 +79,11 @@ fn configure_pixel_pll() {
     assert_eq!(rcc.pll3divr.read().divr3().bits(), 4);
     assert!(rcc.cr.read().pll3rdy().bit_is_set());
     assert_eq!(25_000_000 / 10 * 297 / 5, PIXEL_CLOCK_HZ);
+}
+
+/// Select the configured 48 MHz PLL1 Q output as the USB kernel clock.
+fn configure_usb_clock() {
+    let rcc = unsafe { &*pac::RCC::ptr() };
+    rcc.d2ccip2r.modify(|_, w| w.usbsel().pll1_q());
+    assert!(rcc.d2ccip2r.read().usbsel().is_pll1_q());
 }
