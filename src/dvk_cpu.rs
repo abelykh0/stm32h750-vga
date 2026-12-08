@@ -50,12 +50,11 @@ pub(crate) fn run_slice(instructions: u32) -> i32 {
 }
 
 
-/// Run a deliberately small RAM-resident CPU smoke test.
+/// Run the RAM-resident CPU smoke test.
 ///
 /// The test writes `MOV #012345,R0; INC R0` at address zero, executes
-/// exactly two instructions, then checks R0 and the committed PC. It is
-/// opt-in and is not called by startup. Calling it replaces the first six
-/// bytes of guest RAM and changes the CPU execution state.
+/// exactly two instructions, then checks R0 and the committed PC. It replaces
+/// the first six bytes of guest RAM and leaves the CPU at the test's exit PC.
 pub(crate) fn run_instruction_smoke_test() -> bool {
     const PROGRAM: [u16; 3] = [0o12700, 0o12345, 0o05200];
     let ram = core::ptr::addr_of_mut!(crate::dvk_cpu_ram::pdp11_embedded_ram)
