@@ -15,6 +15,7 @@ mod dvk_cpu_memory;
 mod dvk_kmd;
 mod dvk_qbus;
 mod dvk_disk;
+mod dvk_terminal;
 #[cfg(feature = "cpu-measurement")]
 mod cpu;
 
@@ -119,6 +120,10 @@ fn main() -> ! {
             0x001F,
         );
     }
+
+    // Draw the centered 80x24 DVK terminal and its pseudo-graphic border.
+    // Keep the terminal state alive for later connection to the CPU TTO device.
+    let _terminal = dvk_terminal::Terminal::new();
 
     // The default foreground loop is intentionally empty.
     #[cfg(not(feature = "cpu-measurement"))]
