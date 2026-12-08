@@ -7,6 +7,7 @@ mod text;
 mod dvk_terminal;
 mod ps2_keyboard;
 mod dvk_disk;
+mod dvk_kmd;
 mod renderer;
 mod font_data;
 mod demo;
