@@ -130,7 +130,7 @@ impl Terminal {
             for col in 0..COLS {
                 let source = text::cell_at((TOP + row) * TEXT_COLUMNS + LEFT + 1 + col);
                 text::set_cell(
-                    (TOP + row) * TEXT_COLUMNS + LEFT + 1 + col - TEXT_COLUMNS,
+                    (TOP + row - 1) * TEXT_COLUMNS + LEFT + 1 + col,
                     source.character,
                     source.foreground,
                     source.background,
