@@ -14,6 +14,10 @@ extern uint16_t pdp11_embedded_ram[PDP11_EMBEDDED_MEMORY_BYTES / 2u];
 /* Configure the number of instructions executed by the next sim_instr() call. */
 void pdp11_embedded_set_instruction_budget(uint32_t instructions);
 
+/* Set/read the committed 16-bit guest PC. Set rejects odd or out-of-RAM PCs. */
+int pdp11_embedded_set_pc(uint16_t address);
+uint16_t pdp11_embedded_get_pc(void);
+
 /* Publish one pending device interrupt; vector is the assigned PDP-11 vector. */
 void pdp11_embedded_set_interrupt(uint8_t priority_level, uint16_t vector);
 void pdp11_embedded_clear_interrupt(void);
