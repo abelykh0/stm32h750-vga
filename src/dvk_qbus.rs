@@ -3,9 +3,8 @@
 //! The DVK-2 base is taken from the fixed-map SIMH DVK implementation. A
 //! configurable constructor remains available for alternate hardware maps.
 
-use crate::dvk_disk::DiskImages;
 use crate::dvk_kmd::{
-    Kmd, KmdMemory, INTERRUPT_PRIORITY_LEVEL, INTERRUPT_VECTOR, REGISTER_WINDOW_BYTES,
+    Kmd, KmdDisk, KmdMemory, INTERRUPT_PRIORITY_LEVEL, INTERRUPT_VECTOR, REGISTER_WINDOW_BYTES,
 };
 
 /// PDP-11 physical I/O page constants from SIMH's pdp11_defs.h.
@@ -81,7 +80,7 @@ impl Qbus {
     }
 
     /// Run a queued KMD transaction from foreground context only.
-    pub(crate) fn service_kmd<M: KmdMemory>(&mut self, memory: &mut M, disks: &DiskImages) {
+    pub(crate) fn service_kmd<M: KmdMemory, D: KmdDisk>(&mut self, memory: &mut M, disks: &D) {
         self.kmd.service(memory, disks);
     }
 
@@ -154,7 +153,7 @@ mod tests {
 /// Service any queued KMD command from the main foreground loop.
 ///
 /// This is intentionally not called by iopageW or an interrupt handler.
-pub(crate) fn service_foreground<M: KmdMemory>(memory: &mut M, disks: &DiskImages) {
+pub(crate) fn service_foreground<M: KmdMemory, D: KmdDisk>(memory: &mut M, disks: &D) {
     let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
     bus.service_kmd(memory, disks);
 }
@@ -212,4 +211,34 @@ pub extern "C" fn iopageW(data: i32, address: u32, access: i32) -> i32 {
 pub extern "C" fn pdp11_embedded_reset_devices() {
     let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
     bus.reset_devices();
+}
+
+
+/// Exercise the live C ABI entry points without starting the guest CPU.
+/// This verifies the KMD register window and the IPL/vector request contract.
+pub(crate) fn smoke_test() -> bool {
+    let mut value = 0i32;
+
+    if iopageR(&mut value, DVK2_KMD_BASE, ACCESS_READ) != SCPE_OK || value != 0o40 {
+        return false;
+    }
+    if iopageR(&mut value, DVK2_KMD_BASE + 2, ACCESS_READ) != SCPE_OK || value != 0 {
+        return false;
+    }
+    if iopageR(&mut value, DVK2_KMD_BASE + 4, ACCESS_READ) != SCPE_NXM {
+        return false;
+    }
+    if iopageW(0o100, DVK2_KMD_BASE, ACCESS_WRITE) != SCPE_OK
+        || pending_interrupt() != Some((INTERRUPT_PRIORITY_LEVEL, INTERRUPT_VECTOR))
+    {
+        return false;
+    }
+    if iopageW(0o101, DVK2_KMD_BASE, ACCESS_WRITE) != SCPE_OK
+        || pending_interrupt().is_some()
+    {
+        return false;
+    }
+
+    pdp11_embedded_reset_devices();
+    iopageR(&mut value, DVK2_KMD_BASE, ACCESS_READ) == SCPE_OK && value == 0o40
 }

@@ -41,3 +41,17 @@ impl KmdMemory for CpuPhysicalMemory {
         unsafe { pdp11_embedded_memory_size() }
     }
 }
+
+
+/// Verify the checked physical-RAM bridge used by firmware-side DMA devices.
+pub(crate) fn smoke_test() -> bool {
+    const TEST_ADDRESS: u32 = 0o100;
+    let mut memory = CpuPhysicalMemory;
+    let pattern = [0x5Au8, 0xA5];
+
+    memory.byte_len() == crate::dvk_cpu_ram::PDP11_MEMORY_BYTES as u32
+        && memory.write_bytes(TEST_ADDRESS, &pattern)
+        && memory.read_word(TEST_ADDRESS) == Some(0xA55A)
+        && memory.read_word(TEST_ADDRESS + 1).is_none()
+        && memory.read_word(memory.byte_len()).is_none()
+}

@@ -11,7 +11,9 @@ mod mdma;
 mod rtc;
 mod dvk_cpu_ram;
 mod dvk_cpu;
-mod dvk_cpu_test_io;
+mod dvk_cpu_memory;
+mod dvk_kmd;
+mod dvk_qbus;
 #[cfg(feature = "cpu-measurement")]
 mod cpu;
 
@@ -68,13 +70,16 @@ fn main() -> ! {
     // Run the bounded PDP-11 instruction test only after video is active.
     // The CPU-only build uses SRAM1 guest RAM and has no active Qbus devices.
     dvk_cpu_ram::initialize();
-    let pdp_test_passed =
+    let cpu_test_passed =
         dvk_cpu::initialize() && dvk_cpu::run_instruction_smoke_test();
+    let memory_test_passed = cpu_test_passed && dvk_cpu_memory::smoke_test();
+    let qbus_test_passed = memory_test_passed && dvk_qbus::smoke_test();
+    let pdp_test_passed = cpu_test_passed && memory_test_passed && qbus_test_passed;
 
     let status = if pdp_test_passed {
-        b"PDP-11 CPU: PASS"
+        b"PDP-11 CPU/QBUS: PASS"
     } else {
-        b"PDP-11 CPU: FAIL"
+        b"PDP-11 CPU/QBUS: FAIL"
     };
     let status_color = if pdp_test_passed { 0xFFFF } else { 0xF800 };
     for (column, character) in status.iter().copied().enumerate() {

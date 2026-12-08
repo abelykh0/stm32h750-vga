@@ -4,7 +4,6 @@
 //! the CPU instruction batch; it performs FatFs/SDMMC reads and DMA then.
 //! No SD-card access occurs in an interrupt handler or register accessor.
 
-use crate::dvk_disk::DiskImages;
 
 const CR_GO: u16 = 0o000001;
 const CR_CMD_MASK: u16 = 0o000036;
@@ -27,6 +26,11 @@ const SECTORS_PER_TRACK: u32 = 10;
 const HEADS: u32 = 2;
 const CYLINDERS: u32 = 80;
 const IMAGE_SECTORS: u32 = CYLINDERS * HEADS * SECTORS_PER_TRACK;
+
+/// Read-only sector source used by the KMD controller.
+pub(crate) trait KmdDisk {
+    fn read_sector(&self, unit: u8, sector: u16, buffer: &mut [u8; 512]) -> Result<(), ()>;
+}
 
 /// Guest physical memory operations needed by the KMD controller.
 /// Implementations must reject out-of-range and unaligned word accesses.
@@ -106,10 +110,10 @@ impl Kmd {
 
     /// Execute one queued command from foreground context.
     /// Only READ (command 0) is supported; all other commands complete with ERR.
-    pub(crate) fn service<M: KmdMemory>(
+    pub(crate) fn service<M: KmdMemory, D: KmdDisk>(
         &mut self,
         memory: &mut M,
-        disks: &DiskImages,
+        disks: &D,
     ) {
         let Some(command) = self.pending.take() else {
             return;
@@ -129,10 +133,10 @@ impl Kmd {
         }
     }
 
-    fn service_read<M: KmdMemory>(
+    fn service_read<M: KmdMemory, D: KmdDisk>(
         &self,
         memory: &mut M,
-        disks: &DiskImages,
+        disks: &D,
         command: PendingCommand,
     ) -> bool {
         let pa = command.parameter_address;
