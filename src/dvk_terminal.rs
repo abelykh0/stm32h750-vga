@@ -10,10 +10,10 @@ const COLS: usize = 80;
 const ROWS: usize = 24;
 const LEFT: usize = (text::TEXT_COLUMNS - (COLS + 2)) / 2;
 const TOP: usize = (text::TEXT_ROWS - (ROWS + 2)) / 2;
-const DEFAULT_FG: u16 = 0x07E0; // Bright phosphor green
-const GREEN_DIM: u16 = 0x0200;
-const GREEN_NORMAL: u16 = 0x03E0;
-const GREEN_BRIGHT: u16 = 0x07E0;
+const DEFAULT_FG: u16 = 0x06C0; // Bright phosphor green (~RGB 0,219,0)
+const GREEN_DIM: u16 = 0x03C0; // ~RGB 0,121,0
+const GREEN_NORMAL: u16 = 0x0560; // ~RGB 0,174,0
+const GREEN_BRIGHT: u16 = 0x06C0; // ~RGB 0,219,0
 const BG: u16 = 0x0000;
 const BORDER_FG: u16 = GREEN_NORMAL;
 
