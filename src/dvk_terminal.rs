@@ -11,8 +11,19 @@ use crate::text::{self, TEXT_COLUMNS};
 
 const COLS: usize = 80;
 const ROWS: usize = 24;
+const LEFT: usize = (text::TEXT_COLUMNS - (COLS + 2)) / 2;
+const TOP: usize = (text::TEXT_ROWS - (ROWS + 2)) / 2;
 const FG: u16 = 0xFFFF;
 const BG: u16 = 0x0000;
+const BORDER_FG: u16 = 0x07FF;
+
+// The font's private box-drawing slots: horizontal, vertical, and four corners.
+const HORIZONTAL: u8 = 0x01;
+const VERTICAL: u8 = 0x02;
+const TOP_LEFT: u8 = 0x03;
+const TOP_RIGHT: u8 = 0x04;
+const BOTTOM_LEFT: u8 = 0x05;
+const BOTTOM_RIGHT: u8 = 0x06;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ParserState {
@@ -36,6 +47,7 @@ impl Terminal {
             col: 0,
             parser: ParserState::Normal,
         };
+        terminal.draw_frame();
         terminal.clear_and_home();
         terminal
     }
@@ -121,7 +133,7 @@ impl Terminal {
             for col in 0..COLS {
                 let source = text::cell_at((row * TEXT_COLUMNS) + col);
                 text::set_cell(
-                    ((row - 1) * TEXT_COLUMNS) + col,
+                    (TOP + row - 1) * TEXT_COLUMNS + LEFT + col,
                     source.character,
                     source.foreground,
                     source.background,
@@ -130,6 +142,35 @@ impl Terminal {
         }
         self.clear_row(ROWS - 1);
         self.row = ROWS - 1;
+    }
+
+    /// Draw a centered 80x24 terminal window with a one-cell pseudo-graphic border.
+    fn draw_frame(&self) {
+        let right = LEFT + COLS + 1;
+        let bottom = TOP + ROWS + 1;
+        self.set_frame_cell(TOP, LEFT, TOP_LEFT);
+        self.set_frame_cell(TOP, right, TOP_RIGHT);
+        self.set_frame_cell(bottom, LEFT, BOTTOM_LEFT);
+        self.set_frame_cell(bottom, right, BOTTOM_RIGHT);
+
+        for col in (LEFT + 1)..right {
+            self.set_frame_cell(TOP, col, HORIZONTAL);
+            self.set_frame_cell(bottom, col, HORIZONTAL);
+        }
+        for row in (TOP + 1)..bottom {
+            self.set_frame_cell(row, LEFT, VERTICAL);
+            self.set_frame_cell(row, right, VERTICAL);
+        }
+    }
+
+    #[inline]
+    fn set_frame_cell(&self, row: usize, col: usize, character: u8) {
+        text::set_cell(
+            (TOP + 1 + row) * TEXT_COLUMNS + LEFT + 1 + col,
+            character,
+            BORDER_FG,
+            BG,
+        );
     }
 
     fn clear_and_home(&mut self) {
