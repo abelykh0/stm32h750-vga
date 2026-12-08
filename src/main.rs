@@ -73,7 +73,7 @@ fn main() -> ! {
     let _card_init = sdmmc.init(10.MHz());
 
     // Run the bounded PDP-11 instruction test only after video is active.
-    // The CPU-only build uses SRAM1 guest RAM and has no active Qbus devices.
+    // Guest RAM is reserved in SRAM1; KMD storage is serviced from foreground context.
     dvk_cpu_ram::initialize();
     let cpu_test_passed =
         dvk_cpu::initialize() && dvk_cpu::run_instruction_smoke_test();
