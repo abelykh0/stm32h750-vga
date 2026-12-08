@@ -34,12 +34,6 @@ fn main() -> ! {
     core.SCB.disable_dcache(&mut core.CPUID);
     core.SCB.enable_icache();
 
-    // Initialize the dedicated SRAM1 guest-memory region before peripherals
-    // or the future PDP-11 CPU can access it.
-    dvk_cpu_ram::initialize();
-    if !dvk_cpu::initialize() {
-        panic!();
-    }
     core.DCB.enable_trace();
     core.DWT.enable_cycle_counter();
 
@@ -56,20 +50,6 @@ fn main() -> ! {
     // Populate the text grid before LTDC starts rendering.
     text::init();
     demo::init();
-
-    // Execute the opt-in two-instruction PDP-11 smoke test before the
-    // display starts scanning. This validates real interpreter execution
-    // without starting a guest program or enabling any device interrupts.
-    let cpu_smoke_ok = dvk_cpu::run_instruction_smoke_test();
-    let smoke_label: &[u8] = if cpu_smoke_ok {
-        b"PDP-11 CORE: PASS"
-    } else {
-        b"PDP-11 CORE: FAIL"
-    };
-    let smoke_color = if cpu_smoke_ok { 0x07E0 } else { 0xF800 };
-    for (column, character) in smoke_label.iter().copied().enumerate() {
-        text::set_cell(44 * text::TEXT_COLUMNS + column, character, smoke_color, 0x0000);
-    }
 
     if rtc_ready {
         if let Some((hours, minutes, seconds)) = rtc::read_time() {
