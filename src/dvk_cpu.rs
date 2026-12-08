@@ -476,10 +476,4 @@ fn write_cursor_diagnostic(row: usize, terminal: &crate::dvk_terminal::Terminal)
     }
     put_text(base, 61, b"MODE:");
     crate::text::set_cell(base + 66, terminal.diagnostic_mode(), 0xFFFF, 0x001F);
-    put_text(base, 68, b"CUR:");
-    crate::text::set_cell(base + 72, if terminal.diagnostic_cursor_visible() { b'1' } else { b'0' }, 0xFFFF, 0x001F);
-    put_text(base, 75, b"H:");
-    put_hex(base, 77, terminal.diagnostic_cursor_hide_count(), 6);
-    put_text(base, 84, b"S:");
-    put_hex(base, 86, terminal.diagnostic_cursor_show_count(), 6);
 }
