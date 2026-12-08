@@ -379,6 +379,7 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
             let tto_writes = crate::dvk_qbus::console_write_count();
             let (io_writes, io_address, io_value) = crate::dvk_qbus::io_write_trace();
             write_hex_diagnostic(4, pc, tto_writes, io_writes, io_address, io_value);
+            write_terminal_output_trace(5, terminal);
         }
         match crate::dvk_qbus::pending_interrupt() {
             Some((level, vector)) => unsafe {
@@ -391,6 +392,28 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
     }
 }
 
+
+/// Display the newest 48 guest-to-terminal bytes as hexadecimal, oldest first.
+function write_terminal_output_trace(row: usize, terminal: &crate::dvk_terminal::Terminal) {
+    fn digit(value: u8) -> u8 { if value < 10 { b'0' + value } else { b'A' + value - 10 } }
+    let base = row * crate::text::TEXT_COLUMNS;
+    for (i, ch) in b"OUT:".iter().copied().enumerate() {
+        crate::text::set_cell(base + i, ch, 0xFFFF, 0x001F);
+    }
+    let count = terminal.output_trace_len();
+    for age in (0..48).rev() {
+        let column = 4 + (47 - age) * 3;
+        if age >= count {
+            for offset in 0..3 { crate::text::set_cell(base + column + offset, b' ', 0xFFFF, 0x001F); }
+        } else {
+            let byte = terminal.output_trace_byte(age);
+            let chars = [digit(byte >> 4), digit(byte & 0x0F), b' '];
+            for (offset, ch) in chars.into_iter().enumerate() {
+                crate::text::set_cell(base + column + offset, ch, 0xFFFF, 0x001F);
+            }
+        }
+    }
+}
 
 /// Display the committed guest PC and DL11 transmitter write count.
 fn write_hex_diagnostic(
