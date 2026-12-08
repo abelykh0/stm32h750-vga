@@ -429,7 +429,7 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
 }
 
 
-/// Show recent raw console bytes and the last complete/partial ESC sequence.
+/// Show the most recently observed unrecognized ESC command.
 fn write_cursor_diagnostic(row: usize, terminal: &crate::dvk_terminal::Terminal) {
     fn hex(value: u8) -> (u8, u8) {
         let digit = |n: u8| if n < 10 { b'0' + n } else { b'A' + n - 10 };
@@ -450,30 +450,15 @@ fn write_cursor_diagnostic(row: usize, terminal: &crate::dvk_terminal::Terminal)
     }
 
     let base = row * crate::text::TEXT_COLUMNS;
-    put_text(base, 0, b"RX:");
-    for i in 0..8 {
-        let col = 4 + i * 3;
-        if i < terminal.diagnostic_recent_len() {
-            let (hi, lo) = hex(terminal.diagnostic_recent_byte(terminal.diagnostic_recent_len() - 1 - i));
-            crate::text::set_cell(base + col, hi, 0xFFFF, 0x001F);
-            crate::text::set_cell(base + col + 1, lo, 0xFFFF, 0x001F);
-        } else {
-            put_text(base, col, b"--");
-        }
-    }
-    put_text(base, 30, b"ESC:");
-    put_hex(base, 34, terminal.diagnostic_escape_count(), 8);
-    put_text(base, 43, b"FIRST:");
+    put_text(base, 0, b"UNKNOWN ESC:");
     for i in 0..4 {
-        let col = 49 + i * 3;
-        if i < terminal.diagnostic_first_escape_len() {
-            let (hi, lo) = hex(terminal.diagnostic_first_escape_byte(i));
+        let col = 13 + i * 3;
+        if i < terminal.diagnostic_unknown_escape_len() {
+            let (hi, lo) = hex(terminal.diagnostic_unknown_escape_byte(i));
             crate::text::set_cell(base + col, hi, 0xFFFF, 0x001F);
             crate::text::set_cell(base + col + 1, lo, 0xFFFF, 0x001F);
         } else {
             put_text(base, col, b"--");
         }
     }
-    put_text(base, 61, b"MODE:");
-    crate::text::set_cell(base + 66, terminal.diagnostic_mode(), 0xFFFF, 0x001F);
 }
