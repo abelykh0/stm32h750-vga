@@ -111,7 +111,16 @@ impl Kmd {
         } else if value & CR_GO != 0 {
             self.pending = None;
             self.control &= !(CR_DONE | CR_ERR);
-            self.control |= CR_TR;
+            if self.control & CR_CMD_MASK == CR_CMD_READ_STATUS {
+                // ROM 092 handles READ ERROR STATUS before requesting the
+                // parameter address, so this command has no TR handshake.
+                self.pending = Some(PendingCommand {
+                    control: self.control,
+                    parameter_address: 0,
+                });
+            } else {
+                self.control |= CR_TR;
+            }
         }
     }
 
