@@ -43,6 +43,29 @@ EM, SUB, ESC plus two coordinate bytes, FS, and US. Direct cursor coordinates
 are one-based values encoded with an offset of 31 (so byte 0x20 means row or
 column 1). Parser state persists across calls.
 
+## KMD controller porting notes
+
+The vendored upstream controller exposes two 16-bit registers in a four-byte
+I/O window: control register (CR) and data register (DR). The command parameter
+block is in guest memory at the physical address formed from DR and the CR
+address-extension bits. Its four words describe unit/head, DMA address, CHS,
+and transfer length. Data moves between the emulated 56 KB memory and the
+image; it is not a host-side file transfer interface.
+
+The upstream implementation performs READ and WRITE using `FILE *` and
+`fseek`/SIMH file helpers. Other command codes (read-mark, write-mark, read
+track, read ID, format, seek, set parameters, read error status, and load)
+are marked unimplemented. The event callback is also a TODO. These are
+reference semantics, not a complete controller implementation.
+
+The target driver should preserve CR/DR bit behavior, DMA address formation,
+sector geometry, and KMD interrupt vector/enable behavior. It should translate
+the guest CHS request into an image byte offset, validate the unit, sector,
+length, and guest-memory range, then perform the FatFs operation from the
+foreground emulator service. Do not call FatFs from an ISR or from inside the
+instruction interpreter. Completion should update DONE/ERR and the KMD
+interrupt request through the CPU/device interface.
+
 ## CPU boundary
 
 The CPU core should depend on a narrow embedded interface for physical memory,
