@@ -21,6 +21,9 @@ const TOP_LEFT: u8 = 0x03;
 const TOP_RIGHT: u8 = 0x04;
 const BOTTOM_LEFT: u8 = 0x05;
 const BOTTOM_RIGHT: u8 = 0x06;
+// Private text-cell token; renderer expands it to a ROM-style solid block.
+// It is not a Windows-1251 code point and never changes font encoding.
+const SOLID_BLOCK_CELL: u8 = 0x07;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum TerminalMode {
@@ -234,7 +237,12 @@ impl Terminal {
     fn put_character(&mut self, byte: u8) {
         // The renderer's glyph table is indexed by Windows-1251, while the
         // guest terminal stream is KOI-7. Translate only at the display edge.
-        self.set_cell(self.row, self.col, koi7_to_font_byte(byte, self.koi7_russian));
+        let character = if byte == 0x7F {
+            SOLID_BLOCK_CELL
+        } else {
+            koi7_to_font_byte(byte, self.koi7_russian)
+        };
+        self.set_cell(self.row, self.col, character);
         if self.col + 1 < COLS {
             self.col += 1;
         } else {
