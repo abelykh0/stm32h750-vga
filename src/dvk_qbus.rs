@@ -253,7 +253,7 @@ impl Qbus {
         }
     }
 
-/// Return the single KMD interrupt request for the CPU bridge.
+/// Return the highest-priority pending KMD or DL11 interrupt for the CPU bridge.
     /// The fixed DVK-2 vector is paired with the controller's IPL 5.
     pub(crate) const fn pending_interrupt(&self) -> Option<(u8, u16)> {
         // KMD runs at IPL 5 and takes precedence over the DL11 at IPL 4.
@@ -316,6 +316,20 @@ mod tests {
         assert_eq!(bus.console_queue[bus.console_tail], b'A');
         bus.console_tail = (bus.console_tail + 1) & CONSOLE_QUEUE_MASK;
         assert_eq!(bus.console_queue[bus.console_tail], b'B');
+    }
+
+    #[test]
+    fn models_dl11_keyboard_receiver_and_interrupt() {
+        let mut bus = Qbus::dvk2();
+        assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(0));
+        assert!(bus.write(DL11_RCSR, DL11_RCSR_IE, ACCESS_WRITE));
+        bus.queue_console_input(b'X');
+        bus.service_console_input();
+        assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_DONE | DL11_RCSR_IE));
+        assert_eq!(bus.pending_interrupt(), Some((4, 0o060)));
+        assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'X' as u16));
+        assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_IE));
+        assert_eq!(bus.pending_interrupt(), None);
     }
 
     #[test]
