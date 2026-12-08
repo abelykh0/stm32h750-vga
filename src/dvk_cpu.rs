@@ -303,16 +303,16 @@ fn service_keyboard_input() {
         LAST_KEY_EVENT.store(key, core::sync::atomic::Ordering::Relaxed);
         match key {
             crate::ps2_keyboard::KEY_UP => {
-                for byte in [0x1B, b'[', b'A'] { crate::dvk_qbus::queue_console_input(byte); }
+                for byte in [0x1B, b'[', b'A'] { queue_console_byte(byte); }
             }
             crate::ps2_keyboard::KEY_DOWN => {
-                for byte in [0x1B, b'[', b'B'] { crate::dvk_qbus::queue_console_input(byte); }
+                for byte in [0x1B, b'[', b'B'] { queue_console_byte(byte); }
             }
             crate::ps2_keyboard::KEY_RIGHT => {
-                for byte in [0x1B, b'[', b'C'] { crate::dvk_qbus::queue_console_input(byte); }
+                for byte in [0x1B, b'[', b'C'] { queue_console_byte(byte); }
             }
             crate::ps2_keyboard::KEY_LEFT => {
-                for byte in [0x1B, b'[', b'D'] { crate::dvk_qbus::queue_console_input(byte); }
+                for byte in [0x1B, b'[', b'D'] { queue_console_byte(byte); }
             }
             crate::ps2_keyboard::KEY_ENTER => queue_console_byte(0x0D),
             crate::ps2_keyboard::KEY_ESCAPE => queue_console_byte(0x1B),
