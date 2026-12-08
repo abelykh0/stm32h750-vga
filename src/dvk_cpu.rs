@@ -258,7 +258,10 @@ pub(crate) fn load_boot_sector<D: crate::dvk_kmd::KmdDisk>(disks: &D, unit: u8) 
 
 /// Run bounded PDP-11 slices, then service storage and republish the KMD IRQ.
 /// SDMMC/FatFs access stays in this foreground loop, never in an ISR.
-pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(disks: &D) -> ! {
+pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
+    disks: &D,
+    terminal: &mut crate::dvk_terminal::Terminal,
+) -> ! {
     let mut memory = crate::dvk_cpu_memory::CpuPhysicalMemory;
 
     loop {
@@ -280,6 +283,7 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(disks: &D) -> ! {
         }
 
         crate::dvk_qbus::service_foreground(&mut memory, disks);
+        crate::dvk_qbus::drain_console_output(terminal);
         match crate::dvk_qbus::pending_interrupt() {
             Some((level, vector)) => unsafe {
                 pdp11_embedded_set_interrupt(level, vector);
