@@ -99,7 +99,8 @@ pub(crate) fn init() {
     // TIM2/LTDC interrupts in priority, but above foreground emulator work.
     rcc.apb1lenr.modify(|_, w| w.tim3en().set_bit());
     let timer = unsafe { &*pac::TIM3::ptr() };
-    timer.cr1.write(|w| w.cen().clear_bit());    timer.psc.write(|w| w.psc().bits(0));
+    timer.cr1.write(|w| w.cen().clear_bit());
+    timer.psc.write(|w| w.psc().bits(0));
     timer.arr.write(|w| w.arr().bits(SAMPLE_TIMER_RELOAD as u16));
     timer.egr.write(|w| w.ug().set_bit());
     timer.sr.modify(|_, w| w.uif().clear_bit());
@@ -202,7 +203,8 @@ fn handle_scan_code(code: u8) {
     {
         let lock_bit = match code {
             0x7E => 0x01, // Scroll Lock
-            0x77 => 0x02, // Num Lock            0x58 => 0x04, // Caps Lock
+            0x77 => 0x02, // Num Lock
+            0x58 => 0x04, // Caps Lock
             _ => 0,
         };
         if lock_bit != 0 {
@@ -317,7 +319,8 @@ fn handle_scan_code(code: u8) {
             0x79 => Some(b'+'),
             0x7B => Some(b'-'),
             0x7C => Some(b'*'),
-            _ => None,        }
+            _ => None,
+        }
     };
     if let Some(ch) = ch {
         queue_key(ch as u16);
@@ -416,7 +419,8 @@ fn tx_falling_edge(now: u32) {
         }
         10 => {
             release_line(DATA_PIN); // Stop bit.
-            IGNORE_STOP_RISE.store(1, Ordering::Relaxed);            TX_STATE.store(TX_WAIT_ACK, Ordering::Release);
+            IGNORE_STOP_RISE.store(1, Ordering::Relaxed);
+            TX_STATE.store(TX_WAIT_ACK, Ordering::Release);
         }
         _ => {}
     }
@@ -515,4 +519,29 @@ fn process_data_bit(bit: u8) {
             RX_ONES.store(0, Ordering::Relaxed);
             RX_FRAME_OK.store(1, Ordering::Relaxed);
             BIT_COUNT.store(1, Ordering::Relaxed);
+        }        }
+        1..=8 => {
+            let value = RX_BYTE.load(Ordering::Relaxed) | (bit << (count - 1));
+            RX_BYTE.store(value, Ordering::Relaxed);
+            RX_ONES.fetch_add(bit, Ordering::Relaxed);
+            BIT_COUNT.store(count + 1, Ordering::Relaxed);
         }
+        9 => {
+            // Reference rejects when data XOR parity is even.
+            let odd = ((RX_ONES.load(Ordering::Relaxed) + bit) & 1) == 1;
+            RX_FRAME_OK.store(odd as u8, Ordering::Relaxed);
+            BIT_COUNT.store(10, Ordering::Relaxed);
+        }
+        10 => {
+            FRAME_COUNT.fetch_add(1, Ordering::Relaxed);
+            let frame_ok = RX_FRAME_OK.load(Ordering::Relaxed);
+            let byte = RX_BYTE.load(Ordering::Relaxed);
+            if frame_ok != 0 {
+                handle_scan_code(byte);
+            } else {
+            }
+            BIT_COUNT.store(0, Ordering::Relaxed);
+        }
+        _ => BIT_COUNT.store(0, Ordering::Relaxed),
+    }
+}
