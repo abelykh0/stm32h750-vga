@@ -9,7 +9,6 @@ use crate::dvk_disk::DiskImages;
 const CR_GO: u16 = 0o000001;
 const CR_CMD_MASK: u16 = 0o000036;
 const CR_CMD_READ: u16 = 0o000000;
-const CR_CMD_WRITE: u16 = 0o000002;
 const CR_DONE: u16 = 0o000040;
 const CR_IE: u16 = 0o000100;
 const CR_TR: u16 = 0o000200;
@@ -153,7 +152,8 @@ impl Kmd {
 
         // KMD sector numbers are one-based. This initial implementation accepts
         // whole-sector transfers only, avoiding partial-sector buffering logic.
-        if cylinder >= CYLINDERS
+        if dma_address & 1 != 0
+            || cylinder >= CYLINDERS
             || head >= HEADS
             || !(1..=SECTORS_PER_TRACK).contains(&sector)
             || byte_count == 0
