@@ -3474,6 +3474,7 @@ return SCPE_OK;                     /* embedded Qbus dispatch is platform-owned 
 #endif
 }
 
+#if !defined (PDP11_EMBEDDED)
 static const char *cpu_next_caveats =
 "The NEXT command in the PDP11 simulator currently will enable stepping\n"
 "across subroutine calls which are initiated by the JSR instruction.\n"
@@ -3696,3 +3697,5 @@ if (cptr) {
 fprintf (of, "Invalid argument\n");
 return SCPE_OK;
 }
+
+#endif /* !PDP11_EMBEDDED */
