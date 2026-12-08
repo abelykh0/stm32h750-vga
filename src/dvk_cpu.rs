@@ -476,6 +476,8 @@ fn write_cursor_diagnostic(row: usize, terminal: &crate::dvk_terminal::Terminal)
 
 /// Display the first guest-output line as raw hexadecimal bytes (two columns each).
 fn write_first_row_diagnostic(row: usize, terminal: &crate::dvk_terminal::Terminal) {
+    // CP1251 0xE2 is lowercase Cyrillic 'в' (KOI-7 N1 byte 0x57).
+    crate::text::set_cell(0, 0xE2, 0xFFFF, 0x0000);
     fn hex(value: u8) -> u8 {
         if value < 10 { b'0' + value } else { b'A' + value - 10 }
     }
