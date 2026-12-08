@@ -56,13 +56,12 @@ fn main() -> ! {
     cpu::calibrate();
 
     // VGA scheduling and text updates remain entirely interrupt-driven.
-    let (_led, _sdmmc) = ltdc::init(
+    let _led = ltdc::init(
         dp.GPIOA,
         dp.GPIOB,
         dp.GPIOC,
         dp.GPIOD,
         dp.GPIOE,
-        dp.SDMMC1,
         dp.LTDC,
         ccdr,
         rtc_ready,
@@ -88,10 +87,9 @@ fn main() -> ! {
             && guest_qbus_read_passed && guest_qbus_write_passed
             && kmd_handshake_passed;
 
-    // SDMMC pins and HAL driver are configured; card initialization is skipped.
-    let _ = _sdmmc;
+    // SDMMC is disabled in this known-good video isolation stage.
     let status: &[u8] = if pdp_core_passed {
-        b"PDP CORE PASS - SDMMC CONFIG ONLY"
+        b"PDP CORE PASS - SDMMC DISABLED"
     } else {
         b"PDP-11 CPU/QBUS: FAIL"
     };
