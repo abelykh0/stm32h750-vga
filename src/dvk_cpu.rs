@@ -6,6 +6,7 @@
 
 static LAST_KEY_EVENT: core::sync::atomic::AtomicU16 = core::sync::atomic::AtomicU16::new(0xFFFF);
 static LAST_CONSOLE_BYTE: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0xFF);
+static ETX_INPUT_COUNT: core::sync::atomic::Atomic32 = core::sync::atomic::AtomicU32::new(0);
 // KOI-7 N0/N1 character-set selection, controlled by the RUS/LAT key.
 static RUSSIAN_MODE: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
 
@@ -326,6 +327,9 @@ fn service_keyboard_input() {
             }
             byte if byte <= 0xFF => {
                 let mut byte = byte as u8;
+                if byte == 0x03 {
+                    ETX_INPUT_COUNT.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+                }
                 if RUSSIAN_MODE.load(core::sync::atomic::Ordering::Relaxed) != 0 {
                     // KOI-7 N1 puts lowercase Cyrillic at 0x40..0x5F and
                     // uppercase Cyrillic at 0x60..0x7E: invert Latin case
@@ -536,4 +540,10 @@ fn write_hex_diagnostic(
     );
     put_text(base, 93, b"SC:");
     put_hex(base, 96, u32::from(scan_code), 2);
+    put_text(base, 102, b"ETX:");
+    put_hex(
+        base, 106,
+        ETX_INPUT_COUNT.load(core::sync::atomic::Ordering::Relaxed),
+        8,
+    );
 }
