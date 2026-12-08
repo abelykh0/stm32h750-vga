@@ -66,7 +66,8 @@ impl Terminal {
             // Applications can switch to native 15IE with ESC E.
             mode: TerminalMode::Vt52,
             cursor_drawn: false,
-            cursor_visible: true,
+            // This demo uses the scope as a graphics surface; keep the cursor hidden.
+            cursor_visible: false,
             koi7_russian: false,
             cursor_saved: text::TextCell { character: b' ', foreground: FG, background: BG },
             output_trace: [0; 128],
@@ -208,7 +209,7 @@ impl Terminal {
             0x0F => self.koi7_russian = false, // SI: select KOI-7 N0
             0x18 | 0x1F => {} // CAN / US
             0x1B => self.parser = ParserState::Escape,
-            0x20..=0x7E => self.put_character(byte),
+            0x20..=0x7F => self.put_character(byte),
             _ => {}
         }
     }
