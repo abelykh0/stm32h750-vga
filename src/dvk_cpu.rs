@@ -394,7 +394,7 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
 
 
 /// Display the newest 48 guest-to-terminal bytes as hexadecimal, oldest first.
-function write_terminal_output_trace(row: usize, terminal: &crate::dvk_terminal::Terminal) {
+fn write_terminal_output_trace(row: usize, terminal: &crate::dvk_terminal::Terminal) {
     fn digit(value: u8) -> u8 { if value < 10 { b'0' + value } else { b'A' + value - 10 } }
     let base = row * crate::text::TEXT_COLUMNS;
     for (i, ch) in b"OUT:".iter().copied().enumerate() {
