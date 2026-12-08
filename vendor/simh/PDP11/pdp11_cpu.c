@@ -310,7 +310,11 @@ uint32 cpu_type = 1u << MOD_DVK2;                        /* model as bit mask */
 uint32 cpu_model = INIMODEL;                            /* CPU model */
 uint32 cpu_type = 1u << INIMODEL;                       /* model as bit mask */
 #endif
-uint32 cpu_opt = INIOPTNS;                              /* CPU options */
+#if defined (PDP11_EMBEDDED)
+uint32 cpu_opt = SOP_DVK2;
+#else
+uint32 cpu_opt = INIOPTNS;
+#endif                              /* CPU options */
 uint16 pcq[PCQ_SIZE] = { 0 };                           /* PC queue */
 int32 pcq_p = 0;                                        /* PC queue ptr */
 REG *pcq_r = NULL;                                      /* PC queue reg ptr */
@@ -341,8 +345,19 @@ void pdp11_embedded_set_instruction_budget (uint32_t instructions)
 }
 #endif
 
+#if defined (PDP11_EMBEDDED)
+int32 CPUERR = 0;
+int32 MAINT = 0;
+static CPUTAB cpu_tab[MOD_MAX] = {
+    [MOD_DVK2] = {
+        "DVK-2", SOP_DVK2, OPT_DVK2, MAXMEMSIZE, PSW_DVK2,
+        0, PAR_22B, 0, 0, 0
+    }
+};
+#else
 extern int32 CPUERR, MAINT;
 extern CPUTAB cpu_tab[];
+#endif
 
 /* Function declarations */
 
@@ -383,9 +398,16 @@ int32 get_PSW (void);
 void put_PSW (int32 val, t_bool prot);
 void put_PIRQ (int32 val);
 
+#if defined (PDP11_EMBEDDED)
+/* DVK-2 has no FPP, CIS or FIS option. These decode arms are unreachable. */
+void fp11 (int32 IR) { (void) IR; }
+t_stat cis11 (int32 IR) { (void) IR; return SCPE_OK; }
+t_stat fis11 (int32 IR) { (void) IR; return SCPE_OK; }
+#else
 extern void fp11 (int32 IR);
 extern t_stat cis11 (int32 IR);
 extern t_stat fis11 (int32 IR);
+#endif
 extern t_stat build_dib_tab (void);
 extern t_stat show_iospace (FILE *st, UNIT *uptr, int32 val, CONST void *desc);
 extern t_stat set_autocon (UNIT *uptr, int32 val, CONST char *cptr, void *desc);
