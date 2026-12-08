@@ -3,7 +3,8 @@
 //! The KMD base is deliberately supplied by the board configuration. Upstream
 //! SIMH uses IOBA_AUTO, so this module does not guess a DVK-2 register address.
 
-use crate::dvk_kmd::Kmd;
+use crate::dvk_disk::DiskImages;
+use crate::dvk_kmd::{Kmd, KmdMemory};
 
 /// PDP-11 physical I/O page constants from SIMH's pdp11_defs.h.
 pub(crate) const IOPAGE_BASE: u32 = 0o17760000;
@@ -66,16 +67,13 @@ impl Qbus {
         true
     }
 
+    /// Run a queued KMD transaction from foreground context only.
+    pub(crate) fn service_kmd<M: KmdMemory>(&mut self, memory: &mut M, disks: &DiskImages) {
+        self.kmd.service(memory, disks);
+    }
+
     pub(crate) const fn kmd_interrupt_requested(&self) -> bool {
         self.kmd.interrupt_requested()
-    }
-
-    pub(crate) fn kmd_mut(&mut self) -> &mut Kmd {
-        &mut self.kmd
-    }
-
-    pub(crate) const fn kmd(&self) -> &Kmd {
-        &self.kmd
     }
 }
 
