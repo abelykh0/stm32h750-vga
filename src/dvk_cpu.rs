@@ -296,6 +296,9 @@ pub(crate) fn load_boot_sector<D: crate::dvk_kmd::KmdDisk>(disks: &D, unit: u8) 
 #[inline]
 fn queue_console_byte(byte: u8) {
     LAST_CONSOLE_BYTE.store(byte, core::sync::atomic::Ordering::Relaxed);
+    if byte == 0x03 {
+        ETX_INPUT_COUNT.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+    }
     crate::dvk_qbus::queue_console_input(byte);
 }
 
@@ -320,6 +323,7 @@ fn service_keyboard_input() {
             }
             crate::ps2_keyboard::KEY_ENTER => queue_console_byte(0x0D),
             crate::ps2_keyboard::KEY_ESCAPE => queue_console_byte(0x1B),
+            crate::ps2_keyboard::KEY_STOP => queue_console_byte(0x03),
             crate::ps2_keyboard::KEY_RUS_LAT => {
                 // KOI-7: SO selects Cyrillic N1; SI restores Latin N0.
                 let russian = RUSSIAN_MODE.fetch_xor(1, core::sync::atomic::Ordering::Relaxed) == 0;
@@ -327,9 +331,6 @@ fn service_keyboard_input() {
             }
             byte if byte <= 0xFF => {
                 let mut byte = byte as u8;
-                if byte == 0x03 {
-                    ETX_INPUT_COUNT.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-                }
                 if RUSSIAN_MODE.load(core::sync::atomic::Ordering::Relaxed) != 0 {
                     // KOI-7 N1 puts lowercase Cyrillic at 0x40..0x5F and
                     // uppercase Cyrillic at 0x60..0x7E: invert Latin case
