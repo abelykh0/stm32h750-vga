@@ -21,6 +21,7 @@ unsafe extern "C" {
     fn pdp11_embedded_write_bytes(address: u32, source: *const u8, length: u32) -> i32;
     fn pdp11_embedded_set_interrupt(priority_level: u8, vector: u16);
     fn pdp11_embedded_clear_interrupt();
+    fn pdp11_embedded_request_halt();
     fn sim_instr() -> i32;
 }
 
@@ -323,7 +324,7 @@ fn service_keyboard_input() {
             }
             crate::ps2_keyboard::KEY_ENTER => queue_console_byte(0x0D),
             crate::ps2_keyboard::KEY_ESCAPE => queue_console_byte(0x1B),
-            crate::ps2_keyboard::KEY_STOP => queue_console_byte(0x03),
+            crate::ps2_keyboard::KEY_STOP => unsafe { pdp11_embedded_request_halt() },
             crate::ps2_keyboard::KEY_RUS_LAT => {
                 // KOI-7: SO selects Cyrillic N1; SI restores Latin N0.
                 let russian = RUSSIAN_MODE.fetch_xor(1, core::sync::atomic::Ordering::Relaxed) == 0;
