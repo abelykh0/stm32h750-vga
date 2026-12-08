@@ -21,7 +21,7 @@ mod cpu;
 
 use cortex_m_rt::entry;
 use panic_halt as _;
-use stm32h7xx_hal::{pac, prelude::*};
+use stm32h7xx_hal::pac;
 
 #[entry]
 fn main() -> ! {
