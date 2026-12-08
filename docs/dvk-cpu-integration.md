@@ -88,6 +88,28 @@ copy the complete host-side device table just to get the interpreter building.
 First isolate the event-yield, physical-memory, Qbus I/O, and interrupt seams;
 then add the C build and resolve remaining compile-time dependencies.
 
+## Bounded embedded instruction slices
+
+`pdp11_cpu.c` now has an embedded-only bounded-slice path. The firmware calls
+`pdp11_embedded_set_instruction_budget(n)` before `sim_instr()`. The CPU
+executes at most `n` instructions, commits `PSW`, the active register bank,
+stack pointer, and `saved_PC`, then returns `SCPE_OK` when the interval expires.
+This makes it possible for the outer Rust foreground loop to service PS/2,
+KMD/FatFs, and terminal output between CPU slices. The hosted path still uses
+SIMH's normal event processing.
+
+For the embedded build, `sim_instr()` also skips `build_dib_tab()`, asynchronous
+host event polling, breakpoint checks, and the hosted PC-queue/register-display
+updates. This avoids the `pcq_r` dereference: embedded reset intentionally does
+not initialize the hosted register descriptor.
+
+This is not yet a complete embedded CPU port. `calc_ints()` / `get_vector()`
+remain tied to SIMH's interrupt/device infrastructure, and the WAIT instruction
+still reaches SIMH's `sim_idle()` path. Those must be replaced with the
+platform's pending-level/vector and foreground-idle interfaces before the CPU
+can run reliably. `PDP11_EMBEDDED` is not yet enabled by a Cargo C build, and no
+firmware build or execution test has been performed.
+
 ## Physical-memory bridge added
 
 The checked bridge ABI is in `vendor/simh/embedded/pdp11_embedded_memory.h`,
