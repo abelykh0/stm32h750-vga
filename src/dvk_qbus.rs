@@ -138,3 +138,47 @@ mod tests {
         assert_eq!(bus.read(DVK2_KMD_BASE + 2, ACCESS_READ), Some(0x00ab));
     }
 }
+
+/*
+ * Replacement for SIMH's hosted pdp11_io_lib.c iopageR/iopageW entry points.
+ * The CPU interpreter calls these synchronously from foreground context.
+ * Do not call them from an interrupt handler or concurrently from another
+ * execution context: the KMD register model is intentionally single-owner.
+ */
+
+const SCPE_OK: i32 = 0;
+const SCPE_NXM: i32 = 64;
+
+static mut EMBEDDED_QBUS: Qbus = Qbus::dvk2();
+
+/// SIMH-compatible Qbus read entry point.
+///
+/// # Safety
+/// When access is READ, data must point to a writable i32.
+#[unsafe(no_mangle)]
+pub extern "C" fn iopageR(data: *mut i32, address: u32, access: i32) -> i32 {
+    if data.is_null() {
+        return SCPE_NXM;
+    }
+
+    let bus = unsafe { &*core::ptr::addr_of!(EMBEDDED_QBUS) };
+    let Some(value) = bus.read(address, access) else {
+        return SCPE_NXM;
+    };
+
+    unsafe { core::ptr::write(data, i32::from(value)) };
+    SCPE_OK
+}
+
+/// SIMH-compatible Qbus write entry point.
+///
+/// This only updates KMD registers and queues work. It never accesses FatFs.
+#[unsafe(no_mangle)]
+pub extern "C" fn iopageW(data: i32, address: u32, access: i32) -> i32 {
+    let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
+    if bus.write(address, data as u16, access) {
+        SCPE_OK
+    } else {
+        SCPE_NXM
+    }
+}
