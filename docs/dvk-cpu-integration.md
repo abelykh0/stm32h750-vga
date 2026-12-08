@@ -83,3 +83,30 @@ The source is not yet compiled by Cargo. Do not add a broad SIMH SCP port or
 copy the complete host-side device table just to get the interpreter building.
 First isolate the event-yield, physical-memory, Qbus I/O, and interrupt seams;
 then add the C build and resolve remaining compile-time dependencies.
+
+## Physical-memory bridge added
+
+The checked bridge ABI is in `vendor/simh/embedded/pdp11_embedded_memory.h`,
+with its implementation fragment in
+`vendor/simh/embedded/pdp11_embedded_memory.inc`. The fragment is intended to
+be included from `pdp11_cpu.c` after the upstream CPU definitions are
+available; it uses the existing `M`, `MEMSIZE`, `ADDR_IS_MEM`, `RdMemW`,
+and `WrMemB` definitions. It provides:
+
+- `pdp11_embedded_memory_size()`
+- `pdp11_embedded_read_word()`
+- `pdp11_embedded_write_bytes()`
+
+The byte-write routine validates the complete range before modifying RAM, so
+an invalid request cannot leave a partial DMA write. The word-read routine
+requires an even physical address and two bytes within configured RAM.
+
+The Rust wrapper is in `src/dvk_cpu_memory.rs`. It implements the existing
+`KmdMemory` trait and confines unsafe FFI calls to that adapter. It is not
+declared in `main.rs` yet, because the C bridge symbols are not linkable until
+the CPU C translation unit is integrated.
+
+No CPU source or build configuration has been changed in this step. In
+particular, upstream `cpu_reset()` still allocates `M` with `calloc()`; the
+embedded CPU port must replace that hosted allocation with static or
+platform-provided storage before the interpreter can run on the target.
