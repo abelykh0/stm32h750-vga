@@ -39,19 +39,27 @@ struct SdCardStream {
     partition_start: u32,
     length: u64,
     position: u64,
+    // Fixed scratch sector lives with the stream, not on the call stack.
+    sector_buffer: [u8; SECTOR_SIZE],
 }
 
 impl SdCardStream {
-    fn new(mut sdmmc: Sdmmc<pac::SDMMC1, SdCard>) -> Self {
+    fn new(sdmmc: Sdmmc<pac::SDMMC1, SdCard>) -> Self {
         let card_length = sdmmc.card().map(|card| card.size()).unwrap_or(0);
-        let mut sector0 = [0u8; SECTOR_SIZE];
-        let mut partition_start = 0u32;
-        let mut length = card_length;
+        let mut stream = Self {
+            sdmmc,
+            partition_start: 0,
+            length: card_length,
+            position: 0,
+            sector_buffer: [0; SECTOR_SIZE],
+        };
 
-        if sdmmc.read_block(0, &mut sector0).is_ok()
-            && sector0[510] == 0x55
-            && sector0[511] == 0xAA
+        // Read the partition table into the stream's fixed scratch sector.
+        if stream.sdmmc.read_block(0, &mut stream.sector_buffer).is_ok()
+            && stream.sector_buffer[510] == 0x55
+            && stream.sector_buffer[511] == 0xAA
         {
+            let sector0 = &stream.sector_buffer;
             let bytes_per_sector = u16::from_le_bytes([sector0[11], sector0[12]]);
             let sectors_per_cluster = sector0[13];
             let looks_like_bpb = bytes_per_sector == SECTOR_SIZE as u16
@@ -76,8 +84,8 @@ impl SdCardStream {
                         ]);
                         let start_bytes = u64::from(start) * SECTOR_SIZE as u64;
                         if sectors != 0 && start_bytes < card_length {
-                            partition_start = start;
-                            length = (u64::from(sectors) * SECTOR_SIZE as u64)
+                            stream.partition_start = start;
+                            stream.length = (u64::from(sectors) * SECTOR_SIZE as u64)
                                 .min(card_length - start_bytes);
                             break;
                         }
@@ -86,7 +94,7 @@ impl SdCardStream {
             }
         }
 
-        Self { sdmmc, partition_start, length, position: 0 }
+        stream
     }
 }
 
@@ -120,11 +128,10 @@ impl FatRead for SdCardStream {
                 self.position += bytes as u64;
                 completed += bytes;
             } else {
-                let mut sector_buffer = [0u8; SECTOR_SIZE];
-                self.sdmmc.read_block(sector, &mut sector_buffer).map_err(|_| ())?;
+                self.sdmmc.read_block(sector, &mut self.sector_buffer).map_err(|_| ())?;
                 let count = (SECTOR_SIZE - offset).min(remaining);
                 buffer[completed..completed + count]
-                    .copy_from_slice(&sector_buffer[offset..offset + count]);
+                    .copy_from_slice(&self.sector_buffer[offset..offset + count]);
                 self.position += count as u64;
                 completed += count;
             }
