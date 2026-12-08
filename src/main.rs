@@ -62,6 +62,7 @@ fn main() -> ! {
         dp.GPIOC,
         dp.GPIOD,
         dp.GPIOE,
+        dp.SDMMC1,
         dp.LTDC,
         ccdr,
         rtc_ready,
