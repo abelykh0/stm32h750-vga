@@ -8,6 +8,8 @@ unsafe extern "C" {
     fn cpu_reset(device: *mut core::ffi::c_void) -> i32;
     fn pdp11_embedded_memory_size() -> u32;
     fn pdp11_embedded_set_instruction_budget(instructions: u32);
+    fn pdp11_embedded_set_pc(address: u16) -> i32;
+    fn pdp11_embedded_get_pc() -> u16;
     fn sim_instr() -> i32;
 }
 
@@ -19,6 +21,18 @@ pub(crate) fn initialize() -> bool {
     status == 0
         && unsafe { pdp11_embedded_memory_size() }
             == crate::dvk_cpu_ram::PDP11_MEMORY_BYTES as u32
+}
+
+/// Set the guest's initial or next instruction-fetch address.
+///
+/// The address must be even and leave room for a 16-bit instruction in RAM.
+pub(crate) fn set_entry_point(address: u16) -> bool {
+    unsafe { pdp11_embedded_set_pc(address) == 1 }
+}
+
+/// Return the last PC committed by the interpreter.
+pub(crate) fn program_counter() -> u16 {
+    unsafe { pdp11_embedded_get_pc() }
 }
 
 /// Execute at most `instructions` guest instructions.
