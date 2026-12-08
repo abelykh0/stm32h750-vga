@@ -20,7 +20,7 @@ const CR_ERR: u16 = 0o100000;
 // The Qbus autoconfigurator assigns the actual register base and vector.
 pub(crate) const INTERRUPT_PRIORITY_LEVEL: u8 = 5;
 pub(crate) const INTERRUPT_SOURCE_SLOT: u8 = 28;
-pub(crate) const INTERRUPT_VECTOR_CLASS: u16 =
+pub(crate) const INTERRUPT_CLASS: u16 =
     (INTERRUPT_PRIORITY_LEVEL as u16) * 32 + INTERRUPT_SOURCE_SLOT as u16;
 pub(crate) const REGISTER_WINDOW_BYTES: u32 = 4;
 
