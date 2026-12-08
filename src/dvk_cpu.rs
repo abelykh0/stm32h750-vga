@@ -240,6 +240,6 @@ pub(crate) fn run_kmd_service_smoke_test() -> bool {
         crate::dvk_qbus::ACCESS_READ,
     ) == 0
         && control == 0o40
-        && memory.read_word(0o200) == Some(0x0100)
-        && memory.read_word(0o376) == Some(0xFFFE)
+        && crate::dvk_kmd::KmdMemory::read_word(&memory, 0o200) == Some(0x0100)
+        && crate::dvk_kmd::KmdMemory::read_word(&memory, 0o376) == Some(0xFFFE)
 }
