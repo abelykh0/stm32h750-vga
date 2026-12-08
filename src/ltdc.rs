@@ -9,7 +9,6 @@ use stm32h7xx_hal::{
     ltdc as hal_ltdc,
     pac,
     prelude::*,
-    sdmmc::{SdCard, Sdmmc},
     rcc::Ccdr,
 };
 
@@ -214,33 +213,17 @@ pub fn init(
     gpioc: pac::GPIOC,
     gpiod: pac::GPIOD,
     gpioe: pac::GPIOE,
-    sdmmc_peripheral: pac::SDMMC1,
     ltdc_peripheral: pac::LTDC,
     ccdr: Ccdr,
     rtc_ready: bool,
     nvic: &mut cortex_m::peripheral::NVIC,
-) -> (
-    impl stm32h7xx_hal::hal::digital::v2::OutputPin + use<>,
-    Sdmmc<pac::SDMMC1, SdCard>,
-) {
+) -> impl stm32h7xx_hal::hal::digital::v2::OutputPin + use<> {
     let gpioa = gpioa.split(ccdr.peripheral.GPIOA);
     let gpiob = gpiob.split(ccdr.peripheral.GPIOB);
     let gpioc = gpioc.split(ccdr.peripheral.GPIOC);
     let gpiod = gpiod.split(ccdr.peripheral.GPIOD);
     let gpioe = gpioe.split(ccdr.peripheral.GPIOE);
 
-    // On-board microSD slot: SDMMC1, four-bit bus at 10 MHz.
-    let sd_clk = gpioc.pc12.into_alternate().internal_pull_up(false).speed(Speed::VeryHigh);
-    let sd_cmd = gpiod.pd2.into_alternate().internal_pull_up(true).speed(Speed::VeryHigh);
-    let sd_d0 = gpioc.pc8.into_alternate().internal_pull_up(true).speed(Speed::VeryHigh);
-    let sd_d1 = gpioc.pc9.into_alternate().internal_pull_up(true).speed(Speed::VeryHigh);
-    let sd_d2 = gpioc.pc10.into_alternate().internal_pull_up(true).speed(Speed::VeryHigh);
-    let sd_d3 = gpioc.pc11.into_alternate().internal_pull_up(true).speed(Speed::VeryHigh);
-    let sdmmc: Sdmmc<_, SdCard> = sdmmc_peripheral.sdmmc(
-        (sd_clk, sd_cmd, sd_d0, sd_d1, sd_d2, sd_d3),
-        ccdr.peripheral.SDMMC1,
-        &ccdr.clocks,
-    );
     // PE3 is the board LED
     let led = gpioe.pe3.into_push_pull_output();
 
@@ -322,7 +305,7 @@ pub fn init(
         cortex_m::peripheral::NVIC::unmask(pac::Interrupt::LTDC);
     }
 
-    (led, sdmmc)
+    led
 }
 
 
