@@ -440,15 +440,6 @@ fn write_cursor_diagnostic(row: usize, terminal: &crate::dvk_terminal::Terminal)
             crate::text::set_cell(base + column + i, byte, 0xFFFF, 0x001F);
         }
     }
-    fn put_hex(base: usize, column: usize, value: u32, digits: usize) {
-        for i in 0..digits {
-            let shift = (digits - 1 - i) * 4;
-            let n = ((value >> shift) & 0xF) as u8;
-            let ch = if n < 10 { b'0' + n } else { b'A' + n - 10 };
-            crate::text::set_cell(base + column + i, ch, 0xFFFF, 0x001F);
-        }
-    }
-
     let base = row * crate::text::TEXT_COLUMNS;
     put_text(base, 0, b"UNKNOWN ESC:");
     for i in 0..4 {
