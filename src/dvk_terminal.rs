@@ -66,8 +66,7 @@ impl Terminal {
             // Applications can switch to native 15IE with ESC E.
             mode: TerminalMode::Vt52,
             cursor_drawn: false,
-            // This demo uses the scope as a graphics surface; keep the cursor hidden.
-            cursor_visible: false,
+            cursor_visible: true,
             koi7_russian: false,
             cursor_saved: text::TextCell { character: b' ', foreground: FG, background: BG },
             output_trace: [0; 128],
