@@ -140,7 +140,8 @@ impl FatWrite for SdCardStream {
     }
 
     fn flush(&mut self) -> Result<(), Self::Error> {
-        Err(())
+        // No buffered writes exist; flushing is a harmless no-op.
+        Ok(())
     }
 }
 
