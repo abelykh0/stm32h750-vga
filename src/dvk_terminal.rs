@@ -23,6 +23,12 @@ const BOTTOM_LEFT: u8 = 0x05;
 const BOTTOM_RIGHT: u8 = 0x06;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+enum TerminalMode {
+    Native15Ie,
+    Vt52,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum ParserState {
     Normal,
     Escape,
@@ -35,6 +41,7 @@ pub struct Terminal {
     row: usize,
     col: usize,
     parser: ParserState,
+    mode: TerminalMode,
     cursor_drawn: bool,
     cursor_saved: text::TextCell,
     output_trace: [u8; 128],
@@ -49,6 +56,8 @@ impl Terminal {
             row: 0,
             col: 0,
             parser: ParserState::Normal,
+            // The 15IE-00-013 powers up in its native command set.
+            mode: TerminalMode::Native15Ie,
             cursor_drawn: false,
             cursor_saved: text::TextCell { character: b' ', foreground: FG, background: BG },
             output_trace: [0; 128],
@@ -134,6 +143,46 @@ impl Terminal {
     }
 
     fn process_normal(&mut self, byte: u8) {
+        match self.mode {
+            TerminalMode::Native15Ie => self.process_native_15ie(byte),
+            TerminalMode::Vt52 => self.process_vt52(byte),
+        }
+    }
+
+    /// Process the native 15IE-00-013 command set.
+    ///
+    /// Control-code values are the byte values emitted on the serial link;
+    /// the original terminal firmware documents them using octal literals.
+    fn process_native_15ie(&mut self, byte: u8) {
+        match byte {
+            0x08 => {
+                self.row = 0;
+                self.col = 0;
+            } // Home
+            0x0B => self.erase_to_end_of_line(),
+            0x0C => self.clear_and_home(),
+            0x12 => self.scroll_up(),
+            0x13 => self.insert_character(),
+            0x14 => self.delete_character(),
+            0x15 => {
+                self.col = 0;
+                if self.row + 1 < ROWS {
+                    self.row += 1;
+                }
+            } // Beginning of next line
+            0x16 => self.scroll_down(),
+            0x17 => self.mode = TerminalMode::Vt52,
+            0x19 => self.col = (self.col + 1).min(COLS - 1),
+            0x1A => self.col = self.col.saturating_sub(1),
+            0x1C => self.row = self.row.saturating_sub(1),
+            0x1D => self.row = (self.row + 1).min(ROWS - 1),
+            0x20..=0x7E => self.put_character(byte),
+            _ => {} // Other native controls are not needed by XONIX yet.
+        }
+    }
+
+    /// Process the subset of DEC VT52 commands used by RT-11 and applications.
+    fn process_vt52(&mut self, byte: u8) {
         match byte {
             0x07 => {
                 // BEL is recognized. Audio output is a separate target service
@@ -141,11 +190,11 @@ impl Terminal {
             }
             0x08 => self.col = self.col.saturating_sub(1), // BS
             0x09 => self.col = (((self.col / 8) + 1) * 8).min(COLS - 1), // HT
-            0x0A => self.line_feed(),                       // LF
-            0x0C => self.clear_and_home(),                  // FF
-            0x0D => self.col = 0,                           // CR
-            0x18 | 0x1F => {},                             // CAN / US are ignored
-            0x1B => self.parser = ParserState::Escape,       // VT52 command follows
+            0x0A => self.line_feed(), // LF
+            0x0C => self.clear_and_home(), // FF
+            0x0D => self.col = 0, // CR
+            0x18 | 0x1F => {} // CAN / US
+            0x1B => self.parser = ParserState::Escape,
             0x20..=0x7E => self.put_character(byte),
             _ => {}
         }
@@ -158,7 +207,7 @@ impl Terminal {
             b'B' => self.row = (self.row + 1).min(ROWS - 1),
             b'C' => self.col = (self.col + 1).min(COLS - 1),
             b'D' => self.col = self.col.saturating_sub(1),
-            b'E' => self.clear_and_home(),
+            b'E' => self.mode = TerminalMode::Native15Ie,
             b'H' => {
                 self.row = 0;
                 self.col = 0;
@@ -185,13 +234,14 @@ impl Terminal {
             self.row += 1;
             return;
         }
+        self.scroll_up();
+        self.row = ROWS - 1;
+    }
 
-        // Scroll only the terminal's 80x24 viewport. The surrounding 160x45
-        // text grid remains untouched.
+    /// Scroll the 80x24 viewport upward by one row.
+    fn scroll_up(&self) {
         for row in 1..ROWS {
             for col in 0..COLS {
-                // Viewport row zero is screen row TOP + 1 (below the
-                // frame). Copy row N+1 into row N without touching the border.
                 let source = text::cell_at((TOP + 1 + row) * TEXT_COLUMNS + LEFT + 1 + col);
                 text::set_cell(
                     (TOP + row) * TEXT_COLUMNS + LEFT + 1 + col,
@@ -202,7 +252,50 @@ impl Terminal {
             }
         }
         self.clear_row(ROWS - 1);
-        self.row = ROWS - 1;
+    }
+
+    /// Scroll the 80x24 viewport downward by one row.
+    fn scroll_down(&self) {
+        for row in (0..ROWS - 1).rev() {
+            for col in 0..COLS {
+                let source = text::cell_at((TOP + 1 + row) * TEXT_COLUMNS + LEFT + 1 + col);
+                text::set_cell(
+                    (TOP + 2 + row) * TEXT_COLUMNS + LEFT + 1 + col,
+                    source.character,
+                    source.foreground,
+                    source.background,
+                );
+            }
+        }
+        self.clear_row(0);
+    }
+
+    /// Insert a blank at the cursor, shifting the remainder of the row right.
+    fn insert_character(&self) {
+        for col in (self.col..COLS - 1).rev() {
+            let source = text::cell_at((TOP + 1 + self.row) * TEXT_COLUMNS + LEFT + 1 + col);
+            text::set_cell(
+                (TOP + 1 + self.row) * TEXT_COLUMNS + LEFT + 2 + col,
+                source.character,
+                source.foreground,
+                source.background,
+            );
+        }
+        self.set_cell(self.row, self.col, b' ');
+    }
+
+    /// Delete the character at the cursor, shifting the remainder left.
+    fn delete_character(&self) {
+        for col in self.col..COLS - 1 {
+            let source = text::cell_at((TOP + 1 + self.row) * TEXT_COLUMNS + LEFT + 2 + col);
+            text::set_cell(
+                (TOP + 1 + self.row) * TEXT_COLUMNS + LEFT + 1 + col,
+                source.character,
+                source.foreground,
+                source.background,
+            );
+        }
+        self.set_cell(self.row, COLS - 1, b' ');
     }
 
     /// Draw a centered 80x24 terminal window with a one-cell pseudo-graphic border.
