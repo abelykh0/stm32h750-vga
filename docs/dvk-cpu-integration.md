@@ -252,3 +252,11 @@ The interrupt must be republished after each slice while KMD remains
 interrupt-pending, because the CPU bridge acknowledges the published sample
 when it obtains the vector. These scheduler functions are prepared but are
 not called from `main.rs` yet; CPU execution and its C symbols are not linked.
+
+
+## C build dependency audit
+
+The remaining header, SCP descriptor, model-table, and link dependencies are
+listed in [dvk-cpu-build-boundary.md](dvk-cpu-build-boundary.md). Use that
+audit as the checklist for the embedded compatibility header and C build;
+do not add the hosted SIMH runtime or I/O library as a shortcut.
