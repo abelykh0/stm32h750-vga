@@ -89,12 +89,6 @@ impl Qbus {
         self.kmd.reset();
     }
 
-    /// Reset the emulated device registers before loading a boot image.
-pub(crate) fn reset_devices() {
-    let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
-    bus.reset_devices();
-}
-
 /// Return the single KMD interrupt request for the CPU bridge.
     /// The fixed DVK-2 vector is paired with the controller's IPL 5.
     pub(crate) const fn pending_interrupt(&self) -> Option<(u8, u16)> {
@@ -177,6 +171,12 @@ const SCPE_OK: i32 = 0;
 const SCPE_NXM: i32 = 64;
 
 static mut EMBEDDED_QBUS: Qbus = Qbus::dvk2();
+
+/// Reset the emulated KMD device before loading the boot image.
+pub(crate) fn reset_devices() {
+    let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
+    bus.reset_devices();
+}
 
 /// SIMH-compatible Qbus read entry point.
 ///
