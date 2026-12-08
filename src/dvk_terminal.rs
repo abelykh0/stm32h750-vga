@@ -184,7 +184,7 @@ impl Terminal {
             0x1A => self.col = self.col.saturating_sub(1),
             0x1C => self.row = self.row.saturating_sub(1),
             0x1D => self.row = (self.row + 1).min(ROWS - 1),
-            0x20..=0x7E => self.put_character(byte),
+            0x20..=0x7F => self.put_character(byte),
             _ => {} // Other native controls are not needed by XONIX yet.
         }
     }
