@@ -208,3 +208,15 @@ impl DiskImages {
         Ok(())
     }
 }
+
+
+impl crate::dvk_kmd::KmdDisk for DiskImages {
+    fn read_sector(
+        &self,
+        unit: u8,
+        sector: u16,
+        buffer: &mut [u8; 512],
+    ) -> Result<(), ()> {
+        DiskImages::read_sector(self, unit, sector, buffer)
+    }
+}
