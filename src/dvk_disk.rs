@@ -221,13 +221,9 @@ pub(crate) struct DiskImages {
 
 impl DiskImages {
     /// Mount the FAT volume. The SD card must already have been initialized.
-    pub(crate) fn mount<F>(
+    pub(crate) fn mount(
         sdmmc: Sdmmc<pac::SDMMC1, SdCard>,
-        mut report: F,
-    ) -> Result<Self, ()>
-    where
-        F: FnMut(usize, &[u8], u32),
-    {
+    ) -> Result<Self, ()> {
         // SAFETY: the firmware mounts this volume exactly once, before the
         // emulator starts. Keeping it in static storage gives the retained
         // File handle a stable 'static borrow; it is never moved or unmounted.
@@ -235,53 +231,33 @@ impl DiskImages {
             if *core::ptr::addr_of!(FILESYSTEM_MOUNTED) {
                 return Err(());
             }
-            let mut phase_start = cortex_m::peripheral::DWT::cycle_count();
             let stream = SdCardStream::new(sdmmc);
-            report(35, b"SD STREAM", cortex_m::peripheral::DWT::cycle_count().wrapping_sub(phase_start));
-
-            phase_start = cortex_m::peripheral::DWT::cycle_count();
-            let filesystem_result = fatfs::FileSystem::new(
+            let filesystem = fatfs::FileSystem::new(
                 stream,
                 fatfs::FsOptions::new().oem_cp_converter(ImageNameConverter),
-            );
-            report(36, b"FATFS NEW", cortex_m::peripheral::DWT::cycle_count().wrapping_sub(phase_start));
-            let filesystem = filesystem_result.map_err(|_| ())?;
+            ).map_err(|_| ())?;
             let fs_ptr = core::ptr::addr_of_mut!(FILESYSTEM).cast::<FatFileSystem>();
             fs_ptr.write(filesystem);
             // Mark storage initialized before creating the borrowed file handle;
             // even a later open/validation failure must not reinitialize it.
             *core::ptr::addr_of_mut!(FILESYSTEM_MOUNTED) = true;
             let fs: &'static FatFileSystem = &*fs_ptr;
-            phase_start = cortex_m::peripheral::DWT::cycle_count();
-            let read_only0_result = image_is_read_only(fs, KMD0_IMAGE);
-            report(37, b"KMD0 ATTR", cortex_m::peripheral::DWT::cycle_count().wrapping_sub(phase_start));
-            let read_only0 = read_only0_result?;
-
-            phase_start = cortex_m::peripheral::DWT::cycle_count();
-            let read_only1_result = image_is_read_only(fs, KMD1_IMAGE);
-            report(38, b"KMD1 ATTR", cortex_m::peripheral::DWT::cycle_count().wrapping_sub(phase_start));
-            let read_only1 = read_only1_result?;
-
-            phase_start = cortex_m::peripheral::DWT::cycle_count();
-            let file0_result = fs.root_dir().open_file(KMD0_IMAGE);
-            let file1_result = fs.root_dir().open_file(KMD1_IMAGE);
-            report(39, b"OPEN IMAGES", cortex_m::peripheral::DWT::cycle_count().wrapping_sub(phase_start));
-            let file0 = file0_result.map_err(|_| ())?;
-            let file1 = file1_result.map_err(|_| ())?;
+            let read_only0 = image_is_read_only(fs, KMD0_IMAGE)?;
+            let read_only1 = image_is_read_only(fs, KMD1_IMAGE)?;
+            let file0 = fs.root_dir().open_file(KMD0_IMAGE).map_err(|_| ())?;
+            let file1 = fs.root_dir().open_file(KMD1_IMAGE).map_err(|_| ())?;
             let result = Self {
                 file0: core::cell::UnsafeCell::new(file0),
                 file1: core::cell::UnsafeCell::new(file1),
                 read_only0,
                 read_only1,
             };
-            phase_start = cortex_m::peripheral::DWT::cycle_count();
             for unit in 0..=1 {
                 let image_length = result.file_mut(unit)?.seek(SeekFrom::End(0)).map_err(|_| ())?;
                 if image_length != IMAGE_SIZE {
                     return Err(());
                 }
             }
-            report(40, b"IMAGE LENGTH", cortex_m::peripheral::DWT::cycle_count().wrapping_sub(phase_start));
             Ok(result)
         }
     }
