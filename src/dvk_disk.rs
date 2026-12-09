@@ -1,7 +1,7 @@
-//! Read-only FAT floppy-image access over the board's SDMMC1 microSD slot.
+//! FAT floppy-image access over the board's SDMMC1 microSD slot.
 //!
 //! The SDMMC stream and FatFs configuration are adapted from the `files` branch.
-//! There is deliberately no writable image API: FatFs write requests are rejected.
+//! Sector writes are serialized in the foreground KMD service.
 
 use stm32h7xx_hal::{
     pac,
@@ -34,7 +34,6 @@ impl OemCpConverter for ImageNameConverter {
 }
 
 /// Byte-stream adapter over the HAL's polling SDMMC block API.
-/// Writes are rejected because this storage path is read-only.
 struct SdCardStream {
     sdmmc: Sdmmc<pac::SDMMC1, SdCard>,
     partition_start: u32,
@@ -151,12 +150,42 @@ impl FatRead for SdCardStream {
 }
 
 impl FatWrite for SdCardStream {
-    fn write(&mut self, _buffer: &[u8]) -> Result<usize, Self::Error> {
-        Err(())
+    fn write(&mut self, buffer: &[u8]) -> Result<usize, Self::Error> {
+        if buffer.is_empty() || self.position >= self.length {
+            return Ok(0);
+        }
+
+        let available = (self.length - self.position).min(buffer.len() as u64) as usize;
+        let mut completed = 0usize;
+        while completed < available {
+            let sector = self.partition_start
+                .checked_add((self.position / SECTOR_SIZE as u64) as u32)
+                .ok_or(())?;
+            let offset = (self.position % SECTOR_SIZE as u64) as usize;
+            let count = (SECTOR_SIZE - offset).min(available - completed);
+
+            if offset != 0 || count != SECTOR_SIZE {
+                if self.cached_sector != Some(sector) {
+                    self.sdmmc.read_block(sector, &mut self.sector_buffer).map_err(|_| ())?;
+                }
+                self.sector_buffer[offset..offset + count]
+                    .copy_from_slice(&buffer[completed..completed + count]);
+                self.sdmmc.write_block(sector, &self.sector_buffer).map_err(|_| ())?;
+            } else {
+                let block: &[u8; SECTOR_SIZE] = buffer[completed..completed + SECTOR_SIZE]
+                    .try_into().map_err(|_| ())?;
+                self.sdmmc.write_block(sector, block).map_err(|_| ())?;
+            }
+
+            self.cached_sector = None;
+            self.position += count as u64;
+            completed += count;
+        }
+        Ok(completed)
     }
 
     fn flush(&mut self) -> Result<(), Self::Error> {
-        // No buffered writes exist; flushing is a harmless no-op.
+        // The polling SDMMC block-write API completes synchronously.
         Ok(())
     }
 }
@@ -211,7 +240,7 @@ static mut FILESYSTEM: core::mem::MaybeUninit<FatFileSystem> =
     core::mem::MaybeUninit::uninit();
 static mut FILESYSTEM_MOUNTED: bool = false;
 
-/// Mounted FAT volume and two persistent read-only KMD image handles.
+/// Mounted FAT volume and two persistent KMD image handles.
 pub(crate) struct DiskImages {
     file0: core::cell::UnsafeCell<KmdFile>,
     file1: core::cell::UnsafeCell<KmdFile>,
@@ -312,6 +341,32 @@ impl DiskImages {
         }
         Ok(())
     }
+
+    /// Write one complete sector without changing the fixed image length.
+    pub(crate) fn write_sector(
+        &self,
+        unit: u8,
+        sector: u16,
+        buffer: &[u8; SECTOR_SIZE],
+    ) -> Result<(), ()> {
+        if unit > 1 || sector >= IMAGE_SECTORS || self.is_read_only(unit) {
+            return Err(());
+        }
+
+        let file = self.file_mut(unit)?;
+        file.seek(SeekFrom::Start(u64::from(sector) * SECTOR_SIZE as u64))
+            .map_err(|_| ())?;
+        let mut written = 0usize;
+        while written < SECTOR_SIZE {
+            let count = file.write(&buffer[written..]).map_err(|_| ())?;
+            if count == 0 {
+                return Err(());
+            }
+            written += count;
+        }
+        file.flush().map_err(|_| ())?;
+        Ok(())
+    }
 }
 
 
@@ -331,5 +386,14 @@ impl crate::dvk_kmd::KmdDisk for DiskImages {
         buffer: &mut [u8; 512],
     ) -> Result<(), ()> {
         DiskImages::read_sector(self, unit, sector, buffer)
+    }
+
+    fn write_sector(
+        &self,
+        unit: u8,
+        sector: u16,
+        buffer: &[u8; 512],
+    ) -> Result<(), ()> {
+        DiskImages::write_sector(self, unit, sector, buffer)
     }
 }
