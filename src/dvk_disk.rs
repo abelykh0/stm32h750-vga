@@ -41,7 +41,10 @@ struct SdCardStream {
     length: u64,
     position: u64,
     // Fixed scratch sector lives with the stream, not on the call stack.
+    // Cache its LBA so repeated small FAT directory reads do not reread the
+    // same physical 512-byte SD sector for every 32-byte directory entry.
     sector_buffer: [u8; SECTOR_SIZE],
+    cached_sector: Option<u32>,
 }
 
 impl SdCardStream {
@@ -53,6 +56,7 @@ impl SdCardStream {
             length: card_length,
             position: 0,
             sector_buffer: [0; SECTOR_SIZE],
+            cached_sector: None,
         };
 
         // Read the partition table into the stream's fixed scratch sector.
@@ -126,10 +130,14 @@ impl FatRead for SdCardStream {
                     sector,
                     &mut buffer[completed..completed + bytes],
                 ).map_err(|_| ())?;
+                self.cached_sector = None;
                 self.position += bytes as u64;
                 completed += bytes;
             } else {
-                self.sdmmc.read_block(sector, &mut self.sector_buffer).map_err(|_| ())?;
+                if self.cached_sector != Some(sector) {
+                    self.sdmmc.read_block(sector, &mut self.sector_buffer).map_err(|_| ())?;
+                    self.cached_sector = Some(sector);
+                }
                 let count = (SECTOR_SIZE - offset).min(remaining);
                 buffer[completed..completed + count]
                     .copy_from_slice(&self.sector_buffer[offset..offset + count]);
