@@ -478,9 +478,9 @@ fn write_keyboard_led_diagnostic(row: usize) {
     fn hex(value: u8) -> u8 {
         if value < 10 { b'0' + value } else { b'A' + value - 10 }
     }
-    let (locks, desired, sent, tx, stage, failed, reason) = crate::ps2_keyboard::led_diagnostics();
-    let values = [locks, desired, sent, tx, stage, failed, reason];
-    let labels: [&[u8]; 7] = [b"LOCK", b"WANT", b"SENT", b"TX", b"STEP", b"FAIL", b"WHY"];
+    let (locks, desired, sent, tx, stage, failed, reason, at, edges, bus) = crate::ps2_keyboard::led_diagnostics();
+    let values = [locks, desired, sent, tx, stage, failed, reason, at, edges, bus];
+    let labels: [&[u8]; 10] = [b"LOCK", b"WANT", b"SENT", b"TX", b"STEP", b"FAIL", b"WHY", b"AT", b"EDGE", b"BUS"];
     let base = row * crate::text::TEXT_COLUMNS;
     let mut column = 0;
     for (label, value) in labels.into_iter().zip(values) {
