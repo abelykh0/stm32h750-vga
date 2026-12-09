@@ -23,10 +23,11 @@ The `files` branch contains an SDMMC1/FatFs file browser using `starry-fatfs`
 and an `SdCardStream`. The browser UI was not copied. The SDMMC block transport
 and read-only FatFs stream were adapted into `src/dvk_disk.rs`; SDMMC1 is
 initialized as a four-bit bus at 10 MHz, matching the known working setup from
-that branch. The first disk-image stage is intentionally read-only: KMD unit 0
-opens the root-level `MY80_System.DSK`, validates its exact 800 KB size, and
-reads 512-byte sectors. Units 1–3 have no image mapping yet. The FatFs write
-operation is rejected, and no format or image-modification path is exposed.
+that branch. KMD units 0 and 1 open the root-level `MY80_System.DSK` and
+`MIX_SC_KCGD_MY.DSK` images and validate their exact 800 KB size. Sector reads
+and writes use the retained FatFs file handles. Writes are rejected when the
+corresponding FAT directory entry has the READ_ONLY attribute. Units 2–3 have
+no image mapping yet.
 
 The keyboard and terminal are the two directions of the emulated console
 device. PS/2 scan codes must be translated to console input bytes before they
@@ -119,5 +120,6 @@ plane only after its dependencies have been mapped.
   the FatFs sector API using the guest-memory trait; the concrete C memory
   bridge exists but cannot link until the CPU C translation unit is compiled.
   Qbus dispatch, foreground service, and interrupt publication are not yet
-  wired into the CPU loop. WRITE and other commands intentionally return ERR.
+  wired into the CPU loop. WRITE is supported for images without the FAT READ_ONLY attribute. Write-mark,
+format, and other unsupported controller commands continue to return ERR.
 - The PDP-11 CPU source is vendored but not compiled by Cargo.
