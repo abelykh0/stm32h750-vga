@@ -26,6 +26,28 @@ const fn make_solid_block_glyph() -> [u8; 144] {
 
 static SOLID_BLOCK_GLYPH: [u8; 144] = make_solid_block_glyph();
 
+// Small 8-pixel-wide, 2-pixel-high underline cursor at the bottom of a cell.
+const fn make_cursor_glyph() -> [u8; 144] {
+    let mut glyph = [0u8; 144];
+    let mut y = 22usize;
+    while y < 24 {
+        let mut x = 2usize;
+        while x < 10 {
+            let index = y * 6 + x / 2;
+            if x & 1 == 0 {
+                glyph[index] |= 0xF0;
+            } else {
+                glyph[index] |= 0x0F;
+            }
+            x += 1;
+        }
+        y += 1;
+    }
+    glyph
+}
+
+static CURSOR_GLYPH: [u8; 144] = make_cursor_glyph();
+
 static ASYNC_STRIPE_ACTIVE: core::sync::atomic::AtomicU32 =
     core::sync::atomic::AtomicU32::new(0);
 static ASYNC_STRIPE_START_CYCLE: core::sync::atomic::AtomicU32 =
@@ -66,10 +88,10 @@ pub fn begin_mdma_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
     if !crate::mdma::prepare_glyphs(|column| {
         let cell = text::cell_at(row * TEXT_COLUMNS + column);
         crate::mdma::GlyphCommand {
-            source: if cell.character == 0x07 {
-                SOLID_BLOCK_GLYPH.as_ptr()
-            } else {
-                GLYPHS_A4[cell.character as usize].as_ptr()
+            source: match cell.character {
+                0x07 => SOLID_BLOCK_GLYPH.as_ptr(),
+                0x08 => CURSOR_GLYPH.as_ptr(),
+                _ => GLYPHS_A4[cell.character as usize].as_ptr(),
             },
             destination: buffer.wrapping_add(column * CELL_WIDTH),
             foreground_rgb888: crate::dma2d::rgb565_to_rgb888(cell.foreground),
