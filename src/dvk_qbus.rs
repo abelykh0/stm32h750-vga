@@ -295,6 +295,7 @@ mod tests {
     use super::{
         clock_tick, iopageW, pending_interrupt, reset_devices, take_clock_restart,
         Qbus, ACCESS_READ, ACCESS_WRITE, ACCESS_WRITE_BYTE, CLOCK_PRIORITY, CLOCK_VECTOR,
+        DL11_RBUF, DL11_RCSR, DL11_RCSR_DONE, DL11_RCSR_IE,
         DL11_TTO_PRIORITY, DL11_TTO_VECTOR, DL11_XBUF, DL11_XCSR, DVK2_KMD_BASE,
         INTERRUPT_PRIORITY_LEVEL, INTERRUPT_VECTOR, IOPAGE_BASE,
     };
