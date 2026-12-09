@@ -121,7 +121,7 @@ fn main() -> ! {
     write_startup_timing(9, b"KMD VALID", validate_cycles);
 
     // Load the KMD bootstrap sector directly; no startup CPU/QBUS/DL11 tests.
-    write_startup_progress(10, b"BOOT READ...");
+    write_startup_progress(35, b"BOOT READ...");
     phase_start = cortex_m::peripheral::DWT::cycle_count();
     let boot_loaded = if image_valid {
         if let Some(images) = disk_images.as_ref() {
@@ -147,7 +147,7 @@ fn main() -> ! {
     write_startup_timing(7, b"CPU INIT", cpu_cycles);
     write_startup_millis(8, b"FAT MOUNT", mount_millis);
     write_startup_timing(9, b"KMD VALID", validate_cycles);
-    write_startup_timing(10, b"BOOT READ", boot_read_cycles);
+    write_startup_timing(35, b"BOOT READ", boot_read_cycles);
 
     let status: &[u8] = if !cpu_ready {
         b"PDP-11 CPU INIT: FAIL"
