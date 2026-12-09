@@ -3,6 +3,8 @@
 //! The DVK-2 base is taken from the fixed-map SIMH DVK implementation. A
 //! configurable constructor remains available for alternate hardware maps.
 
+use core::sync::atomic::{AtomicBool, Ordering};
+
 use crate::dvk_kmd::{
     Kmd, KmdDisk, KmdMemory, INTERRUPT_PRIORITY_LEVEL, INTERRUPT_VECTOR, REGISTER_WINDOW_BYTES,
 };
@@ -27,6 +29,9 @@ const DL11_TTO_PRIORITY: u8 = 4;
 const DL11_TTO_VECTOR: u16 = 0o000064;
 const DL11_TTI_PRIORITY: u8 = 4;
 const DL11_TTI_VECTOR: u16 = 0o000060;
+const CLOCK_PRIORITY: u8 = 6;
+const CLOCK_VECTOR: u16 = 0o000100;
+const CLOCK_IRQ_PENDING: AtomicBool = AtomicBool::new(false);
 const INPUT_QUEUE_MASK: usize = 63;
 const CONSOLE_QUEUE_MASK: usize = 255;
 
@@ -399,8 +404,27 @@ pub(crate) fn io_write_trace() -> (u32, u32, u16) {
 /// The platform must republish this level/vector to the CPU bridge after each
 /// instruction batch because the CPU-side bridge acknowledges one sample.
 pub(crate) fn pending_interrupt() -> Option<(u8, u16)> {
+    if CLOCK_IRQ_PENDING.load(Ordering::Acquire) {
+        return Some((CLOCK_PRIORITY, CLOCK_VECTOR));
+    }
     let bus = unsafe { &*core::ptr::addr_of!(EMBEDDED_QBUS) };
     bus.pending_interrupt()
+}
+
+/// Post one KW11L-compatible line-clock interrupt event.
+pub(crate) fn clock_tick() {
+    CLOCK_IRQ_PENDING.store(true, Ordering::Release);
+}
+
+/// The CPU bridge calls this when it accepts an interrupt vector. Clock events
+/// are edge-like in this port: acknowledge the current event; the next 60-Hz
+/// service event will post another one. Level-sensitive KMD/DL11 state remains
+/// authoritative and is republished by the foreground loop.
+#[unsafe(no_mangle)]
+pub extern "C" fn pdp11_embedded_interrupt_ack(vector: u16) {
+    if vector == CLOCK_VECTOR {
+        CLOCK_IRQ_PENDING.store(false, Ordering::Release);
+    }
 }
 
 const SCPE_OK: i32 = 0;
