@@ -383,6 +383,43 @@ mod tests {
     }
 
     #[test]
+    fn matches_simh_tti_receiver_register_and_poll_semantics() {
+        let mut bus = Qbus::dvk2();
+
+        // Default SIMH TTI mode is 7B: input is masked to seven bits.
+        bus.queue_console_input(0xC1);
+        bus.service_console_input();
+        assert_eq!(
+            bus.read(DL11_RCSR + 1, ACCESS_READ),
+            Some(DL11_RCSR_DONE)
+        );
+        // Odd-byte alias of RBUF returns the full register and clears DONE.
+        assert_eq!(bus.read(DL11_RBUF + 1, ACCESS_READ), Some(b'A' as u16));
+        assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(0));
+
+        // Odd CSR writes are ignored; even CSR writes only change IE.
+        assert!(bus.write(DL11_RCSR + 1, DL11_RCSR_IE, ACCESS_WRITE_BYTE));
+        assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(0));
+        assert!(bus.write(DL11_RCSR, DL11_RCSR_IE, ACCESS_WRITE_BYTE));
+        assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_IE));
+
+        // The SIMH service polls regardless of DONE and replaces an unread byte.
+        bus.queue_console_input(b'X');
+        bus.service_console_input();
+        bus.queue_console_input(b'Y');
+        bus.service_console_input();
+        assert_eq!(
+            bus.read(DL11_RCSR, ACCESS_READ),
+            Some(DL11_RCSR_DONE | DL11_RCSR_IE)
+        );
+        assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'Y' as u16));
+
+        // Writes to RBUF are legal no-ops in tti_wr().
+        assert!(bus.write(DL11_RBUF, 0x1234, ACCESS_WRITE));
+        assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'Y' as u16));
+    }
+
+    #[test]
     fn follows_upstream_register_selection_for_odd_addresses() {
         let mut bus = Qbus::dvk2();
         assert!(bus.write(DVK2_KMD_BASE + 2, 0x1234, ACCESS_WRITE));
