@@ -291,7 +291,7 @@ mod tests {
 
         assert_eq!(pending_interrupt(), None);
         assert_eq!(
-            iopageW(0o100, DVK2_KMD_BASE as i32, ACCESS_WRITE),
+            iopageW(0o100, DVK2_KMD_BASE, ACCESS_WRITE),
             0
         );
         assert_eq!(
