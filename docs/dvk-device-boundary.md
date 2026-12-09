@@ -21,7 +21,7 @@ service code, not in an interrupt handler.
 
 The `files` branch contains an SDMMC1/FatFs file browser using `starry-fatfs`
 and an `SdCardStream`. The browser UI was not copied. The SDMMC block transport
-and read-only FatFs stream were adapted into `src/dvk_disk.rs`; SDMMC1 is
+and FatFs stream adapter were adapted into `src/dvk_disk.rs`; SDMMC1 is
 initialized as a four-bit bus at 10 MHz, matching the known working setup from
 that branch. KMD units 0 and 1 open the root-level `MY80_System.DSK` and
 `MIX_SC_KCGD_MY.DSK` images and validate their exact 800 KB size. Sector reads
