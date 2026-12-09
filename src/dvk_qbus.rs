@@ -119,21 +119,24 @@ impl Qbus {
         })
     }
 
-    /// Dispatch a physical Qbus read. The upstream KMD read callback selects
-    /// CR versus DR with address bit 1 and returns the complete 16-bit register;
-    /// it does not split byte lanes based on address bit 0.
+    /// Dispatch a physical Qbus read. The original SIMH TTI callback decodes
+    /// CSR versus RBUF with address bit 1; address bit 0 and access width do
+    /// not select a separate byte lane. It returns the full 16-bit register.
     pub(crate) fn read(&mut self, address: u32, access: i32) -> Option<u16> {
+        if (DL11_RCSR..=DL11_RCSR + 3).contains(&address) {
+            return match ((address - DL11_RCSR) >> 1) & 1 {
+                0 => Some((if self.rti_done { DL11_RCSR_DONE } else { 0 })
+                    | if self.rti_interrupt_enable { DL11_RCSR_IE } else { 0 }),
+                _ => {
+                    // tti_rd() clears DONE and the TTI request on every RBUF read.
+                    let value = u16::from(self.rti_data);
+                    self.rti_done = false;
+                    Some(value)
+                }
+            };
+        }
         if access != ACCESS_READ {
             return None;
-        }
-        if address == DL11_RCSR {
-            return Some((if self.rti_done { DL11_RCSR_DONE } else { 0 })
-                | if self.rti_interrupt_enable { DL11_RCSR_IE } else { 0 });
-        }
-        if address == DL11_RBUF {
-            let value = u16::from(self.rti_data);
-            self.rti_done = false;
-            return Some(value);
         }
         if address == DL11_XCSR {
             // DL11 TCSR: DONE is read-only; IE is writable.
@@ -153,15 +156,23 @@ impl Qbus {
         Some(self.kmd.read_register(offset))
     }
 
-    /// Dispatch a physical Qbus write. The upstream KMD callback likewise
-    /// selects CR versus DR with address bit 1 and ignores the access width.
+    /// Dispatch a physical Qbus write. The original SIMH TTI callback
+    /// decodes with address bit 1 and ignores access width. CSR writes through
+    /// the odd byte address are no-ops; writes to RBUF are accepted and ignored.
     pub(crate) fn write(&mut self, address: u32, value: u16, access: i32) -> bool {
+        if (DL11_RCSR..=DL11_RCSR + 3).contains(&address) {
+            match ((address - DL11_RCSR) >> 1) & 1 {
+                0 => {
+                    if address & 1 == 0 {
+                        self.rti_interrupt_enable = (value & DL11_RCSR_IE) != 0;
+                    }
+                }
+                _ => {} // tti_wr() accepts RBUF writes as no-ops.
+            }
+            return true;
+        }
         if access != ACCESS_WRITE && access != ACCESS_WRITE_BYTE {
             return false;
-        }
-        if address == DL11_RCSR {
-            self.rti_interrupt_enable = (value & DL11_RCSR_IE) != 0;
-            return true;
         }
         if address == DL11_XBUF {
             let next = (self.console_head + 1) & CONSOLE_QUEUE_MASK;
@@ -236,10 +247,14 @@ impl Qbus {
         }
     }
 
-    /// Present the next character after the guest acknowledges the previous one.
+    /// Run one SIMH-style TTI keyboard poll.
+    ///
+    /// Original tti_svc() polls independently of DONE and overwrites the
+    /// holding register if another character arrives before RBUF is read.
+    /// The DVK terminal defaults to 7B input mode, which clears bit 7.
     pub(crate) fn service_console_input(&mut self) {
-        if !self.rti_done && self.input_tail != self.input_head {
-            self.rti_data = self.input_queue[self.input_tail];
+        if self.input_tail != self.input_head {
+            self.rti_data = self.input_queue[self.input_tail] & 0x7F;
             self.input_tail = (self.input_tail + 1) & INPUT_QUEUE_MASK;
             self.rti_done = true;
         }
