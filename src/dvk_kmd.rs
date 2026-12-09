@@ -1,4 +1,4 @@
-//! Read-only KMD floppy-controller register model.
+//! KMD floppy-controller register model.
 //!
 //! Register writes only queue work. Call `service` from the foreground after
 //! the CPU instruction batch; it performs FatFs/SDMMC reads and DMA then.
@@ -39,6 +39,7 @@ const IMAGE_SECTORS: u32 = CYLINDERS * HEADS * SECTORS_PER_TRACK;
 /// Read-only sector source used by the KMD controller.
 pub(crate) trait KmdDisk {
     fn read_sector(&self, unit: u8, sector: u16, buffer: &mut [u8; 512]) -> Result<(), ()>;
+    fn write_sector(&self, unit: u8, sector: u16, buffer: &[u8; 512]) -> Result<(), ()>;
     fn is_read_only(&self, unit: u8) -> bool;
 }
 
@@ -46,6 +47,7 @@ pub(crate) trait KmdDisk {
 /// Implementations must reject out-of-range and unaligned word accesses.
 pub(crate) trait KmdMemory {
     fn read_word(&self, address: u32) -> Option<u16>;
+    fn read_bytes(&self, address: u32, bytes: &mut [u8]) -> bool;
     fn write_bytes(&mut self, address: u32, bytes: &[u8]) -> bool;
     fn byte_len(&self) -> u32;
 }
@@ -131,8 +133,7 @@ impl Kmd {
     }
 
     /// Execute one queued command from foreground context.
-    /// READ (0) and READ ERROR STATUS (9) are supported. Writes remain
-    /// rejected, but ROM 092's write-protect status is reported accurately.
+    /// READ (0), WRITE (1), and READ ERROR STATUS (9) are supported.
     pub(crate) fn service<M: KmdMemory, D: KmdDisk>(
         &mut self,
         memory: &mut M,
@@ -154,8 +155,11 @@ impl Kmd {
                 self.data = self.status;
                 true
             }
-            CR_CMD_WRITE | CR_CMD_WRITE_MARK | CR_CMD_FORMAT
-            | CR_CMD_FORMAT_WRITE | CR_CMD_FORMAT_IBM => {
+            CR_CMD_WRITE => {
+                self.status = 0;
+                self.service_write(memory, disks, command)
+            }
+            CR_CMD_WRITE_MARK | CR_CMD_FORMAT | CR_CMD_FORMAT_WRITE | CR_CMD_FORMAT_IBM => {
                 self.status = 0;
                 self.service_write_rejected(memory, disks, command)
             }
@@ -171,6 +175,78 @@ impl Kmd {
         } else {
             self.control |= CR_ERR;
         }
+    }
+
+    fn service_write<M: KmdMemory, D: KmdDisk>(
+        &mut self,
+        memory: &M,
+        disks: &D,
+        command: PendingCommand,
+    ) -> bool {
+        let pa = command.parameter_address;
+        if pa & 1 != 0
+            || pa.checked_add(PARAMETER_BYTES).is_none()
+            || pa + PARAMETER_BYTES > memory.byte_len()
+        {
+            return false;
+        }
+
+        let Some(param0) = memory.read_word(pa) else { return false };
+        let Some(param1) = memory.read_word(pa + 2) else { return false };
+        let Some(param2) = memory.read_word(pa + 4) else { return false };
+        let Some(param3) = memory.read_word(pa + 6) else { return false };
+
+        let unit = (param0 & 0x0003) as u8;
+        let head = u32::from((param0 >> 2) & 1);
+        let dma_address = (u32::from(param0 & 0xff00) << 8) | u32::from(param1);
+        let sector = u32::from(param2 & 0x00ff);
+        let cylinder = u32::from(param2 >> 8);
+        let byte_count = u32::from(param3) * 2;
+
+        if disks.is_read_only(unit) {
+            self.status |= STATUS_WRITE_PROTECTED;
+            return false;
+        }
+        if dma_address & 1 != 0 || byte_count == 0 {
+            return false;
+        }
+
+        let sector_count = (byte_count + SECTOR_BYTES as u32 - 1)
+            / SECTOR_BYTES as u32;
+        let Some(first_lba) = chs_to_lba(cylinder, head, sector) else {
+            return false;
+        };
+        let Some(last_lba) = first_lba.checked_add(sector_count) else {
+            return false;
+        };
+        let Some(dma_end) = dma_address.checked_add(byte_count) else {
+            return false;
+        };
+        if last_lba > IMAGE_SECTORS || dma_end > memory.byte_len() {
+            return false;
+        }
+
+        let mut sector_buffer = [0u8; SECTOR_BYTES];
+        let mut remaining = byte_count;
+        for index in 0..sector_count {
+            let Ok(lba) = u16::try_from(first_lba + index) else {
+                return false;
+            };
+            let count = remaining.min(SECTOR_BYTES as u32) as usize;
+            if count != SECTOR_BYTES
+                && disks.read_sector(unit, lba, &mut sector_buffer).is_err()
+            {
+                return false;
+            }
+            let source = dma_address + index * SECTOR_BYTES as u32;
+            if !memory.read_bytes(source, &mut sector_buffer[..count])
+                || disks.write_sector(unit, lba, &sector_buffer).is_err()
+            {
+                return false;
+            }
+            remaining -= count as u32;
+        }
+        true
     }
 
     fn service_write_rejected<M: KmdMemory, D: KmdDisk>(
