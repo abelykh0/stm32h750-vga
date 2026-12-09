@@ -434,6 +434,7 @@ static mut EMBEDDED_QBUS: Qbus = Qbus::dvk2();
 
 /// Reset the emulated KMD device before loading the boot image.
 pub(crate) fn reset_devices() {
+    CLOCK_IRQ_PENDING.store(false, Ordering::Release);
     let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
     bus.reset_devices();
 }
@@ -476,6 +477,7 @@ pub extern "C" fn iopageW(data: i32, address: u32, access: i32) -> i32 {
 /// instruction's foreground execution context, never from an interrupt.
 #[unsafe(no_mangle)]
 pub extern "C" fn pdp11_embedded_reset_devices() {
+    CLOCK_IRQ_PENDING.store(false, Ordering::Release);
     let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
     bus.reset_devices();
 }
