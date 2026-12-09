@@ -79,7 +79,7 @@ pub fn set_clock_time(hours: u8, minutes: u8, seconds: u8) {
         let cell = &mut cells[2 * TEXT_COLUMNS + 8 + offset];
         cell.character = character;
         cell.foreground = 0xFFFF;
-        cell.background = 0x000F;
+        cell.background = 0x0017;
     }
 }
 
