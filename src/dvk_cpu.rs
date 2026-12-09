@@ -168,6 +168,9 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
     const CLOCK_PERIOD_CYCLES: u32 = 480_000_000 / 60;
     let mut next_clock_tick =
         cortex_m::peripheral::DWT::cycle_count().wrapping_add(CLOCK_PERIOD_CYCLES);
+    // SIMH's default TTI wait is zero, so keyboard polling follows tmr_poll,
+    // which is synchronized to the 60-Hz line clock.
+    let mut next_tti_poll = next_clock_tick;
 
     loop {
         let result = run_slice(SLICE_INSTRUCTIONS);
@@ -191,6 +194,7 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
         let now = cortex_m::peripheral::DWT::cycle_count();
         if crate::dvk_qbus::take_clock_restart() {
             next_clock_tick = now.wrapping_add(CLOCK_PERIOD_CYCLES);
+            next_tti_poll = next_clock_tick;
         }
         if now.wrapping_sub(next_clock_tick) as i32 >= 0 {
             crate::dvk_qbus::clock_tick();
@@ -203,7 +207,11 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
         }
 
         service_keyboard_input(terminal);
-        crate::dvk_qbus::service_console_input();
+        if now.wrapping_sub(next_tti_poll) as i32 >= 0 {
+            crate::dvk_qbus::service_console_input();
+            // tti_svc() schedules its next poll from the current service time.
+            next_tti_poll = now.wrapping_add(CLOCK_PERIOD_CYCLES);
+        }
         crate::dvk_qbus::service_foreground(&mut memory, disks);
         crate::dvk_qbus::drain_console_output(terminal);
         terminal.poll();
