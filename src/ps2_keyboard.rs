@@ -495,7 +495,6 @@ pub(crate) fn poll() {
 
     let levels = unsafe { (&*pac::GPIOB::ptr()).idr.read().bits() };
     let clock = ((levels & CLK_PIN) != 0) as u8;
-    let data = ((levels & DATA_PIN) != 0) as u8;
 
     if clock == 0 {
         LAST_DATA.store(data, Ordering::Relaxed);
