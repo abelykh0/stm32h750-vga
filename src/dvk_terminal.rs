@@ -16,8 +16,8 @@ const GREEN_NORMAL: u16 = 0x0560; // ~RGB 0,174,0
 const GREEN_BRIGHT: u16 = 0x06C0; // ~RGB 0,219,0
 const BG: u16 = 0x0000;
 const BORDER_FG: u16 = GREEN_NORMAL;
-const CURSOR_FRAME_CYCLES: u32 = 9_600_000; // 20 ms at 480 MHz (50 Hz)
-const CURSOR_ONSET_FRAMES: u32 = 8; // Approximation: 160 ms post-input holdoff
+const CURSOR_HOLDOFF_FRAMES: u32 = 10; // 10 frames at 60 Hz ~= 167 ms
+const CURSOR_PHASE_FRAMES: u32 = 10; // 10 visible + 10 hidden frames ~= 333 ms per cycle
 
 // The font's private box-drawing slots: horizontal, vertical, and four corners.
 const HORIZONTAL: u8 = 0x01;
@@ -56,7 +56,7 @@ pub struct Terminal {
     mode: TerminalMode,
     cursor_visible: bool,
     cursor_phase_visible: bool,
-    cursor_activity_cycle: u32,
+    cursor_activity_frame: u32,
     // KOI-7 SO/SI selects the Russian N1 or Latin N0 output set.
     koi7_russian: bool,
     foreground: u16,
@@ -79,8 +79,8 @@ impl Terminal {
             mode: TerminalMode::Vt52,
             cursor_visible: true,
             cursor_phase_visible: true,
-            cursor_activity_cycle: cortex_m::peripheral::DWT::cycle_count()
-                .wrapping_sub(CURSOR_ONSET_FRAMES * CURSOR_FRAME_CYCLES),
+            cursor_activity_frame: crate::renderer::display_frame_count()
+                .wrapping_sub(CURSOR_HOLDOFF_FRAMES),
             koi7_russian: false,
             foreground: DEFAULT_FG,
             unknown_escape: [0; 4],
@@ -100,7 +100,7 @@ impl Terminal {
     pub fn write_byte(&mut self, byte: u8) {
         self.capture_first_row_byte(byte);
         // Any received byte restarts the approximate terminal cursor holdoff.
-        self.cursor_activity_cycle = cortex_m::peripheral::DWT::cycle_count();
+        self.cursor_activity_frame = crate::renderer::display_frame_count();
         self.cursor_phase_visible = false;
         match self.parser {
             ParserState::AddressRow => {
@@ -179,14 +179,14 @@ impl Terminal {
         self.update_cursor_overlay();
     }
 
-    /// Advance the input-reset cursor blink phase from the foreground loop.
-    /// The 50 Hz / 8-frame phase is an approximation, not a verified 15IE spec.
+    /// Advance the input-reset cursor blink phase from the display frame count.
+    /// Ten 60 Hz frames approximate the original 160 ms interval.
     #[inline]
     pub fn poll(&mut self) {
-        let elapsed = cortex_m::peripheral::DWT::cycle_count()
-            .wrapping_sub(self.cursor_activity_cycle);
-        let frames = elapsed / CURSOR_FRAME_CYCLES;
-        let phase_visible = (frames & 0x08) != 0;
+        let frames = crate::renderer::display_frame_count()
+            .wrapping_sub(self.cursor_activity_frame);
+        let phase_visible = frames >= CURSOR_HOLDOFF_FRAMES
+            && (((frames - CURSOR_HOLDOFF_FRAMES) / CURSOR_PHASE_FRAMES) & 1) == 0;
         if phase_visible != self.cursor_phase_visible {
             self.cursor_phase_visible = phase_visible;
             self.update_cursor_overlay();
