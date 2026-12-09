@@ -56,7 +56,7 @@ pub struct Terminal {
     mode: TerminalMode,
     cursor_visible: bool,
     cursor_phase_visible: bool,
-    cursor_activity_frame: u32,
+    cursor_epoch_frame: u32,
     // KOI-7 SO/SI selects the Russian N1 or Latin N0 output set.
     koi7_russian: bool,
     foreground: u16,
@@ -79,7 +79,7 @@ impl Terminal {
             mode: TerminalMode::Vt52,
             cursor_visible: true,
             cursor_phase_visible: true,
-            cursor_activity_frame: crate::renderer::display_frame_count()
+            cursor_epoch_frame: crate::renderer::display_frame_count()
                 .wrapping_sub(CURSOR_HOLDOFF_FRAMES),
             koi7_russian: false,
             foreground: DEFAULT_FG,
@@ -99,9 +99,6 @@ impl Terminal {
     #[inline]
     pub fn write_byte(&mut self, byte: u8) {
         self.capture_first_row_byte(byte);
-        // Any received byte restarts the approximate terminal cursor holdoff.
-        self.cursor_activity_frame = crate::renderer::display_frame_count();
-        self.cursor_phase_visible = false;
         match self.parser {
             ParserState::AddressRow => {
                 self.parser = ParserState::AddressColumn {
@@ -179,12 +176,12 @@ impl Terminal {
         self.update_cursor_overlay();
     }
 
-    /// Advance the input-reset cursor blink phase from the display frame count.
-    /// Ten 60 Hz frames approximate the original 160 ms interval.
+    /// Advance the cursor blink phase from the display frame count.
+    /// Guest screen output does not reset the blink phase.
     #[inline]
     pub fn poll(&mut self) {
         let frames = crate::renderer::display_frame_count()
-            .wrapping_sub(self.cursor_activity_frame);
+            .wrapping_sub(self.cursor_epoch_frame);
         let phase_visible = frames >= CURSOR_HOLDOFF_FRAMES
             && (((frames - CURSOR_HOLDOFF_FRAMES) / CURSOR_PHASE_FRAMES) & 1) == 0;
         if phase_visible != self.cursor_phase_visible {
