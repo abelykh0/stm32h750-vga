@@ -435,18 +435,22 @@ fn tx_falling_edge(now: u32) {
     let edge = TX_FALLS.load(Ordering::Relaxed);
     let byte = TX_BYTE.load(Ordering::Relaxed);
     match edge {
-        0 => {} // Start bit was asserted during request-to-send.
-        1..=8 => {
-            let bit = (byte >> (edge - 1)) & 1;
+        // The request-to-send condition supplies the start bit; the first
+        // device-generated clock pulse is for data bit 0.
+        0..=7 => {
+            let bit = (byte >> edge) & 1;
             if bit == 0 { drive_line_low(DATA_PIN); } else { release_line(DATA_PIN); }
         }
-        9 => {
+        8 => {
             // Odd parity: parity is 1 when the data has an even number of ones.
             if byte.count_ones() & 1 == 0 { release_line(DATA_PIN); } else { drive_line_low(DATA_PIN); }
         }
-        10 => {
-            release_line(DATA_PIN); // Stop bit.
+        9 => {
+            release_line(DATA_PIN); // Stop bit; keyboard samples it on clock high.
             IGNORE_STOP_RISE.store(1, Ordering::Relaxed);
+        }
+        10 => {
+            // The keyboard's separate low ACK pulse follows the stop bit.
             TX_STATE.store(TX_WAIT_ACK, Ordering::Release);
         }
         _ => {}
@@ -510,13 +514,11 @@ pub(crate) fn poll() {
         let rx_state = TX_STATE.load(Ordering::Acquire);
         if IGNORE_STOP_RISE.swap(0, Ordering::Relaxed) == 0 {
             if rx_state == TX_WAIT_ACK {
-                // The keyboard ACK is the 0xFA response byte, not an extra
-                // standalone low bit. This first low bit is its start bit.
-                let bit = LAST_DATA.load(Ordering::Relaxed);
-                if bit == 0 {
+                // Consume the separate host-to-device ACK pulse. The command
+                // response (normally 0xFA) is a subsequent full PS/2 frame.
+                if LAST_DATA.load(Ordering::Relaxed) == 0 {
                     TX_STATE.store(TX_WAIT_RESPONSE, Ordering::Release);
                     TX_STARTED.store(now, Ordering::Relaxed);
-                    process_data_bit(bit);
                 } else {
                     retry_or_fail_led_byte(1);
                 }
