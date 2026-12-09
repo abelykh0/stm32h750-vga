@@ -27,6 +27,19 @@ impl KmdMemory for CpuPhysicalMemory {
         (success != 0).then_some(value)
     }
 
+    fn read_bytes(&self, address: u32, bytes: &mut [u8]) -> bool {
+        if address & 1 != 0 || bytes.len() & 1 != 0 {
+            return false;
+        }
+        for (index, pair) in bytes.chunks_exact_mut(2).enumerate() {
+            let Some(word) = self.read_word(address + (index as u32) * 2) else {
+                return false;
+            };
+            pair.copy_from_slice(&word.to_le_bytes());
+        }
+        true
+    }
+
     fn write_bytes(&mut self, address: u32, bytes: &[u8]) -> bool {
         let Ok(length) = u32::try_from(bytes.len()) else {
             return false;
