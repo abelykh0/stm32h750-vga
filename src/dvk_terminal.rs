@@ -18,7 +18,6 @@ const BG: u16 = 0x0000;
 const BORDER_FG: u16 = GREEN_NORMAL;
 const CURSOR_FRAME_CYCLES: u32 = 9_600_000; // 20 ms at 480 MHz (50 Hz)
 const CURSOR_ONSET_FRAMES: u32 = 8; // Approximation: 160 ms post-input holdoff
-const CURSOR_CELL: u8 = 0x08;
 
 // The font's private box-drawing slots: horizontal, vertical, and four corners.
 const HORIZONTAL: u8 = 0x01;
@@ -55,14 +54,12 @@ pub struct Terminal {
     col: usize,
     parser: ParserState,
     mode: TerminalMode,
-    cursor_drawn: bool,
     cursor_visible: bool,
     cursor_phase_visible: bool,
     cursor_activity_cycle: u32,
     // KOI-7 SO/SI selects the Russian N1 or Latin N0 output set.
     koi7_russian: bool,
     foreground: u16,
-    cursor_saved: text::TextCell,
     unknown_escape: [u8; 4],
     unknown_escape_len: usize,
     first_row_bytes: [u8; 80],
@@ -80,14 +77,12 @@ impl Terminal {
             // Preserve the previously working VT52 startup behavior.
             // Applications can switch to native 15IE with ESC E.
             mode: TerminalMode::Vt52,
-            cursor_drawn: false,
             cursor_visible: true,
             cursor_phase_visible: true,
             cursor_activity_cycle: cortex_m::peripheral::DWT::cycle_count()
                 .wrapping_sub(CURSOR_ONSET_FRAMES * CURSOR_FRAME_CYCLES),
             koi7_russian: false,
             foreground: DEFAULT_FG,
-            cursor_saved: text::TextCell { character: b' ', foreground: DEFAULT_FG, background: BG },
             unknown_escape: [0; 4],
             unknown_escape_len: 0,
             first_row_bytes: [0; 80],
@@ -96,7 +91,7 @@ impl Terminal {
         };
         terminal.draw_frame();
         terminal.clear_and_home();
-        terminal.draw_cursor();
+        terminal.update_cursor_overlay();
         terminal
     }
 
@@ -107,7 +102,6 @@ impl Terminal {
         // Any received byte restarts the approximate terminal cursor holdoff.
         self.cursor_activity_cycle = cortex_m::peripheral::DWT::cycle_count();
         self.cursor_phase_visible = false;
-        self.erase_cursor();
         match self.parser {
             ParserState::AddressRow => {
                 self.parser = ParserState::AddressColumn {
@@ -182,7 +176,7 @@ impl Terminal {
                 self.process_normal(byte)
             },
         }
-        self.draw_cursor();
+        self.update_cursor_overlay();
     }
 
     /// Advance the input-reset cursor blink phase from the foreground loop.
@@ -194,9 +188,8 @@ impl Terminal {
         let frames = elapsed / CURSOR_FRAME_CYCLES;
         let phase_visible = (frames & 0x08) != 0;
         if phase_visible != self.cursor_phase_visible {
-            self.erase_cursor();
             self.cursor_phase_visible = phase_visible;
-            self.draw_cursor();
+            self.update_cursor_overlay();
         }
     }
 
@@ -290,20 +283,12 @@ impl Terminal {
         self.unknown_escape_len = 2;
     }
 
-    fn erase_cursor(&mut self) {
-        if self.cursor_drawn {
-            let index = (TOP + 1 + self.row) * TEXT_COLUMNS + LEFT + 1 + self.col;
-            text::set_cell(index, self.cursor_saved.character, self.cursor_saved.foreground, self.cursor_saved.background);
-            self.cursor_drawn = false;
-        }
-    }
-
-    fn draw_cursor(&mut self) {
-        if !self.cursor_visible || !self.cursor_phase_visible || self.cursor_drawn { return; }
-        let index = (TOP + 1 + self.row) * TEXT_COLUMNS + LEFT + 1 + self.col;
-        self.cursor_saved = text::cell_at(index);
-        text::set_cell(index, CURSOR_CELL, self.cursor_saved.foreground, self.cursor_saved.background);
-        self.cursor_drawn = true;
+    fn update_cursor_overlay(&self) {
+        crate::renderer::set_cursor_overlay(
+            (TOP + 1 + self.row) as u16,
+            (LEFT + 1 + self.col) as u16,
+            self.cursor_visible && self.cursor_phase_visible,
+        );
     }
 
     fn process_normal(&mut self, byte: u8) {
