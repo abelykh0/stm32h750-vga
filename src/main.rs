@@ -49,7 +49,7 @@ fn main() -> ! {
     text::init();
     // Solid RGB565 blue test screen: spaces with a blue cell background.
     for index in 0..(text::TEXT_COLUMNS * text::TEXT_ROWS) {
-        text::set_cell(index, b' ', 0xFFFF, 0x000F);
+        text::set_cell(index, b' ', 0xFFFF, 0x0017);
     }
 
     // Calibrate only when the optional foreground-throughput measurement is enabled.
@@ -115,7 +115,7 @@ fn main() -> ! {
             3 * text::TEXT_COLUMNS + column,
             character,
             status_color,
-            0x000F,
+            0x0017,
         );
     }
 
