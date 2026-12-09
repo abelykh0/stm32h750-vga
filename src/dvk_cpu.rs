@@ -306,8 +306,6 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
     // distinguishes failure to enter the loop from a guest that stops early.
     crate::dvk_qbus::reset_io_trace();
     write_cursor_diagnostic(4, terminal);
-    write_keyboard_led_diagnostic(7);
-    let mut diagnostic_divider = 0u8;
 
     // SIMH's embedded instruction budget counts instructions, not PDP-11
     // hardware clock cycles. Use an initial 10-cycle/instruction estimate
@@ -358,13 +356,6 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
         crate::dvk_qbus::drain_console_output(terminal);
         terminal.poll();
 
-        // Update one compact diagnostic line periodically, not on every slice.
-        diagnostic_divider = diagnostic_divider.wrapping_add(1);
-        // Refresh often enough to show early bootstrap progress on the display.
-        if diagnostic_divider & 0x07 == 0 {
-            write_cursor_diagnostic(4, terminal);
-            write_keyboard_led_diagnostic(7);
-        }
         match crate::dvk_qbus::pending_interrupt() {
             Some((level, vector)) => unsafe {
                 pdp11_embedded_set_interrupt(level, vector);
@@ -402,26 +393,3 @@ fn write_cursor_diagnostic(row: usize, terminal: &crate::dvk_terminal::Terminal)
     }
 }
 
-
-/// Show PS/2 lock state and host-to-keyboard LED command progress.
-fn write_keyboard_led_diagnostic(row: usize) {
-    fn hex(value: u8) -> u8 {
-        if value < 10 { b'0' + value } else { b'A' + value - 10 }
-    }
-    let (locks, desired, sent, tx, stage, failed, reason, at, edges, bus) = crate::ps2_keyboard::led_diagnostics();
-    let values = [locks, desired, sent, tx, stage, failed, reason, at, edges, bus];
-    let labels: [&[u8]; 10] = [b"LOCK", b"WANT", b"SENT", b"TX", b"STEP", b"FAIL", b"WHY", b"AT", b"EDGE", b"BUS"];
-    let base = row * crate::text::TEXT_COLUMNS;
-    let mut column = 0;
-    for (label, value) in labels.into_iter().zip(values) {
-        for byte in label {
-            crate::text::set_cell(base + column, *byte, 0xFFFF, 0x001F);
-            column += 1;
-        }
-        crate::text::set_cell(base + column, b'=', 0xFFFF, 0x001F);
-        column += 1;
-        crate::text::set_cell(base + column, hex(value >> 4), 0xFFFF, 0x001F);
-        crate::text::set_cell(base + column + 1, hex(value & 0x0F), 0xFFFF, 0x001F);
-        column += 4;
-    }
-}
