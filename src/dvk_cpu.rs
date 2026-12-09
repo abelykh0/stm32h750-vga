@@ -377,6 +377,7 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
     // distinguishes failure to enter the loop from a guest that stops early.
     crate::dvk_qbus::reset_io_trace();
     write_cursor_diagnostic(4, terminal);
+    write_keyboard_led_diagnostic(7);
     let mut diagnostic_divider = 0u8;
 
     // SIMH's embedded instruction budget counts instructions, not PDP-11
@@ -432,7 +433,7 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
         // Refresh often enough to show early bootstrap progress on the display.
         if diagnostic_divider & 0x07 == 0 {
             write_cursor_diagnostic(4, terminal);
-            write_keyboard_led_diagnostic(6);
+            write_keyboard_led_diagnostic(7);
         }
         match crate::dvk_qbus::pending_interrupt() {
             Some((level, vector)) => unsafe {
