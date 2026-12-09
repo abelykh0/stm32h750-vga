@@ -311,3 +311,36 @@ SIMH event-queue port. `build.rs` compiles the C CPU interpreter into the Cargo
 firmware, but the clock changes and C-to-Rust acknowledgement path have not
 yet been build- or hardware-validated. A Rust unit test now covers clock
 priority over KMD and reset clearing; it has not yet been run.
+
+
+## DL11 terminal input receiver compatibility
+
+The embedded receiver at `IOPAGEBASE + 017560` / `017562` now follows
+the original DVK SIMH `tti_rd()`, `tti_wr()`, and `tti_svc()` behavior:
+
+- Register selection uses address bit 1, so odd-byte addresses alias the
+  corresponding CSR or buffer register. Reads return the complete 16-bit
+  register value; the CPU performs byte-lane extraction.
+- Reading RBUF returns the low eight-bit character and clears DONE. The
+  pending TTI interrupt is derived from DONE and IE, so it clears with DONE.
+- CSR writes update only IE. An odd-address CSR write is accepted but ignored.
+  Writes to RBUF are accepted as no-ops, matching `tti_wr()`.
+- The default input mode is SIMH's 7B mode: the high bit is cleared before a
+  character reaches RBUF. The original SIMH `UC` and `8B` selectable modes
+  are not exposed by this fixed embedded console yet.
+- TTI input polling follows the 60-Hz line-clock interval, matching the
+  original default `KBD_WAIT(tti_unit.wait, tmr_poll)` behavior when the
+  TTI unit wait is zero. Polling is independent of DONE: a new character
+  arriving before software reads RBUF replaces the holding-register value,
+  as it does in `tti_svc()`.
+
+The physical PS/2 event queue is only the host-input staging mechanism; the
+guest-visible one-byte TTI holding register, DONE/IE state, interrupt request,
+and poll cadence follow the original device model. The queue can therefore
+hold several host events between polls, but each poll consumes at most one
+event and can overwrite an unacknowledged guest character.
+
+A Rust unit test covers odd-address aliases, byte-write behavior, default 7B
+conversion, read-to-clear DONE, ignored RBUF writes, and replacement of an
+unread character. These changes are source-level only; no firmware build or
+hardware test has yet been performed.
