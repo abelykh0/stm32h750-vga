@@ -38,10 +38,24 @@ static CURSOR_POSITION: core::sync::atomic::AtomicU32 =
     core::sync::atomic::AtomicU32::new(u32::MAX);
 static CURSOR_VISIBLE: core::sync::atomic::AtomicU32 =
     core::sync::atomic::AtomicU32::new(0);
+static DISPLAY_FRAME_COUNT: core::sync::atomic::AtomicU32 =
+    core::sync::atomic::AtomicU32::new(0);
 static ASYNC_STRIPE_BUFFER: core::sync::atomic::AtomicUsize =
     core::sync::atomic::AtomicUsize::new(0);
 static ASYNC_STRIPE_INDEX: core::sync::atomic::AtomicU32 =
     core::sync::atomic::AtomicU32::new(0);
+
+/// Advance once at the start-of-frame LTDC stripe event (60 Hz).
+#[inline]
+pub fn on_display_frame() {
+    DISPLAY_FRAME_COUNT.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+}
+
+/// Read the monotonic display frame counter.
+#[inline]
+pub fn display_frame_count() -> u32 {
+    DISPLAY_FRAME_COUNT.load(core::sync::atomic::Ordering::Relaxed)
+}
 
 /// Publish cursor position/visibility independently of the text-cell buffer.
 pub fn set_cursor_overlay(row: u16, column: u16, visible: bool) {
