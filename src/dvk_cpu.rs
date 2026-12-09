@@ -427,6 +427,7 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
         crate::dvk_qbus::service_console_input();
         crate::dvk_qbus::service_foreground(&mut memory, disks);
         crate::dvk_qbus::drain_console_output(terminal);
+        terminal.poll();
 
         // Update one compact diagnostic line periodically, not on every slice.
         diagnostic_divider = diagnostic_divider.wrapping_add(1);
