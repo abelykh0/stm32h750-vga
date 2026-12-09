@@ -76,28 +76,12 @@ fn main() -> ! {
     // It is polled in the foreground; no additional interrupt or timer is used.
     ps2_keyboard::init();
 
-    // Run the bounded PDP-11 instruction test only after video is active.
-    // Guest RAM is reserved in SRAM1; KMD storage is serviced from foreground context.
+    // Initialize guest RAM and reset the PDP-11 core; skip startup smoke tests.
     dvk_cpu_ram::initialize();
-    let cpu_test_passed =
-        dvk_cpu::initialize() && dvk_cpu::run_instruction_smoke_test();
-    let memory_test_passed = cpu_test_passed && dvk_cpu_memory::smoke_test();
-    let qbus_test_passed = memory_test_passed && dvk_qbus::smoke_test();
-    let guest_qbus_read_passed =
-        qbus_test_passed && dvk_cpu::run_qbus_read_smoke_test();
-    let guest_qbus_write_passed =
-        guest_qbus_read_passed && dvk_cpu::run_qbus_write_smoke_test();
-    let kmd_handshake_passed =
-        guest_qbus_write_passed && dvk_cpu::run_kmd_command_handshake_smoke_test();
-    let pdp_core_passed =
-        cpu_test_passed && memory_test_passed && qbus_test_passed
-            && guest_qbus_read_passed && guest_qbus_write_passed
-            && kmd_handshake_passed;
+    let cpu_ready = dvk_cpu::initialize();
 
-    // Mount the read-only FAT volume only after video and CPU smoke tests are active.
-    // DiskImages::mount reads filesystem metadata; validate_kmd0 checks the image
-    // directory entry and exact length without reading image data sectors.
-    let disk_images = if pdp_core_passed {
+    // Mount the read-only FAT volume and validate the boot image.
+    let disk_images = if cpu_ready {
         dvk_disk::DiskImages::mount(sdmmc).ok()
     } else {
         None
@@ -106,32 +90,10 @@ fn main() -> ! {
         .as_ref()
         .map(|images| images.validate_kmd0().is_ok())
         .unwrap_or(false);
-    // The handshake test left a real guest-issued KMD READ queued. Complete it
-    // against the mounted image and compare the DMA result with a direct sector read.
-    let kmd_read_passed = if image_valid {
-        disk_images
-            .as_ref()
-            .map(|images| dvk_cpu::run_kmd_service_smoke_test(images))
-            .unwrap_or(false)
-    } else {
-        false
-    };
-    // Verify the guest-to-DL11 transmitter path independently before boot.
-    // This runs after KMD service, since it resets the emulated device registers.
-    let dl11_tto_passed = kmd_read_passed && dvk_cpu::run_dl11_tto_smoke_test();
-    // The DL11 smoke test emits a literal 'A' to verify the transmitter. Clear
-    // that test byte and reset the device before guest boot so it is not shown
-    // as the first character of the RT-11 terminal session.
-    if dl11_tto_passed {
-        dvk_qbus::reset_devices();
-    }
-    // Load the real KMD bootstrap sector only after the register/DMA read test.
-    // This mirrors SIMH kmd_boot(): sector 0 -> physical 0, R0=unit, PC=0.
-    let boot_loaded = if dl11_tto_passed {
+
+    // Load the KMD bootstrap sector directly; no startup CPU/QBUS/DL11 tests.
+    let boot_loaded = if image_valid {
         if let Some(images) = disk_images.as_ref() {
-            // The DL11 smoke test has already reset the Qbus. Do not reset it
-            // again here: preserve its transmitter-write count into boot
-            // diagnostics, and there is no pending KMD operation at this point.
             dvk_cpu::load_boot_sector(images, 0)
         } else {
             false
@@ -140,20 +102,16 @@ fn main() -> ! {
         false
     };
 
-    let status: &[u8] = if !pdp_core_passed {
-        b"PDP-11 CPU/QBUS: FAIL"
+    let status: &[u8] = if !cpu_ready {
+        b"PDP-11 CPU INIT: FAIL"
     } else if boot_loaded {
         b"PDP BOOT - SECTOR LOADED; STARTING"
-    } else if kmd_read_passed && !dl11_tto_passed {
-        b"PDP FAIL - DL11 TTO TEST"
-    } else if kmd_read_passed {
-        b"PDP PASS - KMD READ OK; BOOT FAIL"
     } else if image_valid {
-        b"PDP PASS - KMD IMAGE OK; READ FAIL"
+        b"PDP BOOT SECTOR: FAIL"
     } else {
-        b"PDP PASS - KMD IMAGE FAIL"
+        b"PDP KMD IMAGE: FAIL"
     };
-    let status_color = if pdp_core_passed && boot_loaded { 0x07E0 } else { 0xF800 };
+    let status_color = if cpu_ready && boot_loaded { 0x07E0 } else { 0xF800 };
     for (column, character) in status.iter().copied().enumerate() {
         text::set_cell(
             3 * text::TEXT_COLUMNS + column,
