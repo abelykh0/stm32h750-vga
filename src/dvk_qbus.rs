@@ -32,6 +32,7 @@ const DL11_TTI_VECTOR: u16 = 0o000060;
 const CLOCK_PRIORITY: u8 = 6;
 const CLOCK_VECTOR: u16 = 0o000100;
 const CLOCK_IRQ_PENDING: AtomicBool = AtomicBool::new(false);
+static CLOCK_RESTART_PENDING: AtomicBool = AtomicBool::new(false);
 const INPUT_QUEUE_MASK: usize = 63;
 const CONSOLE_QUEUE_MASK: usize = 255;
 
@@ -416,6 +417,12 @@ pub(crate) fn clock_tick() {
     CLOCK_IRQ_PENDING.store(true, Ordering::Release);
 }
 
+/// Consume a device-reset notification so the scheduler restarts the first
+/// clock interval from the reset point, as SIMH's clk_reset() does.
+pub(crate) fn take_clock_restart() -> bool {
+    CLOCK_RESTART_PENDING.swap(false, Ordering::AcqRel)
+}
+
 /// The CPU bridge calls this when it accepts an interrupt vector. Clock events
 /// are edge-like in this port: acknowledge the current event; the next 60-Hz
 /// service event will post another one. Level-sensitive KMD/DL11 state remains
@@ -435,6 +442,7 @@ static mut EMBEDDED_QBUS: Qbus = Qbus::dvk2();
 /// Reset the emulated KMD device before loading the boot image.
 pub(crate) fn reset_devices() {
     CLOCK_IRQ_PENDING.store(false, Ordering::Release);
+    CLOCK_RESTART_PENDING.store(true, Ordering::Release);
     let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
     bus.reset_devices();
 }
@@ -478,6 +486,7 @@ pub extern "C" fn iopageW(data: i32, address: u32, access: i32) -> i32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn pdp11_embedded_reset_devices() {
     CLOCK_IRQ_PENDING.store(false, Ordering::Release);
+    CLOCK_RESTART_PENDING.store(true, Ordering::Release);
     let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
     bus.reset_devices();
 }
