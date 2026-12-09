@@ -510,10 +510,13 @@ pub(crate) fn poll() {
         let rx_state = TX_STATE.load(Ordering::Acquire);
         if IGNORE_STOP_RISE.swap(0, Ordering::Relaxed) == 0 {
             if rx_state == TX_WAIT_ACK {
-                // The keyboard acknowledges the transmitted byte with one low data bit.
-                if data == 0 {
+                // The keyboard ACK is the 0xFA response byte, not an extra
+                // standalone low bit. This first low bit is its start bit.
+                let bit = LAST_DATA.load(Ordering::Relaxed);
+                if bit == 0 {
                     TX_STATE.store(TX_WAIT_RESPONSE, Ordering::Release);
                     TX_STARTED.store(now, Ordering::Relaxed);
+                    process_data_bit(bit);
                 } else {
                     retry_or_fail_led_byte(1);
                 }
