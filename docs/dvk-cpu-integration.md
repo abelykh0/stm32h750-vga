@@ -262,7 +262,7 @@ audit as the checklist for the embedded compatibility header and C build;
 do not add the hosted SIMH runtime or I/O library as a shortcut.
 
 
-The embedded C compatibility header and initial fixed-model source guards are documented in [dvk-cpu-build-boundary.md](dvk-cpu-build-boundary.md). The CPU C translation unit is still not part of the Cargo build and has not been compiler-validated.
+The embedded C compatibility header and initial fixed-model source guards are documented in [dvk-cpu-build-boundary.md](dvk-cpu-build-boundary.md). `build.rs` compiles `vendor/simh/PDP11/pdp11_cpu.c` into the firmware through the `cc` crate; the hosted SIMH SCP and device runtime remain excluded.
 
 ## Original DVK SIMH timing model
 
