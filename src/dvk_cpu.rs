@@ -164,6 +164,10 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
     // retired PDP-11 instruction. The budget only bounds foreground work;
     // it is not converted into guessed hardware cycles or a fixed IPS rate.
     const SLICE_INSTRUCTIONS: u32 = 16;
+    // Original DVK SIMH clock: 60 events per second. DWT runs at 480 MHz.
+    const CLOCK_PERIOD_CYCLES: u32 = 480_000_000 / 60;
+    let mut next_clock_tick =
+        cortex_m::peripheral::DWT::cycle_count().wrapping_add(CLOCK_PERIOD_CYCLES);
 
     loop {
         let result = run_slice(SLICE_INSTRUCTIONS);
@@ -181,6 +185,17 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
             }
             loop {
                 core::hint::spin_loop();
+            }
+        }
+
+        let now = cortex_m::peripheral::DWT::cycle_count();
+        if now.wrapping_sub(next_clock_tick) as i32 >= 0 {
+            crate::dvk_qbus::clock_tick();
+            next_clock_tick = next_clock_tick.wrapping_add(CLOCK_PERIOD_CYCLES);
+            // Do not emit a burst of catch-up clock interrupts after a long
+            // foreground stall; the original clock service schedules one next event.
+            if now.wrapping_sub(next_clock_tick) as i32 >= 0 {
+                next_clock_tick = now.wrapping_add(CLOCK_PERIOD_CYCLES);
             }
         }
 
