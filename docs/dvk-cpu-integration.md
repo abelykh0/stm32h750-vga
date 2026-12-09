@@ -299,6 +299,8 @@ boundary:
 - If the CPU masks the interrupt, the pending event remains asserted until it
   can be accepted. Multiple elapsed ticks coalesce into one pending request,
   rather than generating a burst after a long foreground stall.
+- A CPU/device reset clears the pending event and restarts the first 60-Hz
+  interval, matching the original clock device's reset scheduling.
 - The nominal clock CSR remains unmapped and therefore returns NXM, matching
   the original DVK-2 model.
 
