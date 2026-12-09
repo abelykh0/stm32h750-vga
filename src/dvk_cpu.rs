@@ -160,32 +160,13 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
     crate::dvk_qbus::reset_io_trace();
     write_cursor_diagnostic(4, terminal);
 
-    // SIMH's embedded instruction budget counts instructions, not PDP-11
-    // hardware clock cycles. Use an initial 10-cycle/instruction estimate
-    // for a 3 MHz PDP-11 target; instruction-specific timing can replace this
-    // approximation later. The DWT runs at the 480 MHz Cortex-M7 core clock.
+    // Match the original SIMH time model: one simulator time unit per
+    // retired PDP-11 instruction. The budget only bounds foreground work;
+    // it is not converted into guessed hardware cycles or a fixed IPS rate.
     const SLICE_INSTRUCTIONS: u32 = 16;
-    const TARGET_INSTRUCTIONS_PER_SECOND: u32 = 300_000;
-    const CORE_CLOCK_HZ: u32 = 480_000_000;
-    const SLICE_CYCLES: u32 =
-        CORE_CLOCK_HZ / TARGET_INSTRUCTIONS_PER_SECOND * SLICE_INSTRUCTIONS;
-    let mut next_slice_deadline = cortex_m::peripheral::DWT::cycle_count();
 
     loop {
         let result = run_slice(SLICE_INSTRUCTIONS);
-        next_slice_deadline = next_slice_deadline.wrapping_add(SLICE_CYCLES);
-        let now = cortex_m::peripheral::DWT::cycle_count();
-        if now.wrapping_sub(next_slice_deadline) as i32 >= 0 {
-            // The interpreter or a foreground delay missed its slot. Rebase
-            // instead of running catch-up slices and producing a burst.
-            next_slice_deadline = now;
-        } else {
-            while (cortex_m::peripheral::DWT::cycle_count()
-                .wrapping_sub(next_slice_deadline) as i32) < 0
-            {
-                core::hint::spin_loop();
-            }
-        }
         if result != 0 {
             // A SIMH stop reason indicates an unhandled guest trap or CPU stop.
             write_cursor_diagnostic(4, terminal);
