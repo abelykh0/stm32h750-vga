@@ -52,6 +52,8 @@ static LOCK_KEYS_DOWN: AtomicU8 = AtomicU8::new(0);
 static LED_DESIRED: AtomicU8 = AtomicU8::new(0);
 static LED_SENT: AtomicU8 = AtomicU8::new(0);
 static LED_FAILED: AtomicU8 = AtomicU8::new(0xFF);
+// 1=ACK bit high, 2=timeout, 3=keyboard RESEND.
+static TX_FAILURE_REASON: AtomicU8 = AtomicU8::new(0);
 
 // Non-blocking host-to-keyboard LED command transmitter.
 const TX_IDLE: u8 = 0;
@@ -141,7 +143,7 @@ fn queue_key(key: u16) {
     QUEUE_HEAD.store(head.wrapping_add(1), Ordering::Release);
 }
 
-pub(crate) fn led_diagnostics() -> (u8, u8, u8, u8, u8, u8) {
+pub(crate) fn led_diagnostics() -> (u8, u8, u8, u8, u8, u8, u8) {
     (
         LOCK_STATE.load(Ordering::Relaxed),
         LED_DESIRED.load(Ordering::Relaxed),
@@ -149,6 +151,7 @@ pub(crate) fn led_diagnostics() -> (u8, u8, u8, u8, u8, u8) {
         TX_STATE.load(Ordering::Relaxed),
         TX_STAGE.load(Ordering::Relaxed),
         LED_FAILED.load(Ordering::Relaxed),
+        TX_FAILURE_REASON.load(Ordering::Relaxed),
     )
 }
 
@@ -229,6 +232,7 @@ fn handle_scan_code(code: u8) {
                     let state = LOCK_STATE.fetch_xor(lock_bit, Ordering::Relaxed) ^ lock_bit;
                     LED_DESIRED.store(state, Ordering::Relaxed);
                     LED_FAILED.store(0xFF, Ordering::Relaxed);
+                    TX_FAILURE_REASON.store(0, Ordering::Relaxed);
                 }
             }
             return;
@@ -397,11 +401,11 @@ fn handle_led_ack() {
 
 fn retry_led_byte() {
     if TX_STATE.load(Ordering::Acquire) == TX_WAIT_RESPONSE {
-        retry_or_fail_led_byte();
+        retry_or_fail_led_byte(3);
     }
 }
 
-fn retry_or_fail_led_byte() {
+fn retry_or_fail_led_byte(reason: u8) {
     let retries = TX_RETRIES.load(Ordering::Relaxed);
     if retries < 1 {
         TX_RETRIES.store(retries + 1, Ordering::Relaxed);
@@ -411,7 +415,7 @@ fn retry_or_fail_led_byte() {
         );
     } else {
         LED_FAILED.store(TX_MASK.load(Ordering::Relaxed), Ordering::Relaxed);
-        TX_STAGE.store(0, Ordering::Relaxed);
+        TX_FAILURE_REASON.store(reason, Ordering::Relaxed);
         TX_STATE.store(TX_IDLE, Ordering::Release);
     }
 }
@@ -501,7 +505,7 @@ pub(crate) fn poll() {
                     TX_STATE.store(TX_WAIT_RESPONSE, Ordering::Release);
                     TX_STARTED.store(now, Ordering::Relaxed);
                 } else {
-                    retry_or_fail_led_byte();
+                    retry_or_fail_led_byte(1);
                 }
             } else if rx_state == TX_IDLE || rx_state == TX_WAIT_RESPONSE {
                 process_data_bit(LAST_DATA.load(Ordering::Relaxed));
@@ -513,7 +517,7 @@ pub(crate) fn poll() {
     if (tx_state == TX_BITS || tx_state == TX_WAIT_ACK || tx_state == TX_WAIT_RESPONSE)
         && now.wrapping_sub(TX_STARTED.load(Ordering::Relaxed)) >= TX_TIMEOUT_CYCLES
     {
-        retry_or_fail_led_byte();
+        retry_or_fail_led_byte(2);
     }
     service_led_transmitter(now, levels);
 }
