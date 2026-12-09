@@ -481,6 +481,7 @@ extern int32 get_vector (int32 nipl);
    device request after each CPU slice; get_vector acknowledges this sample. */
 static volatile uint8_t embedded_irq_level;
 static volatile uint16_t embedded_irq_vector;
+extern void pdp11_embedded_interrupt_ack (uint16_t vector);
 
 void pdp11_embedded_set_interrupt (uint8_t priority_level, uint16_t vector)
 {
@@ -509,6 +510,7 @@ int32 get_vector (int32 nipl)
         return 0;
     vector = embedded_irq_vector;
     embedded_irq_level = 0;
+    pdp11_embedded_interrupt_ack (vector);
     return (int32) vector;
 }
 #endif
