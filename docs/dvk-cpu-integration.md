@@ -294,6 +294,8 @@ boundary:
 
 - DWT schedules one clock event every 8,000,000 core cycles (60 Hz at 480 MHz).
 - The event posts IPL 6 / vector `0100`, ahead of KMD IPL 5 and DL11 IPL 4.
+- The pending event is held in one shared Rust `static AtomicBool`; it must
+  not be a `const`, which would not provide shared interrupt state.
 - The CPU's embedded `get_vector()` calls
   `pdp11_embedded_interrupt_ack()`; Rust clears the pending clock event there.
 - If the CPU masks the interrupt, the pending event remains asserted until it
