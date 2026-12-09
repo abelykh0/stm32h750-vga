@@ -268,37 +268,41 @@ The embedded C compatibility header and initial fixed-model source guards are do
 
 The original DVK SIMH implementation does **not** time individual PDP-11
 opcodes with a К1801ВМ1 cycle-count table. The CPU interpreter decrements
-`sim_interval` once per retired instruction. Device events are scheduled in
-that same instruction-time domain; when the interval expires, the simulator
-processes the due events and resumes instruction execution.
+`sim_interval` once per retired instruction. SIMH's event queue schedules
+device service in that instruction-time domain; the runtime clock calibration
+adjusts event intervals against elapsed host time.
 
 The original line clock is the KW11L-compatible `CLK` device:
 
-- Register: `IOPAGEBASE + 017546` (one 16-bit CSR).
 - Default frequency: 60 ticks/second.
-- Initial event delay: 16,667 SIMH time units, documented as the 1-MIPS
-  baseline.
-- Service: set DONE, request its interrupt when enabled (or when the CPU model
-  forces clock interrupts), calibrate the event interval with
-  `sim_rtcn_calb(60, TMR_CLK)`, then schedule the next event.
+- Initial event delay: 16,667 SIMH time units (the 1-MIPS baseline).
+- Service: set DONE, post the clock interrupt when IE is set or the CPU model
+  forces clock interrupts, calibrate with `sim_rtcn_calb(60, TMR_CLK)`, and
+  schedule the next event.
 - Interrupt: IPL 6, vector `0100`.
-- CSR bits: IE is bit 6 and DONE is bit 7.
 
-The calibration routine measures elapsed host milliseconds once per simulated
-second and adjusts the number of instruction-time units until the next clock
-event. Thus the host's actual instruction throughput determines the calibrated
-event interval; there is no fixed per-opcode hardware-cycle conversion.
+The DVK-2-specific detail is important: `CPUT_DVK2` is not included in
+`HAS_LTCR` or `HAS_LTCM`. Consequently, the original `clk_reset()` sets both
+`clk_fie` and `clk_fnxm`. The clock interrupt is therefore forced even
+without IE, while reads and writes to the nominal CSR at
+`IOPAGEBASE + 017546` return NXM. The CSR is **not** a usable DVK-2 register.
+The original clock acknowledge routine clears DONE only for the 11/24 model,
+not for DVK-2; interrupt requests are serviced as periodic events.
 
-The embedded port currently preserves the one-decrement-per-instruction rule,
-but its bounded-slice path returns to Rust instead of running SIMH's event
-queue. The Rust foreground loop services the currently implemented KMD and
-DL11 devices, but it does not yet implement the original KW11L clock or a
-general event queue. Consequently, removing the fixed IPS throttle avoids
-inventing an instruction rate, but does not by itself reproduce the original
-60-Hz clock/event behavior.
+The embedded port now mirrors the observable DVK-2 behavior at the platform
+boundary:
 
-The next timing-port step is therefore to add the original clock/event behavior
-at the embedded boundary (using the DWT as the wall-clock source), not to add
-guessed opcode cycle counts. The clock's exact CPU-model-specific reset behavior
-must follow the DVK-2 model feature flags in the original source.
+- DWT schedules one clock event every 8,000,000 core cycles (60 Hz at 480 MHz).
+- The event posts IPL 6 / vector `0100`, ahead of KMD IPL 5 and DL11 IPL 4.
+- The CPU's embedded `get_vector()` calls
+  `pdp11_embedded_interrupt_ack()`; Rust clears the pending clock event there.
+- If the CPU masks the interrupt, the pending event remains asserted until it
+  can be accepted. Multiple elapsed ticks coalesce into one pending request,
+  rather than generating a burst after a long foreground stall.
+- The nominal clock CSR remains unmapped and therefore returns NXM, matching
+  the original DVK-2 model.
 
+This is a source-level port of the original 60-Hz clock behavior, not a full
+SIMH event-queue port. The C CPU source is still not part of the Cargo build,
+so the C-to-Rust acknowledgement path and the clock interrupt have not yet
+been compiler- or hardware-validated.
