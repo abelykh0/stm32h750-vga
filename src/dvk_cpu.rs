@@ -189,6 +189,9 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
         }
 
         let now = cortex_m::peripheral::DWT::cycle_count();
+        if crate::dvk_qbus::take_clock_restart() {
+            next_clock_tick = now.wrapping_add(CLOCK_PERIOD_CYCLES);
+        }
         if now.wrapping_sub(next_clock_tick) as i32 >= 0 {
             crate::dvk_qbus::clock_tick();
             next_clock_tick = next_clock_tick.wrapping_add(CLOCK_PERIOD_CYCLES);
