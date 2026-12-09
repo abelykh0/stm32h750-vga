@@ -394,6 +394,9 @@ fn LTDC() {
         // frame, but the color sequence deliberately does not.
         let total = TOTAL_STRIPES.fetch_add(1, Ordering::Relaxed) + 1;
         let stripe = (total % STRIPE_COUNT as u32) as u16;
+        if stripe == 0 {
+            crate::renderer::on_display_frame();
+        }
         // There are 45 stripes per frame (an odd count), so buffer selection
         // must use global stripe parity across frame boundaries.
         let buffer = if total & 1 == 0 {
