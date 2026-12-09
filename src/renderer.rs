@@ -40,6 +40,8 @@ static CURSOR_VISIBLE: core::sync::atomic::AtomicU32 =
     core::sync::atomic::AtomicU32::new(0);
 static ASYNC_STRIPE_BUFFER: core::sync::atomic::AtomicUsize =
     core::sync::atomic::AtomicUsize::new(0);
+static ASYNC_STRIPE_INDEX: core::sync::atomic::AtomicU32 =
+    core::sync::atomic::AtomicU32::new(0);
 
 /// Publish cursor position/visibility independently of the text-cell buffer.
 pub fn set_cursor_overlay(row: u16, column: u16, visible: bool) {
@@ -73,6 +75,7 @@ pub fn begin_mdma_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
 
     let row = stripe_index as usize;
     ASYNC_STRIPE_BUFFER.store(buffer as usize, core::sync::atomic::Ordering::Relaxed);
+    ASYNC_STRIPE_INDEX.store(row as u32, core::sync::atomic::Ordering::Relaxed);
     ASYNC_STRIPE_START_CYCLE.store(
         cortex_m::peripheral::DWT::cycle_count(),
         Ordering::Relaxed,
@@ -153,11 +156,12 @@ pub fn service_async_stripe() -> bool {
         // font glyph remain untouched; only eight pixels on the underline row
         // are written when this stripe contains the visible cursor.
         let position = CURSOR_POSITION.load(Ordering::Relaxed);
+        let stripe_row = ASYNC_STRIPE_INDEX.load(Ordering::Relaxed);
         if CURSOR_VISIBLE.load(Ordering::Acquire) != 0
-            && position / TEXT_COLUMNS as u32 == row as u32
+            && position / TEXT_COLUMNS as u32 == stripe_row
         {
             let column = (position % TEXT_COLUMNS as u32) as usize;
-            let cell_index = row * TEXT_COLUMNS + column;
+            let cell_index = stripe_row as usize * TEXT_COLUMNS + column;
             let cell = text::cell_at(cell_index);
             let buffer = ASYNC_STRIPE_BUFFER.load(Ordering::Relaxed) as *mut u16;
             if !buffer.is_null() {
