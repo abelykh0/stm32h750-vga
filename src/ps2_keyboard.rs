@@ -147,21 +147,6 @@ fn queue_key(key: u16) {
     QUEUE_HEAD.store(head.wrapping_add(1), Ordering::Release);
 }
 
-pub(crate) fn led_diagnostics() -> (u8, u8, u8, u8, u8, u8, u8, u8, u8, u8) {
-    (
-        LOCK_STATE.load(Ordering::Relaxed),
-        LED_DESIRED.load(Ordering::Relaxed),
-        LED_SENT.load(Ordering::Relaxed),
-        TX_STATE.load(Ordering::Relaxed),
-        TX_STAGE.load(Ordering::Relaxed),
-        LED_FAILED.load(Ordering::Relaxed),
-        TX_FAILURE_REASON.load(Ordering::Relaxed),
-        TX_TIMEOUT_STATE.load(Ordering::Relaxed),
-        TX_TIMEOUT_EDGES.load(Ordering::Relaxed),
-        TX_TIMEOUT_BUS.load(Ordering::Relaxed),
-    )
-}
-
 pub(crate) fn diagnostics() -> (u32, u32, u32, u8) {
     (
         POLL_COUNT.load(Ordering::Relaxed),
