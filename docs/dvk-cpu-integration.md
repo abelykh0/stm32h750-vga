@@ -263,3 +263,42 @@ do not add the hosted SIMH runtime or I/O library as a shortcut.
 
 
 The embedded C compatibility header and initial fixed-model source guards are documented in [dvk-cpu-build-boundary.md](dvk-cpu-build-boundary.md). The CPU C translation unit is still not part of the Cargo build and has not been compiler-validated.
+
+## Original DVK SIMH timing model
+
+The original DVK SIMH implementation does **not** time individual PDP-11
+opcodes with a К1801ВМ1 cycle-count table. The CPU interpreter decrements
+`sim_interval` once per retired instruction. Device events are scheduled in
+that same instruction-time domain; when the interval expires, the simulator
+processes the due events and resumes instruction execution.
+
+The original line clock is the KW11L-compatible `CLK` device:
+
+- Register: `IOPAGEBASE + 017546` (one 16-bit CSR).
+- Default frequency: 60 ticks/second.
+- Initial event delay: 16,667 SIMH time units, documented as the 1-MIPS
+  baseline.
+- Service: set DONE, request its interrupt when enabled (or when the CPU model
+  forces clock interrupts), calibrate the event interval with
+  `sim_rtcn_calb(60, TMR_CLK)`, then schedule the next event.
+- Interrupt: IPL 6, vector `0100`.
+- CSR bits: IE is bit 6 and DONE is bit 7.
+
+The calibration routine measures elapsed host milliseconds once per simulated
+second and adjusts the number of instruction-time units until the next clock
+event. Thus the host's actual instruction throughput determines the calibrated
+event interval; there is no fixed per-opcode hardware-cycle conversion.
+
+The embedded port currently preserves the one-decrement-per-instruction rule,
+but its bounded-slice path returns to Rust instead of running SIMH's event
+queue. The Rust foreground loop services the currently implemented KMD and
+DL11 devices, but it does not yet implement the original KW11L clock or a
+general event queue. Consequently, removing the fixed IPS throttle avoids
+inventing an instruction rate, but does not by itself reproduce the original
+60-Hz clock/event behavior.
+
+The next timing-port step is therefore to add the original clock/event behavior
+at the embedded boundary (using the DWT as the wall-clock source), not to add
+guessed opcode cycle counts. The clock's exact CPU-model-specific reset behavior
+must follow the DVK-2 model feature flags in the original source.
+
