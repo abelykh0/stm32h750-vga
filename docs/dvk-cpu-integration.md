@@ -307,6 +307,7 @@ boundary:
   the original DVK-2 model.
 
 This is a source-level port of the original 60-Hz clock behavior, not a full
-SIMH event-queue port. The C CPU source is still not part of the Cargo build,
-so the C-to-Rust acknowledgement path and the clock interrupt have not yet
-been compiler- or hardware-validated.
+SIMH event-queue port. `build.rs` compiles the C CPU interpreter into the Cargo
+firmware, but the clock changes and C-to-Rust acknowledgement path have not
+yet been build- or hardware-validated. A Rust unit test now covers clock
+priority over KMD and reset clearing; it has not yet been run.
