@@ -252,6 +252,9 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
                 next_clock_tick = now.wrapping_add(CLOCK_PERIOD_CYCLES);
             }
         }
+        // Stage newly received PS/2 characters before servicing a pending TTI
+        // poll, including the immediate poll requested by a guest RBUF read.
+        service_keyboard_input(terminal);
         let tti_poll_requested = crate::dvk_qbus::take_tti_poll_request();
         if tti_poll_requested || now.wrapping_sub(next_tti_poll) as i32 >= 0 {
             crate::dvk_qbus::poll_console_input(now);
@@ -263,7 +266,6 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
             }
         }
 
-        service_keyboard_input(terminal);
         if now.wrapping_sub(next_diag_update) as i32 >= 0 {
             write_cursor_diagnostic(4, terminal);
             next_diag_update = now.wrapping_add(48_000_000);
