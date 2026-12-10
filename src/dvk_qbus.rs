@@ -742,7 +742,7 @@ pub(crate) fn io_write_trace() -> (u32, u32, u16) {
     bus.io_write_trace()
 }
 
-/// Return (RBUF data, DONE, IE, queued bytes, RBUF read count, last RBUF byte).
+/// Return receiver data/status, staged input depth, and the diagnostic read trace.
 pub(crate) fn input_trace() -> (u8, bool, bool, usize, u32, u8, [(u8, u16); 4], u32, u16, u16, [(u16, u16); 4]) {
     let bus = unsafe { &*core::ptr::addr_of!(EMBEDDED_QBUS) };
     bus.input_trace()
@@ -769,10 +769,9 @@ pub(crate) fn take_clock_restart() -> bool {
     CLOCK_RESTART_PENDING.swap(false, Ordering::AcqRel)
 }
 
-/// The CPU bridge calls this when it accepts an interrupt vector. Clock events
-/// are edge-like: acknowledge the current interrupt request; the CLOCK status
-/// bit remains set until software reads LKS. Level-sensitive KMD/DL11 state remains
-/// authoritative and is republished by the foreground loop.
+/// The CPU bridge calls this when it accepts an interrupt vector. Clock and
+/// DL11 receiver requests are acknowledged independently of their status bits;
+/// KMD requests remain owned by the KMD controller.
 #[unsafe(no_mangle)]
 pub extern "C" fn pdp11_embedded_interrupt_ack(vector: u16) {
     let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
