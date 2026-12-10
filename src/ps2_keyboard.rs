@@ -19,6 +19,9 @@ pub(crate) const KEY_RUS_LAT: u16 = 0x106;
 pub(crate) const KEY_STOP: u16 = 0x107;
 pub(crate) const KEY_AR2: u16 = 0x108;
 pub(crate) const KEY_AR1: u16 = 0x109;
+pub(crate) const KEY_RUS: u16 = 0x10A;
+pub(crate) const KEY_LAT: u16 = 0x10B;
+pub(crate) const KEY_PS: u16 = 0x10C;
 const QUEUE_MASK: u8 = QUEUE_CAPACITY - 1;
 
 // APB1 timer clock is 240 MHz (PCLK1=120 MHz, timer clock doubled).
@@ -203,7 +206,8 @@ fn handle_scan_code(code: u8) {
             0x72 => Some(KEY_DOWN),
             0x6B => Some(KEY_LEFT),
             0x74 => Some(KEY_RIGHT),
-            0x1F => Some(KEY_RUS_LAT), // Left GUI / Left Windows
+            0x1F => Some(KEY_RUS), // Left GUI / Left Windows
+            0x2F => Some(KEY_LAT), // Application / Menu key
             _ => None,
         };
         if !released {
@@ -212,6 +216,7 @@ fn handle_scan_code(code: u8) {
         return;
     }
     if code == 0x07 { if !released { queue_key(KEY_STOP); } return; } // F12 -> STOP
+    if code == 0x09 { if !released { queue_key(KEY_PS); } return; } // F10 -> line feed
     if code == 0x04 { if !released { queue_key(KEY_AR1); } return; } // F3 -> AR1
     if code == 0x11 {
         if !released { queue_key(KEY_AR2); }
