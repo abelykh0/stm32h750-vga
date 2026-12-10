@@ -612,12 +612,18 @@ mod tests {
         assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(0));
         assert!(bus.write(DL11_RCSR, DL11_RCSR_IE, ACCESS_WRITE));
         bus.queue_console_input(b'X');
+        assert_eq!(bus.pending_interrupt(), None);
+        assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_IE));
+
+        // The 60-Hz service transfers host input into the one-byte receiver.
+        bus.poll_console_input(1_000_000);
         assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_DONE | DL11_RCSR_IE));
         assert_eq!(bus.pending_interrupt(), Some((4, 0o060)));
         bus.acknowledge_tti_interrupt();
         assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_DONE | DL11_RCSR_IE));
-        // The request remains asserted until the guest consumes the byte.
-        assert_eq!(bus.pending_interrupt(), Some((4, 0o060)));
+        assert_eq!(bus.pending_interrupt(), None);
+
+        // RBUF returns the holding byte and clears DONE and the interrupt.
         assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'X' as u16));
         assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_IE));
     }
@@ -626,12 +632,13 @@ mod tests {
     fn matches_simh_tti_receiver_register_and_poll_semantics() {
         let mut bus = Qbus::dvk2();
 
-        // RCSR polls readiness without consuming the queued character.
+        // Host input is invisible until the periodic terminal service polls it.
         bus.queue_console_input(0xC1);
-        assert_eq!(bus.read(DL11_RCSR + 1, ACCESS_READ), Some(DL11_RCSR_DONE));
+        assert_eq!(bus.read(DL11_RCSR + 1, ACCESS_READ), Some(0));
+        bus.poll_console_input(1_000);
         assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_DONE));
 
-        // Only RBUF consumes the byte and clears DONE when the queue is empty.
+        // RBUF returns the holding byte, then clears DONE.
         assert_eq!(bus.read(DL11_RBUF + 1, ACCESS_READ), Some(b'A' as u16));
         assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(0));
 
@@ -641,11 +648,14 @@ mod tests {
         assert!(bus.write(DL11_RCSR, DL11_RCSR_IE, ACCESS_WRITE_BYTE));
         assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_IE));
 
-        // Two queued characters remain ready and are consumed independently by RBUF.
+        // One service poll transfers one byte; RBUF clears DONE before the next poll.
         bus.queue_console_input(b'X');
         bus.queue_console_input(b'Y');
+        bus.poll_console_input(2_000);
         assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_DONE | DL11_RCSR_IE));
         assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'X' as u16));
+        assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_IE));
+        bus.poll_console_input(3_000);
         assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_DONE | DL11_RCSR_IE));
         assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'Y' as u16));
         assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_IE));
@@ -653,36 +663,45 @@ mod tests {
         // An empty RBUF read retains the previous holding-register value.
         assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'Y' as u16));
 
-        // RBUF writes are accepted no-ops.
+        // RBUF writes are accepted as no-ops.
         assert!(bus.write(DL11_RBUF, 0x1234, ACCESS_WRITE));
         assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'Y' as u16));
     }
 
     #[test]
-    fn dl11_receiver_queues_input_until_guest_consumes_each_byte() {
+    fn dl11_receiver_polls_one_byte_and_honors_ie_and_overrun_age() {
         let mut bus = Qbus::dvk2();
         bus.write(DL11_RCSR, DL11_RCSR_IE, ACCESS_WRITE);
         bus.queue_console_input(b'A');
         bus.queue_console_input(b'B');
-        assert_eq!(bus.pending_interrupt(), Some((4, 0o060)));
+        assert_eq!(bus.pending_interrupt(), None);
 
-        // RCSR is a non-consuming readiness poll. RBUF removes one byte
-        // at a time, leaving the next queued byte ready for the following poll.
-        assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_DONE | DL11_RCSR_IE));
-        assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'A' as u16));
+        bus.poll_console_input(1);
         assert_eq!(bus.pending_interrupt(), Some((4, 0o060)));
-        assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_DONE | DL11_RCSR_IE));
+        assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'A' as u16));
+        assert_eq!(bus.pending_interrupt(), None);
+
+        bus.poll_console_input(2);
         assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'B' as u16));
         assert_eq!(bus.pending_interrupt(), None);
 
-        // Enabling IE while input is already queued requests an interrupt.
+        // With IE disabled, a polled byte sets DONE but not an interrupt.
         bus.write(DL11_RCSR, 0, ACCESS_WRITE);
         bus.queue_console_input(b'C');
+        bus.poll_console_input(3);
         assert_eq!(bus.pending_interrupt(), None);
         bus.write(DL11_RCSR, DL11_RCSR_IE, ACCESS_WRITE);
         assert_eq!(bus.pending_interrupt(), Some((4, 0o060)));
-        assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_DONE | DL11_RCSR_IE));
         assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'C' as u16));
+
+        // An unread byte is retained for 500 ms; a later service poll may replace it.
+        bus.queue_console_input(b'D');
+        bus.poll_console_input(10);
+        bus.queue_console_input(b'E');
+        bus.poll_console_input(240_000_009);
+        assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'D' as u16));
+        bus.poll_console_input(240_000_010);
+        assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'E' as u16));
     }
 
     #[test]
