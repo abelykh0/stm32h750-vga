@@ -125,6 +125,9 @@ impl Qbus {
             io_write_count: 0,
             last_io_address: 0,
             last_io_value: 0,
+            clock_done: false,
+            clock_interrupt_enable: false,
+            clock_interrupt_pending: false,
         })
     }
 
@@ -304,7 +307,7 @@ impl Qbus {
         }
     }
 
-/// Return the highest-priority pending KMD or DL11 interrupt for the CPU bridge.
+/// Return the highest-priority pending clock, KMD or DL11 interrupt.
     /// The fixed DVK-2 vector is paired with the controller's IPL 5.
     pub(crate) fn pending_interrupt(&self) -> Option<(u8, u16)> {
         // KW11-L is BR6 and has priority over KMD (BR5) and DL11 (BR4).
@@ -567,8 +570,8 @@ pub(crate) fn io_write_trace() -> (u32, u32, u16) {
 
 /// Sample the KMD interrupt request after a CPU slice and device service.
 ///
-/// The platform must republish this level/vector to the CPU bridge after each
-/// instruction batch because the CPU-side bridge acknowledges one sample.
+/// The platform republishes this level/vector to the CPU bridge after each
+/// instruction batch because the CPU-side bridge acknowledges accepted requests.
 pub(crate) fn pending_interrupt() -> Option<(u8, u16)> {
     let bus = unsafe { &*core::ptr::addr_of!(EMBEDDED_QBUS) };
     bus.pending_interrupt()
