@@ -27,6 +27,10 @@ pub(crate) const DL11_XCSR: u32 = IOPAGE_BASE + 0o017564;
 pub(crate) const DL11_XBUF: u32 = IOPAGE_BASE + 0o017566;
 const DL11_XCSR_DONE: u16 = 0o000200;
 const DL11_XCSR_IE: u16 = 0o000100;
+/// Read-only DL11 serial line rate shown in the terminal's right margin.
+pub(crate) const TERMINAL_BAUD_RATE: u32 = 9_600;
+/// 10 bits per asynchronous character (start + 8 data + stop) at 480 MHz DWT.
+const DL11_TX_CHARACTER_CYCLES: u32 = (480_000_000 * 10) / TERMINAL_BAUD_RATE;
 const DL11_RCSR_DONE: u16 = 0o000200;
 const DL11_RCSR_IE: u16 = 0o000100;
 const DL11_TTO_PRIORITY: u8 = 4;
@@ -53,6 +57,8 @@ pub(crate) struct Qbus {
     console_head: usize,
     console_tail: usize,
     console_writes: u32,
+    tx_deadline: u32,
+    tx_deadline_active: bool,
     tto_interrupt_enable: bool,
     tto_done: bool,
     rti_interrupt_enable: bool,
@@ -82,6 +88,8 @@ impl Qbus {
             console_head: 0,
             console_tail: 0,
             console_writes: 0,
+            tx_deadline: 0,
+            tx_deadline_active: false,
             tto_interrupt_enable: false,
             tto_done: true,
             rti_interrupt_enable: false,
@@ -207,10 +215,15 @@ impl Qbus {
         if address == DL11_XBUF {
             let next = (self.console_head + 1) & CONSOLE_QUEUE_MASK;
             if next != self.console_tail {
-                self.console_queue[self.console_head] = value as u8;
-                self.console_head = next;
-                self.console_writes = self.console_writes.wrapping_add(1);
-                self.tto_done = false;
+                // The DL11 has one transmit holding register, not a deep FIFO.
+                // Ignore writes while busy; software is expected to wait for DONE.
+                if self.tto_done {
+                    self.console_queue[self.console_head] = value as u8;
+                    self.console_head = next;
+                    self.console_writes = self.console_writes.wrapping_add(1);
+                    self.tto_done = false;
+                    self.tx_deadline_active = false;
+                }
             }
             return true;
         }
@@ -238,6 +251,8 @@ impl Qbus {
         self.console_head = 0;
         self.console_tail = 0;
         self.console_writes = 0;
+        self.tx_deadline = 0;
+        self.tx_deadline_active = false;
         self.tto_interrupt_enable = false;
         self.tto_done = true;
         self.rti_interrupt_enable = false;
@@ -294,17 +309,32 @@ impl Qbus {
     }
 
     /// Transfer queued guest console characters to the display terminal.
-    pub(crate) fn drain_console(&mut self, terminal: &mut crate::dvk_terminal::Terminal) {
-        while self.console_tail != self.console_head {
-            let byte = self.console_queue[self.console_tail];
-            self.console_tail = (self.console_tail + 1) & CONSOLE_QUEUE_MASK;
-            terminal.write_byte(byte);
-        }
+    pub(crate) fn drain_console(
+        &mut self,
+        terminal: &mut crate::dvk_terminal::Terminal,
+        now: u32,
+    ) {
         if self.console_tail == self.console_head {
-            // The foreground transmitter has completed the pending byte(s).
-            // DONE reasserts, which requests an interrupt when IE is enabled.
-            self.tto_done = true;
+            return;
         }
+
+        // Start the serial frame when foreground service first observes the
+        // holding register. Subsequent calls complete it after 10 bit times.
+        if !self.tx_deadline_active {
+            self.tx_deadline = now.wrapping_add(DL11_TX_CHARACTER_CYCLES);
+            self.tx_deadline_active = true;
+            return;
+        }
+
+        if now.wrapping_sub(self.tx_deadline) as i32 < 0 {
+            return;
+        }
+
+        let byte = self.console_queue[self.console_tail];
+        self.console_tail = (self.console_tail + 1) & CONSOLE_QUEUE_MASK;
+        terminal.write_byte(byte);
+        self.tx_deadline_active = false;
+        self.tto_done = true;
     }
 
 /// Return the highest-priority pending clock, KMD or DL11 interrupt.
@@ -545,9 +575,12 @@ pub(crate) fn service_console_input() {
 }
 
 /// Drain characters written to the emulated DL11 console transmitter.
-pub(crate) fn drain_console_output(terminal: &mut crate::dvk_terminal::Terminal) {
+pub(crate) fn drain_console_output(
+    terminal: &mut crate::dvk_terminal::Terminal,
+    now: u32,
+) {
     let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
-    bus.drain_console(terminal);
+    bus.drain_console(terminal, now);
 }
 
 /// Number of guest writes to the DL11 transmitter since device reset.
