@@ -474,7 +474,7 @@ impl Terminal {
     fn draw_keyboard_legend(&self) {
         // CP1251 labels keep the host-key hints in the terminal's Cyrillic font.
         // A dash means that the corresponding physical terminal key is not emulated.
-        const LINES: [&[u8]; 23] = [
+        const LINES: [&[u8]; 24] = [
             b"\xCA\xCB\xC0\xC2\xC8\xD8\xC8",
             b"",
             b"\xD0\xD3\xD1  Left Win",
@@ -497,8 +497,8 @@ impl Terminal {
             b"\xCB\xC8\xCD  -",
             b"\xD0\xC5\xC4  -",
             b"\xD1\xC4\xC2  -",
-            b"\xD1\xD3  -  /  Ctrl",
-            b"\xCE\xD7\xD1  -  /  Ctrl+Home",
+            b"\xD1\xD3  -",
+            b"\xCE\xD7\xD1  -",
         ];
         let column = LEFT + COLS + 8;
         let first_row = TOP + 3;
