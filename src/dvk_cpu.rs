@@ -197,16 +197,26 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
     crate::dvk_qbus::reset_io_trace();
     write_cursor_diagnostic(4, terminal);
 
-    // Match the original SIMH time model: one simulator time unit per
-    // retired PDP-11 instruction. The budget only bounds foreground work;
-    // it is not converted into guessed hardware cycles or a fixed IPS rate.
+    // Keep foreground slices short so storage, console and interrupt service
+    // remain responsive. The guest CPU is paced independently of VGA refresh.
     const SLICE_INSTRUCTIONS: u32 = 16;
-    // Original DVK SIMH clock: 60 events per second. DWT runs at 480 MHz.
-    const CLOCK_PERIOD_CYCLES: u32 = 480_000_000 / 60;
-    let mut next_clock_tick =
-        cortex_m::peripheral::DWT::cycle_count().wrapping_add(CLOCK_PERIOD_CYCLES);
+
+    // A DVK-2 with the K1801VM1 is typically specified at about 500 kops/s.
+    // Use that documented throughput as the initial guest instruction-rate
+    // baseline. This is a uniform instruction-rate limiter, not yet a
+    // per-opcode/per-addressing-mode cycle-accurate timing model.
+    const CPU_INSTRUCTIONS_PER_SECOND: u32 = 500_000;
+    const CPU_CYCLES_PER_INSTRUCTION: u32 = 480_000_000 / CPU_INSTRUCTIONS_PER_SECOND;
+    const CPU_SLICE_CYCLES: u32 = SLICE_INSTRUCTIONS * CPU_CYCLES_PER_INSTRUCTION;
+
+    // The DVK line clock is 50 Hz (20 ms); VGA refresh remains 60 Hz.
+    // DWT runs at 480 MHz.
+    const CLOCK_PERIOD_CYCLES: u32 = 480_000_000 / 50;
+    let start_cycles = cortex_m::peripheral::DWT::cycle_count();
+    let mut next_cpu_deadline = start_cycles;
+    let mut next_clock_tick = start_cycles.wrapping_add(CLOCK_PERIOD_CYCLES);
     // SIMH's default TTI wait is zero, so keyboard polling follows tmr_poll,
-    // which is synchronized to the 60-Hz line clock.
+    // synchronized to the 50-Hz line clock.
     let mut next_tti_poll = next_clock_tick;
 
     loop {
@@ -260,6 +270,19 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
             None => unsafe {
                 pdp11_embedded_clear_interrupt();
             },
+        }
+
+        // Limit sustained guest execution to the DVK-2 baseline throughput.
+        // Device/storage work consumes this same wall-clock budget. If the
+        // foreground falls behind, rebase rather than running catch-up bursts.
+        next_cpu_deadline = next_cpu_deadline.wrapping_add(CPU_SLICE_CYCLES);
+        let mut pace_now = cortex_m::peripheral::DWT::cycle_count();
+        while pace_now.wrapping_sub(next_cpu_deadline) as i32 < 0 {
+            core::hint::spin_loop();
+            pace_now = cortex_m::peripheral::DWT::cycle_count();
+        }
+        if pace_now.wrapping_sub(next_cpu_deadline) as i32 >= CPU_SLICE_CYCLES as i32 {
+            next_cpu_deadline = pace_now;
         }
     }
 }
