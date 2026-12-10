@@ -472,19 +472,35 @@ impl Terminal {
     /// The right margin is reserved for host controls and is never touched by
     /// terminal scrolling or guest erase commands.
     fn draw_keyboard_legend(&self) {
-        const LINES: [&[u8]; 10] = [
-            b"KEY MAP",
+        // CP1251 labels keep the host-key hints in the terminal's Cyrillic font.
+        // A dash means that the corresponding physical terminal key is not emulated.
+        const LINES: [&[u8]; 23] = [
+            b"\xCA\xCB\xC0\xC2\xC8\xD8\xC8",
             b"",
-            b"RUS   Left Win",
-            b"LAT   Menu",
-            b"PS    F10",
-            b"AR1   F3",
-            b"AR2   Alt",
-            b"STOP  F12",
-            b"SBR   Esc",
-            b"TAB   Tab",
+            b"\xD0\xD3\xD1  Left Win",
+            b"\xCB\xC0\xD2  Menu",
+            b"\xCF\xD1   F10",
+            b"\xC0\xD0\x31  F3",
+            b"\xC0\xD0\x32  Alt",
+            b"\xD1\xC1\xD0  Esc",
+            b"\xD1\xD2\xCE\xCF  F12",
+            b"\xC3\xD2   Tab",
+            b"\xD2\xC0\xC1  -",
+            b"\xD1\xD2\xD0  -",
+            b"\xD1\xD2\xD1  -",
+            b"\xD1\x31   -",
+            b"\xCF\xD0\xC4  -",
+            b"\xCF\xD0\xCC  -",
+            b"\xCF\xD0\xD1  -",
+            b"\xCF\xD7   -",
+            b"\xC4\xD3\xCF  -",
+            b"\xCB\xC8\xCD  -",
+            b"\xD0\xC5\xC4  -",
+            b"\xD1\xC4\xC2  -",
+            b"\xD1\xD3  -  /  Ctrl",
+            b"\xCE\xD7\xD1  -  /  Ctrl+Home",
         ];
-        let column = LEFT + COLS + 4;
+        let column = LEFT + COLS + 8;
         let first_row = TOP + 3;
         for (line, bytes) in LINES.iter().enumerate() {
             for (offset, byte) in bytes.iter().copied().enumerate() {
