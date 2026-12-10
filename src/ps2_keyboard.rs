@@ -221,7 +221,7 @@ fn handle_scan_code(code: u8) {
         if !released { queue_key(KEY_AR2); }
         return;
     }
-    if code == 0x76 { if !released { queue_key(KEY_ESCAPE); } return; }
+    if code == 0x76 { if !released { queue_key(KEY_ESCAPE); } return; } // PC Esc -> DVK СБР
     if code == 0x5A { if !released { queue_key(KEY_ENTER); } return; }
     if code == 0x0D { if !released { queue_key(0x09); } return; } // Tab -> HT
     {
