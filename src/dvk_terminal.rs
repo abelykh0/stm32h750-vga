@@ -482,7 +482,7 @@ impl Terminal {
             b"\xCF\xD1   F10",
             b"\xC0\xD0\x31  F3",
             b"\xC0\xD0\x32  Alt",
-            b"\xDD\xD1\xCA  Esc",
+            b"ESC     Esc",
             b"\xD1\xD2\xCE\xCF  F12",
             b"\xC3\xD2   Tab",
             b"\xD1\x31  F4",
