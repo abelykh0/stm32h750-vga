@@ -122,6 +122,7 @@ fn main() -> ! {
     // Draw the centered 80x24 DVK terminal and its pseudo-graphic border.
     // Keep the terminal state alive while the PDP-11 runs.
     let mut terminal = dvk_terminal::Terminal::new();
+    terminal.draw_disk_status(disk_images.as_ref());
 
     // Start the guest only after the boot sector has been copied successfully.
     // The foreground loop executes bounded CPU slices and services KMD requests.
