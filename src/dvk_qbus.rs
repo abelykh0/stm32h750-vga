@@ -326,7 +326,7 @@ impl Qbus {
             return;
         }
 
-        if now.wrapping_sub(self.tx_deadline) as i32 < 0 {
+        if (now.wrapping_sub(self.tx_deadline) as i32) < 0 {
             return;
         }
 
@@ -478,11 +478,11 @@ mod tests {
         assert!(bus.write(DL11_XBUF, b'A' as u16, ACCESS_WRITE));
         assert_eq!(bus.read(DL11_XCSR, ACCESS_READ), Some(0o100));
         assert_eq!(bus.pending_interrupt(), None);
+        // A single DL11 holding register cannot accept another byte while busy.
         assert!(bus.write(DL11_XBUF, b'B' as u16, ACCESS_WRITE));
         assert_eq!(bus.read(DL11_XCSR, ACCESS_READ), Some(0o100));
         assert_eq!(bus.console_queue[bus.console_tail], b'A');
-        bus.console_tail = (bus.console_tail + 1) & CONSOLE_QUEUE_MASK;
-        assert_eq!(bus.console_queue[bus.console_tail], b'B');
+        assert_eq!(bus.console_head, (bus.console_tail + 1) & CONSOLE_QUEUE_MASK);
     }
 
     #[test]
