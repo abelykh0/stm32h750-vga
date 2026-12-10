@@ -321,6 +321,15 @@ impl DiskImages {
         }
     }
 
+    /// Return the configured image name and its FAT read-only state.
+    pub(crate) fn image_status(&self, unit: u8) -> Option<(&'static str, bool)> {
+        match unit {
+            0 => Some((KMD0_IMAGE, self.read_only0)),
+            1 => Some((KMD1_IMAGE, self.read_only1)),
+            _ => None,
+        }
+    }
+
     /// Read one 512-byte sector from KMD unit 0 or unit 1.
     pub(crate) fn read_sector(
         &self,
