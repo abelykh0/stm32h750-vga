@@ -252,11 +252,14 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
                 next_clock_tick = now.wrapping_add(CLOCK_PERIOD_CYCLES);
             }
         }
-        if now.wrapping_sub(next_tti_poll) as i32 >= 0 {
+        let tti_poll_requested = crate::dvk_qbus::take_tti_poll_request();
+        if tti_poll_requested || now.wrapping_sub(next_tti_poll) as i32 >= 0 {
             crate::dvk_qbus::poll_console_input(now);
-            next_tti_poll = next_tti_poll.wrapping_add(TTI_POLL_PERIOD_CYCLES);
-            if now.wrapping_sub(next_tti_poll) as i32 >= 0 {
-                next_tti_poll = now.wrapping_add(TTI_POLL_PERIOD_CYCLES);
+            if !tti_poll_requested {
+                next_tti_poll = next_tti_poll.wrapping_add(TTI_POLL_PERIOD_CYCLES);
+                if now.wrapping_sub(next_tti_poll) as i32 >= 0 {
+                    next_tti_poll = now.wrapping_add(TTI_POLL_PERIOD_CYCLES);
+                }
             }
         }
 
