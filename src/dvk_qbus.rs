@@ -65,6 +65,8 @@ pub(crate) struct Qbus {
     rti_interrupt_enable: bool,
     rti_done: bool,
     rti_data: u8,
+    rti_read_count: u32,
+    rti_last_read: u8,
     input_queue: [u8; 64],
     input_head: usize,
     input_tail: usize,
@@ -96,6 +98,8 @@ impl Qbus {
             rti_interrupt_enable: false,
             rti_done: false,
             rti_data: 0,
+            rti_read_count: 0,
+            rti_last_read: 0,
             input_queue: [0; 64],
             input_head: 0,
             input_tail: 0,
@@ -161,6 +165,8 @@ impl Qbus {
                 _ => {
                     // tti_rd() clears DONE and the TTI request on every RBUF read.
                     let value = u16::from(self.rti_data);
+                    self.rti_read_count = self.rti_read_count.wrapping_add(1);
+                    self.rti_last_read = self.rti_data;
                     self.rti_done = false;
                     Some(value)
                 }
@@ -268,6 +274,8 @@ impl Qbus {
         self.rti_interrupt_enable = false;
         self.rti_done = false;
         self.rti_data = 0;
+        self.rti_read_count = 0;
+        self.rti_last_read = 0;
         self.clock_done = false;
         self.clock_interrupt_enable = false;
         self.clock_interrupt_pending = false;
@@ -294,6 +302,18 @@ impl Qbus {
 
     pub(crate) const fn console_write_count(&self) -> u32 {
         self.console_writes
+    }
+
+    /// Snapshot the DL11 receiver and input-queue state for the on-screen diagnostic.
+    pub(crate) const fn input_trace(&self) -> (u8, bool, bool, usize, u32, u8) {
+        (
+            self.rti_data,
+            self.rti_done,
+            self.rti_interrupt_enable,
+            self.input_head.wrapping_sub(self.input_tail) & INPUT_QUEUE_MASK,
+            self.rti_read_count,
+            self.rti_last_read,
+        )
     }
 
     /// Queue one byte from the physical keyboard for the guest DL11.
@@ -623,6 +643,12 @@ pub(crate) fn reset_io_trace() {
 pub(crate) fn io_write_trace() -> (u32, u32, u16) {
     let bus = unsafe { &*core::ptr::addr_of!(EMBEDDED_QBUS) };
     bus.io_write_trace()
+}
+
+/// Return (RBUF data, DONE, IE, queued bytes, RBUF read count, last RBUF byte).
+pub(crate) fn input_trace() -> (u8, bool, bool, usize, u32, u8) {
+    let bus = unsafe { &*core::ptr::addr_of!(EMBEDDED_QBUS) };
+    bus.input_trace()
 }
 
 /// Sample the KMD interrupt request after a CPU slice and device service.
