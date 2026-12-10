@@ -172,7 +172,7 @@ impl Qbus {
         if address == DL11_XCSR {
             // DL11 TCSR: DONE is read-only; IE is writable.
             return Some(
-                DL11_XCSR_DONE
+                (if self.tto_done { DL11_XCSR_DONE } else { 0 })
                     | if self.tto_interrupt_enable { DL11_XCSR_IE } else { 0 },
             );
         }
