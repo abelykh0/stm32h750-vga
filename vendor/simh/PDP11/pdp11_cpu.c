@@ -369,6 +369,12 @@ uint16_t pdp11_embedded_get_pc (void)
     return (uint16_t) (saved_PC & 0177777);
 }
 
+/* Expose the committed processor status for the embedded STOP diagnostic. */
+uint16_t pdp11_embedded_get_psw (void)
+{
+    return (uint16_t) get_PSW ();
+}
+
 /* Read a committed general-purpose register from the active register set. */
 int pdp11_embedded_get_register (uint32_t register_number, uint16_t *value)
 {
