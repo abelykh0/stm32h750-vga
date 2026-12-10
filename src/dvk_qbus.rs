@@ -146,6 +146,8 @@ impl Qbus {
             tto_interrupt_enable: false,
             tto_done: true,
             rti_interrupt_enable: false,
+            rti_done: false,
+            rti_interrupt_pending: false,
             rti_data: 0,
             rti_read_count: 0,
             rti_last_read: 0,
