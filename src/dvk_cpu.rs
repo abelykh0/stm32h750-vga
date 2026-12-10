@@ -306,7 +306,7 @@ fn write_cursor_diagnostic(row: usize, _terminal: &crate::dvk_terminal::Terminal
     let key = LAST_KEY_EVENT.load(Ordering::Relaxed) as u32;
     let byte = LAST_CONSOLE_BYTE.load(Ordering::Relaxed) as u32;
     let (rx_data, rx_done, rx_ie, queued, read_count, last_read, read_trace,
-        csr_read_count, csr_last_read, csr_last_pc) = crate::dvk_qbus::input_trace();
+        csr_read_count, csr_last_read, csr_last_pc, csr_read_trace) = crate::dvk_qbus::input_trace();
     let rx_status = ((rx_done as u32) << 1) | rx_ie as u32;
 
     put(base, 0, b"KEY=");
@@ -337,4 +337,10 @@ fn write_cursor_diagnostic(row: usize, _terminal: &crate::dvk_terminal::Terminal
     put_hex(base, 117, csr_last_read as u32, 2);
     put(base, 119, b"@");
     put_hex(base, 120, csr_last_pc as u32, 4);
+    for (index, (status, pc)) in csr_read_trace.iter().copied().enumerate() {
+        let column = 126 + index * 8;
+        put_hex(base, column, status as u32, 2);
+        put(base, column + 2, b"@");
+        put_hex(base, column + 3, pc as u32, 4);
+    }
 }
