@@ -67,6 +67,7 @@ pub(crate) struct Qbus {
     rti_interrupt_pending: bool,
     rti_data: u16,
     rti_buffer_cycles: u32,
+    rti_poll_requested: bool,
     rti_read_count: u32,
     rti_last_read: u8,
     // Most recent DL11 RBUF reads: (byte, guest PC sampled at bus access).
@@ -109,6 +110,7 @@ impl Qbus {
             rti_interrupt_pending: false,
             rti_data: 0,
             rti_buffer_cycles: 0,
+            rti_poll_requested: false,
             rti_read_count: 0,
             rti_last_read: 0,
             rti_read_trace: [(0, 0); 4],
@@ -196,6 +198,8 @@ impl Qbus {
                     let value = self.rti_data;
                     self.rti_done = false;
                     self.rti_interrupt_pending = false;
+                    // SIMH tti_rd() schedules the next input service after RBUF is consumed.
+                    self.rti_poll_requested = true;
                     self.rti_read_count = self.rti_read_count.wrapping_add(1);
                     self.rti_last_read = value as u8;
                     Some(value)
@@ -311,6 +315,7 @@ impl Qbus {
         self.rti_interrupt_pending = false;
         self.rti_data = 0;
         self.rti_buffer_cycles = 0;
+        self.rti_poll_requested = false;
         self.rti_read_count = 0;
         self.rti_last_read = 0;
         self.rti_read_trace = [(0, 0); 4];
@@ -389,6 +394,11 @@ impl Qbus {
             self.input_queue[self.input_head] = byte;
             self.input_head = next;
         }
+    }
+
+    /// Consume the immediate-service request set by a guest RBUF read.
+    pub(crate) fn take_tti_poll_request(&mut self) -> bool {
+        core::mem::replace(&mut self.rti_poll_requested, false)
     }
 
     /// SIMH tti_svc(): poll one host key, update BUF/DONE, and request TTI.
@@ -790,6 +800,12 @@ pub(crate) fn pending_interrupt() -> Option<(u8, u16)> {
 pub(crate) fn clock_tick() {
     let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
     bus.clock_tick();
+}
+
+/// Consume a request to service TTI immediately after the guest reads RBUF.
+pub(crate) fn take_tti_poll_request() -> bool {
+    let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
+    bus.take_tti_poll_request()
 }
 
 /// Run one 60-Hz DL11 terminal-input service poll.
