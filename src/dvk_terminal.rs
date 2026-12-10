@@ -481,6 +481,7 @@ impl Terminal {
             b"AR1   F3",
             b"AR2   Alt",
             b"STOP  F12",
+            b"SBR   Esc",
             b"TAB   Tab",
         ];
         let column = LEFT + COLS + 4;
