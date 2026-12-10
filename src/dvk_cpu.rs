@@ -358,14 +358,22 @@ fn write_stop_vector_diagnostic(row: usize) {
     put(base, 46, b" PSW=");
     put_hex(base, 51, STOP_GUEST_PSW.load(Ordering::Relaxed));
 
-    // Dump the first eight words at the handler address captured in vector 060.
+    // Dump 24 words so we can follow the receiver ISR past its prologue.
     let handler = VECTOR60_STOP_PC.load(Ordering::Relaxed) as usize;
-    for index in 0..8 {
+    for index in 0..24 {
         let row_offset = 1 + index / 4;
         let column = 10 + (index % 4) * 10;
         let line = (row + row_offset) * crate::text::TEXT_COLUMNS;
         if index % 4 == 0 {
-            put(line, 0, if index == 0 { b"ISR 264A:" } else { b"ISR +8:  " });
+            let label: &[u8] = match index {
+                0 => b"ISR 264A:",
+                4 => b"ISR +8:  ",
+                8 => b"ISR +10: ",
+                12 => b"ISR +18: ",
+                16 => b"ISR +20: ",
+                _ => b"ISR +28: ",
+            };
+            put(line, 0, label);
         }
         put_hex(line, column, read_guest_word(handler + index * 2));
     }
