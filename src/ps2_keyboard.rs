@@ -44,7 +44,6 @@ static EXTENDED: AtomicU8 = AtomicU8::new(0);
 static BREAK_CODE: AtomicU8 = AtomicU8::new(0);
 static SHIFT_DOWN: AtomicU8 = AtomicU8::new(0);
 static CTRL_DOWN: AtomicU8 = AtomicU8::new(0);
-static ALT_DOWN: AtomicU8 = AtomicU8::new(0);
 static CTRL_C_HELD: AtomicU8 = AtomicU8::new(0);
 static PREVIOUS_CLK: AtomicU8 = AtomicU8::new(1);
 static LAST_DATA: AtomicU8 = AtomicU8::new(1);
@@ -196,7 +195,6 @@ fn handle_scan_code(code: u8) {
             return;
         }
         if code == 0x11 {
-            ALT_DOWN.store((!released) as u8, Ordering::Relaxed);
             if !released { queue_key(KEY_AR2); }
             return;
         }
@@ -216,7 +214,6 @@ fn handle_scan_code(code: u8) {
     if code == 0x07 { if !released { queue_key(KEY_STOP); } return; } // F12 -> STOP
     if code == 0x04 { if !released { queue_key(KEY_AR1); } return; } // F3 -> AR1
     if code == 0x11 {
-        ALT_DOWN.store((!released) as u8, Ordering::Relaxed);
         if !released { queue_key(KEY_AR2); }
         return;
     }
