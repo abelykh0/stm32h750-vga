@@ -67,16 +67,18 @@ track, read ID, format, seek, set parameters, read error status, and load)
 are marked unimplemented. The event callback is also a TODO. These are
 reference semantics, not a complete controller implementation.
 
-The initial firmware-side register model is in `src/dvk_kmd.rs`. CR/DR
-accessors preserve GO, DONE, TR, IE, INIT, ERR, and the parameter-block address
-extension. A DR write after GO queues a command; `Kmd::service` executes it
-later from foreground context. The first implementation supports READ only:
-it parses the four-word parameter block, validates CHS, even guest-memory
-bounds, and the complete byte transfer range, including a partial final sector, reads sequential sectors through
-`DiskImages::read_sector`, and copies them into guest memory through the
-`KmdMemory` interface. Unsupported commands, including WRITE, complete with
-ERR. The memory interface is deliberately abstract until the PDP-11 core's
-physical-memory implementation is integrated.
+The firmware-side register model is in `src/dvk_kmd.rs`. CR/DR accessors
+preserve GO, DONE, TR, IE, INIT, ERR, and the parameter-block address extension.
+A DR write after GO queues a command; `Kmd::service` executes it later from
+foreground context. READ and WRITE parse the four-word parameter block and
+validate CHS, guest-memory bounds, and the complete byte transfer range. READ
+copies sectors from the image into guest RAM. WRITE copies guest RAM to the
+image; a partial final sector uses read-modify-write to preserve bytes outside
+the requested transfer. The disk backend uses one fixed 512-byte sector buffer
+and performs all FatFs/SDMMC operations in the foreground. Images marked with
+the FAT READ_ONLY attribute reject writes and set the controller's write-
+protected status bit. Write-mark, format, and other unsupported commands
+continue to complete with ERR.
 
 The CPU integration still needs to dispatch the fixed KMD Qbus register
 window to these accessors, call `service` between instruction batches, and
@@ -114,10 +116,10 @@ plane only after its dependencies have been mapped.
   from `main.rs` or connected to the emulated console.
 - Native terminal parser is present as an isolated Rust module, not yet
   enabled from `main.rs` or connected to the emulated console output device.
-- The read-only KMD register model and configurable Qbus dispatcher are present
+- The KMD register model and configurable Qbus dispatcher are present
   in `src/dvk_kmd.rs` and `src/dvk_qbus.rs`. The DVK-2 base/vector are fixed
-  from the DVK-specific SIMH map. READ requests are queued and serviced against
-  the FatFs sector API using the guest-memory trait; the concrete C memory
+  from the DVK-specific SIMH map. READ and WRITE requests are queued and serviced against
+the FatFs sector API using the guest-memory trait; the concrete C memory
   bridge exists but cannot link until the CPU C translation unit is compiled.
   Qbus dispatch, foreground service, and interrupt publication are not yet
   wired into the CPU loop. WRITE is supported for images without the FAT READ_ONLY attribute. Write-mark,
