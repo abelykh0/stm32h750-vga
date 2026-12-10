@@ -472,7 +472,7 @@ impl Terminal {
     /// The right margin is reserved for host controls and is never touched by
     /// terminal scrolling or guest erase commands.
     fn draw_keyboard_legend(&self) {
-        const LINES: [&[u8]; 9] = [
+        const LINES: [&[u8]; 10] = [
             b"KEY MAP",
             b"",
             b"RUS   Left Win",
