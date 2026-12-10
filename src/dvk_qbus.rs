@@ -194,6 +194,14 @@ impl Qbus {
                         | if self.rti_interrupt_enable { DL11_RCSR_IE } else { 0 })
                 },
                 _ => {
+                    // The interrupt handler may read RBUF directly without
+                    // first polling RCSR. In that case, consume the oldest
+                    // queued byte here, exactly once.
+                    if !self.rti_done && self.input_tail != self.input_head {
+                        self.rti_data = u16::from(self.input_queue[self.input_tail] & 0x7F);
+                        self.input_tail = (self.input_tail + 1) & INPUT_QUEUE_MASK;
+                        self.rti_done = true;
+                    }
                     // SIMH dlx_rd(): RBUF returns the holding register, then
                     // clears receiver DONE and the independently latched IRQ.
                     let value = self.rti_data;
@@ -390,7 +398,7 @@ impl Qbus {
         self.rti_read_trace[0] = (self.rti_last_read, pc);
     }
 
-    /// character at a time to the guest-visible DL11 holding register.
+    /// Stage translated keyboard bytes until the guest consumes them through DL11.
     pub(crate) fn queue_console_input(&mut self, byte: u8) {
         let next = (self.input_head + 1) & INPUT_QUEUE_MASK;
         if next != self.input_tail {
