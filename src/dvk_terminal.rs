@@ -96,6 +96,47 @@ impl Terminal {
         terminal
     }
 
+    /// Draw the configured KMD images in the left margin, outside the guest viewport.
+    pub(crate) fn draw_disk_status(
+        &self,
+        images: Option<&crate::dvk_disk::DiskImages>,
+    ) {
+        let column = 2;
+        let heading_row = TOP + 2;
+        for (offset, byte) in b"KMD DISKS".iter().copied().enumerate() {
+            text::set_cell(
+                heading_row * TEXT_COLUMNS + column + offset,
+                byte,
+                GREEN_BRIGHT,
+                BG,
+            );
+        }
+
+        for unit in 0..2u8 {
+            let row = TOP + 3 + unit as usize;
+            let mut offset = 0usize;
+            let mut write = |bytes: &[u8], color: u16| {
+                for byte in bytes.iter().copied() {
+                    text::set_cell(
+                        row * TEXT_COLUMNS + column + offset,
+                        byte,
+                        color,
+                        BG,
+                    );
+                    offset += 1;
+                }
+            };
+
+            write(if unit == 0 { b"MY0: " } else { b"MY1: " }, GREEN_NORMAL);
+            if let Some((name, read_only)) = images.and_then(|disk| disk.image_status(unit)) {
+                write(name.as_bytes(), GREEN_DIM);
+                write(if read_only { b" RO" } else { b" RW" }, GREEN_BRIGHT);
+            } else {
+                write(b"--", GREEN_DIM);
+            }
+        }
+    }
+
     /// Feed a byte from the emulated console output register.
     #[inline]
     pub fn write_byte(&mut self, byte: u8) {
