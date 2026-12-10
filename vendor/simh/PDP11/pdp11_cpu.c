@@ -370,6 +370,9 @@ uint16_t pdp11_embedded_get_pc (void)
 }
 
 /* Expose the committed processor status for the embedded STOP diagnostic. */
+/* get_PSW is defined later in this translation unit. */
+int32 get_PSW (void);
+
 uint16_t pdp11_embedded_get_psw (void)
 {
     return (uint16_t) get_PSW ();
