@@ -18,6 +18,8 @@ const BG: u16 = 0x0000;
 const BORDER_FG: u16 = GREEN_NORMAL;
 const CURSOR_HOLDOFF_FRAMES: u32 = 10; // 10 frames at 60 Hz ~= 167 ms
 const CURSOR_PHASE_FRAMES: u32 = 10; // 10 visible + 10 hidden frames ~= 333 ms per cycle
+// Read-only emulated terminal line-speed setting, displayed in the right margin.
+const TERMINAL_BAUD_RATE: u32 = 9_600;
 
 // The font's private box-drawing slots: horizontal, vertical, and four corners.
 const HORIZONTAL: u8 = 0x01;
@@ -540,6 +542,32 @@ impl Terminal {
                     BG,
                 );
             }
+        }
+
+        // Keep the line-speed setting below the keyboard legend for now.
+        let baud_label = b"BAUD:";
+        for (offset, byte) in baud_label.iter().copied().enumerate() {
+            text::set_cell(
+                (first_row + LINES.len() + 1) * TEXT_COLUMNS + column + offset,
+                byte,
+                GREEN_NORMAL,
+                BG,
+            );
+        }
+        let mut divisor = 1000;
+        let mut value = TERMINAL_BAUD_RATE;
+        let mut offset = baud_label.len() + 1;
+        while divisor != 0 {
+            let digit = ((value / divisor) % 10) as u8;
+            text::set_cell(
+                (first_row + LINES.len() + 1) * TEXT_COLUMNS + column + offset,
+                b'0' + digit,
+                GREEN_BRIGHT,
+                BG,
+            );
+            value %= divisor;
+            divisor /= 10;
+            offset += 1;
         }
     }
 
