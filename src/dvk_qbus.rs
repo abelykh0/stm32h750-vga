@@ -694,7 +694,7 @@ mod tests {
         assert_eq!(bus.pending_interrupt(), Some((4, 0o060)));
         assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'C' as u16));
 
-        // An unread byte is retained for 500 ms; a later service poll may replace it.
+        // An unread byte is retained for 500 ms; the next service poll may replace it.
         bus.queue_console_input(b'D');
         bus.poll_console_input(10);
         bus.queue_console_input(b'E');
@@ -702,6 +702,13 @@ mod tests {
         assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'D' as u16));
         bus.poll_console_input(240_000_010);
         assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'E' as u16));
+
+        // If software leaves DONE set for 500 ms, the service can overwrite BUF.
+        bus.queue_console_input(b'F');
+        bus.poll_console_input(240_000_020);
+        bus.queue_console_input(b'G');
+        bus.poll_console_input(480_000_020);
+        assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'G' as u16));
     }
 
     #[test]
