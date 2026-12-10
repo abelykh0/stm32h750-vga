@@ -390,7 +390,6 @@ impl Qbus {
         self.rti_read_trace[0] = (self.rti_last_read, pc);
     }
 
-    /// Stage translated keyboard bytes; service_console_input delivers one
     /// character at a time to the guest-visible DL11 holding register.
     pub(crate) fn queue_console_input(&mut self, byte: u8) {
         let next = (self.input_head + 1) & INPUT_QUEUE_MASK;
@@ -605,7 +604,6 @@ mod tests {
         assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(0));
         assert!(bus.write(DL11_RCSR, DL11_RCSR_IE, ACCESS_WRITE));
         bus.queue_console_input(b'X');
-        bus.service_console_input();
         assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_DONE | DL11_RCSR_IE));
         assert_eq!(bus.pending_interrupt(), Some((4, 0o060)));
         bus.acknowledge_tti_interrupt();
@@ -621,7 +619,6 @@ mod tests {
 
         // A polled character sets DONE; reading RCSR has no side effect.
         bus.queue_console_input(0xC1);
-        bus.service_console_input();
         assert_eq!(bus.read(DL11_RCSR + 1, ACCESS_READ), Some(DL11_RCSR_DONE));
         assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_DONE));
 
@@ -639,10 +636,8 @@ mod tests {
         // independently by the guest.
         bus.queue_console_input(b'X');
         bus.queue_console_input(b'Y');
-        bus.service_console_input();
         assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_DONE | DL11_RCSR_IE));
         assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'X' as u16));
-        bus.service_console_input();
         assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_DONE | DL11_RCSR_IE));
         assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'Y' as u16));
         assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_IE));
@@ -656,29 +651,30 @@ mod tests {
     }
 
     #[test]
-    fn dl11_receiver_overrun_and_interrupt_ack_match_simh() {
+    fn dl11_receiver_queues_input_until_guest_consumes_each_byte() {
         let mut bus = Qbus::dvk2();
         bus.write(DL11_RCSR, DL11_RCSR_IE, ACCESS_WRITE);
         bus.queue_console_input(b'A');
-        bus.service_console_input();
+        bus.queue_console_input(b'B');
         assert_eq!(bus.pending_interrupt(), Some((4, 0o060)));
 
-        // A second arrival before RBUF is read overwrites the byte and sets
-        // SIMH's ERR|OVR bits. Acknowledge clears IRQ but leaves DONE set.
-        bus.queue_console_input(b'B');
-        bus.service_console_input();
-        assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(0o140000 | b'B' as u16));
-        bus.acknowledge_tti_interrupt();
+        // RCSR presents the next queued character; it remains in RBUF until
+        // the guest reads RBUF. The following character cannot overwrite it.
+        assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_DONE | DL11_RCSR_IE));
+        assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'A' as u16));
+        assert_eq!(bus.pending_interrupt(), Some((4, 0o060)));
+        assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_DONE | DL11_RCSR_IE));
+        assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'B' as u16));
         assert_eq!(bus.pending_interrupt(), None);
-        assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_IE));
 
-        // Enabling IE after a byte is already ready requests an interrupt.
+        // Enabling IE while input is already queued requests an interrupt.
         bus.write(DL11_RCSR, 0, ACCESS_WRITE);
         bus.queue_console_input(b'C');
-        bus.service_console_input();
         assert_eq!(bus.pending_interrupt(), None);
         bus.write(DL11_RCSR, DL11_RCSR_IE, ACCESS_WRITE);
         assert_eq!(bus.pending_interrupt(), Some((4, 0o060)));
+        assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_DONE | DL11_RCSR_IE));
+        assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'C' as u16));
     }
 
     #[test]
@@ -714,9 +710,7 @@ pub(crate) fn queue_console_input(byte: u8) {
 }
 
 /// Deliver one staged keyboard byte to the guest DL11 receiver per poll iteration.
-pub(crate) fn service_console_input() {
     let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
-    bus.service_console_input();
 }
 
 /// Drain characters written to the emulated DL11 console transmitter.
