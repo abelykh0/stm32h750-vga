@@ -288,28 +288,43 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
 }
 
 
-/// Show the most recently observed unrecognized ESC command.
-fn write_cursor_diagnostic(row: usize, terminal: &crate::dvk_terminal::Terminal) {
-    fn hex(value: u8) -> (u8, u8) {
-        let digit = |n: u8| if n < 10 { b'0' + n } else { b'A' + n - 10 };
-        (digit(value >> 4), digit(value & 0x0F))
-    }
-    fn put_text(base: usize, column: usize, value: &[u8]) {
-        for (i, byte) in value.iter().copied().enumerate() {
-            crate::text::set_cell(base + column + i, byte, 0xFFFF, 0x001F);
-        }
-    }
-    let base = row * crate::text::TEXT_COLUMNS;
-    put_text(base, 0, b"UNKNOWN ESC:");
-    for i in 0..4 {
-        let col = 13 + i * 3;
-        if i < terminal.diagnostic_unknown_escape_len() {
-            let (hi, lo) = hex(terminal.diagnostic_unknown_escape_byte(i));
-            crate::text::set_cell(base + col, hi, 0xFFFF, 0x001F);
-            crate::text::set_cell(base + col + 1, lo, 0xFFFF, 0x001F);
-        } else {
-            put_text(base, col, b"--");
-        }
-    }
-}
+/// Show the keyboard-to-DL11 receive path on a reserved diagnostic row.
+fn write_cursor_diagnostic(row: usize, _terminal: &crate::dvk_terminal::Terminal) {
+    use core::sync::atomic::Ordering;
 
+    fn put(base: usize, column: usize, bytes: &[u8]) {
+        for (offset, byte) in bytes.iter().copied().enumerate() {
+            crate::text::set_cell(base + column + offset, byte, 0xFFFF, 0x001F);
+        }
+    }
+    fn put_hex(base: usize, column: usize, value: u32, digits: usize) {
+        for offset in 0..digits {
+            let shift = (digits - offset - 1) * 4;
+            let nibble = ((value >> shift) & 0x0F) as u8;
+            let byte = if nibble < 10 { b'0' + nibble } else { b'A' + nibble - 10 };
+            crate::text::set_cell(base + column + offset, byte, 0xFFFF, 0x001F);
+        }
+    }
+
+    let base = row * crate::text::TEXT_COLUMNS;
+    let key = LAST_KEY_EVENT.load(Ordering::Relaxed) as u32;
+    let byte = LAST_CONSOLE_BYTE.load(Ordering::Relaxed) as u32;
+    let (rx_data, rx_done, rx_ie, queued, read_count, last_read) =
+        crate::dvk_qbus::input_trace();
+    let rx_status = ((rx_done as u32) << 1) | rx_ie as u32;
+
+    put(base, 0, b"KEY=");
+    put_hex(base, 4, key, 4);
+    put(base, 9, b"BYTE=");
+    put_hex(base, 14, byte, 2);
+    put(base, 17, b"RX=");
+    put_hex(base, 20, rx_status, 2);
+    put(base, 23, b"DATA=");
+    put_hex(base, 28, rx_data as u32, 2);
+    put(base, 31, b"Q=");
+    put_hex(base, 33, queued as u32, 2);
+    put(base, 36, b"READ=");
+    put_hex(base, 41, read_count, 8);
+    put(base, 50, b"LAST=");
+    put_hex(base, 55, last_read as u32, 2);
+}
