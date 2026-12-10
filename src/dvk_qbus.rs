@@ -716,9 +716,6 @@ pub(crate) fn queue_console_input(byte: u8) {
     bus.queue_console_input(byte);
 }
 
-/// Deliver one staged keyboard byte to the guest DL11 receiver per poll iteration.
-    let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
-}
 
 /// Drain characters written to the emulated DL11 console transmitter.
 pub(crate) fn drain_console_output(
