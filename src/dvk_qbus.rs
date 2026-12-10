@@ -66,6 +66,7 @@ pub(crate) struct Qbus {
     rti_done: bool,
     rti_interrupt_pending: bool,
     rti_data: u16,
+    rti_buffer_cycles: u32,
     rti_read_count: u32,
     rti_last_read: u8,
     // Most recent DL11 RBUF reads: (byte, guest PC sampled at bus access).
@@ -107,6 +108,7 @@ impl Qbus {
             rti_done: false,
             rti_interrupt_pending: false,
             rti_data: 0,
+            rti_buffer_cycles: 0,
             rti_read_count: 0,
             rti_last_read: 0,
             rti_read_trace: [(0, 0); 4],
@@ -149,6 +151,7 @@ impl Qbus {
             rti_done: false,
             rti_interrupt_pending: false,
             rti_data: 0,
+            rti_buffer_cycles: 0,
             rti_read_count: 0,
             rti_last_read: 0,
             rti_read_trace: [(0, 0); 4],
@@ -183,24 +186,16 @@ impl Qbus {
         if (DL11_RCSR..=DL11_RCSR + 3).contains(&address) {
             return match ((address - DL11_RCSR) >> 1) & 1 {
                 0 => {
-                    // Match the reference terminal: RCSR is a readiness check.
-                    // It must not remove a byte; only an RBUF read consumes input.
-                    Some((if self.rti_done || self.input_tail != self.input_head {
-                        DL11_RCSR_DONE
-                    } else {
-                        0
-                    }) | if self.rti_interrupt_enable { DL11_RCSR_IE } else { 0 })
+                    // SIMH tti_rd(): reading RCSR only observes DONE and IE.
+                    Some((if self.rti_done { DL11_RCSR_DONE } else { 0 })
+                        | if self.rti_interrupt_enable { DL11_RCSR_IE } else { 0 })
                 },
                 _ => {
-                    // RBUF consumes the oldest queued byte directly. This also
-                    // supports interrupt handlers that read RBUF without polling RCSR.
-                    if self.input_tail != self.input_head {
-                        self.rti_data = u16::from(self.input_queue[self.input_tail] & 0x7F);
-                        self.input_tail = (self.input_tail + 1) & INPUT_QUEUE_MASK;
-                    }
+                    // SIMH tti_rd(): RBUF read returns the holding byte, clears
+                    // DONE and the interrupt request, and leaves BUF unchanged.
                     let value = self.rti_data;
-                    self.rti_done = self.input_tail != self.input_head;
-                    self.rti_interrupt_pending = self.rti_done && self.rti_interrupt_enable;
+                    self.rti_done = false;
+                    self.rti_interrupt_pending = false;
                     self.rti_read_count = self.rti_read_count.wrapping_add(1);
                     self.rti_last_read = value as u8;
                     Some(value)
@@ -252,9 +247,7 @@ impl Qbus {
                     if address & 1 == 0 {
                         if value & DL11_RCSR_IE == 0 {
                             self.rti_interrupt_pending = false;
-                        } else if !self.rti_interrupt_enable
-                            && (self.rti_done || self.input_tail != self.input_head)
-                        {
+                        } else if !self.rti_interrupt_enable && self.rti_done {
                             self.rti_interrupt_pending = true;
                         }
                         self.rti_interrupt_enable = (value & DL11_RCSR_IE) != 0;
@@ -317,6 +310,7 @@ impl Qbus {
         self.rti_done = false;
         self.rti_interrupt_pending = false;
         self.rti_data = 0;
+        self.rti_buffer_cycles = 0;
         self.rti_read_count = 0;
         self.rti_last_read = 0;
         self.rti_read_trace = [(0, 0); 4];
@@ -387,16 +381,32 @@ impl Qbus {
         self.rti_read_trace[0] = (self.rti_last_read, pc);
     }
 
-    /// Stage translated keyboard bytes until the guest consumes them through DL11.
+    /// Stage host keyboard events; the emulated TTI service transfers at most
+    /// one event per 60-Hz poll into its single-byte holding register.
     pub(crate) fn queue_console_input(&mut self, byte: u8) {
         let next = (self.input_head + 1) & INPUT_QUEUE_MASK;
         if next != self.input_tail {
             self.input_queue[self.input_head] = byte;
             self.input_head = next;
-            self.rti_done = true;
-            if self.rti_interrupt_enable {
-                self.rti_interrupt_pending = true;
-            }
+        }
+    }
+
+    /// SIMH tti_svc(): poll one host key, update BUF/DONE, and request TTI.
+    /// An unread character is retained for 500 ms before a later poll may replace it.
+    pub(crate) fn poll_console_input(&mut self, now: u32) {
+        if self.rti_done && now.wrapping_sub(self.rti_buffer_cycles) < 240_000_000 {
+            return;
+        }
+        if self.input_tail == self.input_head {
+            return;
+        }
+
+        self.rti_data = u16::from(self.input_queue[self.input_tail] & 0x7F);
+        self.input_tail = (self.input_tail + 1) & INPUT_QUEUE_MASK;
+        self.rti_buffer_cycles = now;
+        self.rti_done = true;
+        if self.rti_interrupt_enable {
+            self.rti_interrupt_pending = true;
         }
     }
 
@@ -441,9 +451,7 @@ impl Qbus {
             Some((CLOCK_PRIORITY, CLOCK_VECTOR))
         } else if self.kmd.interrupt_requested() {
             Some((INTERRUPT_PRIORITY_LEVEL, INTERRUPT_VECTOR))
-        } else if self.rti_interrupt_enable && (self.rti_done || self.input_tail != self.input_head) {
-            // Match the reference terminal's level-sensitive TTI request:
-            // acknowledge must not suppress it before the guest consumes RBUF.
+        } else if self.rti_interrupt_pending {
             Some((DL11_TTI_PRIORITY, DL11_TTI_VECTOR))
         } else if self.tto_interrupt_enable && self.tto_done {
             Some((DL11_TTO_PRIORITY, DL11_TTO_VECTOR))
@@ -756,6 +764,12 @@ pub(crate) fn pending_interrupt() -> Option<(u8, u16)> {
 pub(crate) fn clock_tick() {
     let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
     bus.clock_tick();
+}
+
+/// Run one 60-Hz DL11 terminal-input service poll.
+pub(crate) fn poll_console_input(now: u32) {
+    let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
+    bus.poll_console_input(now);
 }
 
 /// Consume a device-reset notification so the scheduler restarts the first
