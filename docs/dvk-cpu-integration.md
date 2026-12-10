@@ -328,17 +328,19 @@ the original DVK SIMH `tti_rd()`, `tti_wr()`, and `tti_svc()` behavior:
 - The default input mode is SIMH's 7B mode: the high bit is cleared before a
   character reaches RBUF. The original SIMH `UC` and `8B` selectable modes
   are not exposed by this fixed embedded console yet.
-- TTI input polling follows the 60-Hz line-clock interval, matching the
-  original default `KBD_WAIT(tti_unit.wait, tmr_poll)` behavior when the
-  TTI unit wait is zero. Polling is independent of DONE: a new character
-  arriving before software reads RBUF replaces the holding-register value,
-  as it does in `tti_svc()`.
+- TTI input polling follows the 60-Hz terminal service cadence, matching
+  the original default `KBD_WAIT(tti_unit.wait, tmr_poll)` behavior when the
+  TTI unit wait is zero. Each service poll transfers at most one queued host
+  event into the one-byte holding register.
+- As in `tti_svc()`, an unread DONE character is retained for 500 ms; after
+  that, a later poll may replace it. Reading RBUF clears DONE and the interrupt
+  request, while preserving the last data byte in BUF.
 
 The physical PS/2 event queue is only the host-input staging mechanism; the
 guest-visible one-byte TTI holding register, DONE/IE state, interrupt request,
 and poll cadence follow the original device model. The queue can therefore
-hold several host events between polls, but each poll consumes at most one
-event and can overwrite an unacknowledged guest character.
+hold several host events between polls, but the guest sees only one character
+per service poll.
 
 A Rust unit test covers odd-address aliases, byte-write behavior, default 7B
 conversion, read-to-clear DONE, ignored RBUF writes, and replacement of an
