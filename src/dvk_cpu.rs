@@ -13,6 +13,7 @@ static VECTOR60_BASE_PSW: core::sync::atomic::AtomicU16 = core::sync::atomic::At
 static VECTOR60_STOP_PC: core::sync::atomic::AtomicU16 = core::sync::atomic::AtomicU16::new(0);
 static VECTOR60_STOP_PSW: core::sync::atomic::AtomicU16 = core::sync::atomic::AtomicU16::new(0);
 static STOP_GUEST_PC: core::sync::atomic::AtomicU16 = core::sync::atomic::AtomicU16::new(0);
+static STOP_GUEST_PSW: core::sync::atomic::AtomicU16 = core::sync::atomic::AtomicU16::new(0);
 
 /// Read an aligned word from physical guest RAM for diagnostics.
 fn read_guest_word(address: usize) -> u16 {
@@ -26,6 +27,7 @@ fn capture_stop_state() {
     VECTOR60_STOP_PC.store(read_guest_word(0o60), Ordering::Relaxed);
     VECTOR60_STOP_PSW.store(read_guest_word(0o62), Ordering::Relaxed);
     STOP_GUEST_PC.store(program_counter(), Ordering::Relaxed);
+    STOP_GUEST_PSW.store(unsafe { pdp11_embedded_get_psw() }, Ordering::Relaxed);
 }
 // KOI-7 N0/N1 character-set selection, controlled by the RUS/LAT key.
 static RUSSIAN_MODE: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
@@ -38,6 +40,7 @@ unsafe extern "C" {
     fn pdp11_embedded_set_instruction_budget(instructions: u32);
     fn pdp11_embedded_set_pc(address: u16) -> i32;
     fn pdp11_embedded_get_pc() -> u16;
+    fn pdp11_embedded_get_psw() -> u16;
     fn pdp11_embedded_prepare_boot(unit: u16) -> i32;
     fn pdp11_embedded_write_bytes(address: u32, source: *const u8, length: u32) -> i32;
     fn pdp11_embedded_set_interrupt(priority_level: u8, vector: u16);
@@ -352,6 +355,20 @@ fn write_stop_vector_diagnostic(row: usize) {
     put_hex(base, 31, VECTOR60_STOP_PSW.load(Ordering::Relaxed));
     put(base, 36, b" PC=");
     put_hex(base, 40, STOP_GUEST_PC.load(Ordering::Relaxed));
+    put(base, 46, b" PSW=");
+    put_hex(base, 51, STOP_GUEST_PSW.load(Ordering::Relaxed));
+
+    // Dump the first eight words at the handler address captured in vector 060.
+    let handler = VECTOR60_STOP_PC.load(Ordering::Relaxed) as usize;
+    for index in 0..8 {
+        let row_offset = 1 + index / 4;
+        let column = 10 + (index % 4) * 10;
+        let line = (row + row_offset) * crate::text::TEXT_COLUMNS;
+        if index % 4 == 0 {
+            put(line, 0, if index == 0 { b"ISR 264A:" } else { b"ISR +8:  " });
+        }
+        put_hex(line, column, read_guest_word(handler + index * 2));
+    }
 }
 
 /// Show the keyboard-to-DL11 receive path on a reserved diagnostic row.
