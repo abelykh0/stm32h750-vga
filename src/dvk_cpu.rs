@@ -277,11 +277,11 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
         // foreground falls behind, rebase rather than running catch-up bursts.
         next_cpu_deadline = next_cpu_deadline.wrapping_add(CPU_SLICE_CYCLES);
         let mut pace_now = cortex_m::peripheral::DWT::cycle_count();
-        while pace_now.wrapping_sub(next_cpu_deadline) as i32 < 0 {
+        while (pace_now.wrapping_sub(next_cpu_deadline) as i32) < 0 {
             core::hint::spin_loop();
             pace_now = cortex_m::peripheral::DWT::cycle_count();
         }
-        if pace_now.wrapping_sub(next_cpu_deadline) as i32 >= CPU_SLICE_CYCLES as i32 {
+        if (pace_now.wrapping_sub(next_cpu_deadline) as i32) >= CPU_SLICE_CYCLES as i32 {
             next_cpu_deadline = pace_now;
         }
     }
