@@ -63,7 +63,9 @@ pub(crate) struct Qbus {
     tto_interrupt_enable: bool,
     tto_done: bool,
     rti_interrupt_enable: bool,
-    rti_data: u8,
+    rti_done: bool,
+    rti_interrupt_pending: bool,
+    rti_data: u16,
     rti_read_count: u32,
     rti_last_read: u8,
     // Most recent DL11 RBUF reads: (byte, guest PC sampled at bus access).
@@ -102,6 +104,8 @@ impl Qbus {
             tto_interrupt_enable: false,
             tto_done: true,
             rti_interrupt_enable: false,
+            rti_done: false,
+            rti_interrupt_pending: false,
             rti_data: 0,
             rti_read_count: 0,
             rti_last_read: 0,
@@ -176,19 +180,16 @@ impl Qbus {
         }
         if (DL11_RCSR..=DL11_RCSR + 3).contains(&address) {
             return match ((address - DL11_RCSR) >> 1) & 1 {
-                0 => Some((if self.input_tail != self.input_head { DL11_RCSR_DONE } else { 0 })
+                0 => Some((if self.rti_done { DL11_RCSR_DONE } else { 0 })
                     | if self.rti_interrupt_enable { DL11_RCSR_IE } else { 0 }),
                 _ => {
-                    // Match the reference RT-11/XONIX terminal model: each RBUF
-                    // read consumes the next available key. If none is pending,
-                    // retain and return the previous holding-register byte.
-                    if self.input_tail != self.input_head {
-                        self.rti_data = self.input_queue[self.input_tail] & 0x7F;
-                        self.input_tail = (self.input_tail + 1) & INPUT_QUEUE_MASK;
-                    }
-                    let value = u16::from(self.rti_data);
+                    // SIMH dlx_rd(): RBUF returns the holding register, then
+                    // clears receiver DONE and the independently latched IRQ.
+                    let value = self.rti_data;
+                    self.rti_done = false;
+                    self.rti_interrupt_pending = false;
                     self.rti_read_count = self.rti_read_count.wrapping_add(1);
-                    self.rti_last_read = self.rti_data;
+                    self.rti_last_read = value as u8;
                     Some(value)
                 }
             };
@@ -236,6 +237,11 @@ impl Qbus {
             match ((address - DL11_RCSR) >> 1) & 1 {
                 0 => {
                     if address & 1 == 0 {
+                        if value & DL11_RCSR_IE == 0 {
+                            self.rti_interrupt_pending = false;
+                        } else if self.rti_done {
+                            self.rti_interrupt_pending = true;
+                        }
                         self.rti_interrupt_enable = (value & DL11_RCSR_IE) != 0;
                     }
                 }
@@ -293,6 +299,8 @@ impl Qbus {
         self.tto_interrupt_enable = false;
         self.tto_done = true;
         self.rti_interrupt_enable = false;
+        self.rti_done = false;
+        self.rti_interrupt_pending = false;
         self.rti_data = 0;
         self.rti_read_count = 0;
         self.rti_last_read = 0;
@@ -331,8 +339,8 @@ impl Qbus {
     /// Snapshot the DL11 receiver and input-queue state for the on-screen diagnostic.
     pub(crate) const fn input_trace(&self) -> (u8, bool, bool, usize, u32, u8, [(u8, u16); 4], u32, u16, u16, [(u16, u16); 4]) {
         (
-            self.rti_data,
-            self.input_head != self.input_tail,
+            self.rti_data as u8,
+            self.rti_done,
             self.rti_interrupt_enable,
             self.input_head.wrapping_sub(self.input_tail) & INPUT_QUEUE_MASK,
             self.rti_read_count,
@@ -364,12 +372,28 @@ impl Qbus {
         self.rti_read_trace[0] = (self.rti_last_read, pc);
     }
 
-    /// Queue one byte from the physical keyboard for the guest DL11.
+    /// Stage translated keyboard bytes; service_console_input delivers one
+    /// character at a time to the guest-visible DL11 holding register.
     pub(crate) fn queue_console_input(&mut self, byte: u8) {
         let next = (self.input_head + 1) & INPUT_QUEUE_MASK;
         if next != self.input_tail {
             self.input_queue[self.input_head] = byte;
             self.input_head = next;
+        }
+    }
+
+    /// Model one character arrival from SIMH's periodic dli_svc() poll.
+    /// A new byte while DONE is set overwrites RBUF and sets ERR|OVR.
+    pub(crate) fn service_console_input(&mut self) {
+        if self.input_tail == self.input_head {
+            return;
+        }
+        let byte = self.input_queue[self.input_tail] & 0x7F;
+        self.input_tail = (self.input_tail + 1) & INPUT_QUEUE_MASK;
+        self.rti_data = u16::from(byte) | if self.rti_done { 0o140000 } else { 0 };
+        self.rti_done = true;
+        if self.rti_interrupt_enable {
+            self.rti_interrupt_pending = true;
         }
     }
 
@@ -414,7 +438,7 @@ impl Qbus {
             Some((CLOCK_PRIORITY, CLOCK_VECTOR))
         } else if self.kmd.interrupt_requested() {
             Some((INTERRUPT_PRIORITY_LEVEL, INTERRUPT_VECTOR))
-        } else if self.rti_interrupt_enable && self.input_tail != self.input_head {
+        } else if self.rti_interrupt_pending {
             Some((DL11_TTI_PRIORITY, DL11_TTI_VECTOR))
         } else if self.tto_interrupt_enable && self.tto_done {
             Some((DL11_TTO_PRIORITY, DL11_TTO_VECTOR))
@@ -433,6 +457,11 @@ impl Qbus {
 
     fn acknowledge_clock_interrupt(&mut self) {
         self.clock_interrupt_pending = false;
+    }
+
+    /// The SIMH dli_iack() callback clears the request, not RCSR.DONE.
+    fn acknowledge_tti_interrupt(&mut self) {
+        self.rti_interrupt_pending = false;
     }
 }
 
@@ -709,9 +738,11 @@ pub(crate) fn take_clock_restart() -> bool {
 /// authoritative and is republished by the foreground loop.
 #[unsafe(no_mangle)]
 pub extern "C" fn pdp11_embedded_interrupt_ack(vector: u16) {
+    let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
     if vector == CLOCK_VECTOR {
-        let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
         bus.acknowledge_clock_interrupt();
+    } else if vector == DL11_TTI_VECTOR {
+        bus.acknowledge_tti_interrupt();
     }
 }
 
