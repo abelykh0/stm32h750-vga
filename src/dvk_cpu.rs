@@ -7,6 +7,26 @@
 static LAST_KEY_EVENT: core::sync::atomic::AtomicU16 = core::sync::atomic::AtomicU16::new(0xFFFF);
 static LAST_CONSOLE_BYTE: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0xFF);
 static ETX_INPUT_COUNT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+// Console vector 060 before guest execution and immediately before F12/STOP.
+static VECTOR60_BASE_PC: core::sync::atomic::AtomicU16 = core::sync::atomic::AtomicU16::new(0);
+static VECTOR60_BASE_PSW: core::sync::atomic::AtomicU16 = core::sync::atomic::AtomicU16::new(0);
+static VECTOR60_STOP_PC: core::sync::atomic::AtomicU16 = core::sync::atomic::AtomicU16::new(0);
+static VECTOR60_STOP_PSW: core::sync::atomic::AtomicU16 = core::sync::atomic::AtomicU16::new(0);
+static STOP_GUEST_PC: core::sync::atomic::AtomicU16 = core::sync::atomic::AtomicU16::new(0);
+
+/// Read an aligned word from physical guest RAM for diagnostics.
+fn read_guest_word(address: usize) -> u16 {
+    let word = address / 2;
+    // SAFETY: address is a fixed, aligned vector address within 56-KiB RAM.
+    unsafe { core::ptr::read_volatile(core::ptr::addr_of!(crate::dvk_cpu_ram::pdp11_embedded_ram[word])) }
+}
+
+fn capture_stop_state() {
+    use core::sync::atomic::Ordering;
+    VECTOR60_STOP_PC.store(read_guest_word(0o60), Ordering::Relaxed);
+    VECTOR60_STOP_PSW.store(read_guest_word(0o62), Ordering::Relaxed);
+    STOP_GUEST_PC.store(program_counter(), Ordering::Relaxed);
+}
 // KOI-7 N0/N1 character-set selection, controlled by the RUS/LAT key.
 static RUSSIAN_MODE: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
 // Alt/AR2 is a prefix key: apply it to the next translated terminal key.
@@ -148,7 +168,11 @@ fn service_keyboard_input(terminal: &crate::dvk_terminal::Terminal) {
             }
             crate::ps2_keyboard::KEY_ENTER => queue_console_byte(0x0D),
             crate::ps2_keyboard::KEY_ESCAPE => queue_console_byte(0x1B),
-            crate::ps2_keyboard::KEY_STOP => unsafe { pdp11_embedded_request_halt() },
+            crate::ps2_keyboard::KEY_STOP => {
+                capture_stop_state();
+                write_stop_vector_diagnostic(5);
+                unsafe { pdp11_embedded_request_halt() };
+            },
             crate::ps2_keyboard::KEY_RUS => {
                 RUSSIAN_MODE.store(1, core::sync::atomic::Ordering::Relaxed);
                 queue_console_byte(0x0E); // SO: select Cyrillic N1.
@@ -191,6 +215,9 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
     terminal: &mut crate::dvk_terminal::Terminal,
 ) -> ! {
     let mut memory = crate::dvk_cpu_memory::CpuPhysicalMemory;
+
+    VECTOR60_BASE_PC.store(read_guest_word(0o60), core::sync::atomic::Ordering::Relaxed);
+    VECTOR60_BASE_PSW.store(read_guest_word(0o62), core::sync::atomic::Ordering::Relaxed);
 
     // Publish an initial sample immediately on entering the boot loop. This
     // distinguishes failure to enter the loop from a guest that stops early.
@@ -297,6 +324,35 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
     }
 }
 
+
+/// Show the original and pre-STOP contents of PDP-11 console vector 060.
+fn write_stop_vector_diagnostic(row: usize) {
+    use core::sync::atomic::Ordering;
+    fn put(base: usize, column: usize, bytes: &[u8]) {
+        for (offset, byte) in bytes.iter().copied().enumerate() {
+            crate::text::set_cell(base + column + offset, byte, 0xFFFF, 0x001F);
+        }
+    }
+    fn put_hex(base: usize, column: usize, value: u16) {
+        for offset in 0..4 {
+            let shift = (3 - offset) * 4;
+            let nibble = ((value >> shift) & 0x0F) as u8;
+            let byte = if nibble < 10 { b'0' + nibble } else { b'A' + nibble - 10 };
+            crate::text::set_cell(base + column + offset, byte, 0xFFFF, 0x001F);
+        }
+    }
+    let base = row * crate::text::TEXT_COLUMNS;
+    put(base, 0, b"V060 BASE=");
+    put_hex(base, 10, VECTOR60_BASE_PC.load(Ordering::Relaxed));
+    put(base, 14, b"/");
+    put_hex(base, 15, VECTOR60_BASE_PSW.load(Ordering::Relaxed));
+    put(base, 20, b" STOP=");
+    put_hex(base, 26, VECTOR60_STOP_PC.load(Ordering::Relaxed));
+    put(base, 30, b"/");
+    put_hex(base, 31, VECTOR60_STOP_PSW.load(Ordering::Relaxed));
+    put(base, 36, b" PC=");
+    put_hex(base, 40, STOP_GUEST_PC.load(Ordering::Relaxed));
+}
 
 /// Show the keyboard-to-DL11 receive path on a reserved diagnostic row.
 fn write_cursor_diagnostic(row: usize, _terminal: &crate::dvk_terminal::Terminal) {
