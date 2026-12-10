@@ -209,12 +209,15 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
     const CPU_CYCLES_PER_INSTRUCTION: u32 = 480_000_000 / CPU_INSTRUCTIONS_PER_SECOND;
     const CPU_SLICE_CYCLES: u32 = SLICE_INSTRUCTIONS * CPU_CYCLES_PER_INSTRUCTION;
 
-    // The DVK line clock is 50 Hz (20 ms); VGA refresh remains 60 Hz.
+    // The DVK line clock runs at 50 Hz. SIMH's TTI keyboard service is
+    // independently coscheduled at the 60-Hz terminal polling cadence.
     // DWT runs at 480 MHz.
     const CLOCK_PERIOD_CYCLES: u32 = 480_000_000 / 50;
+    const TTI_POLL_PERIOD_CYCLES: u32 = 480_000_000 / 60;
     let start_cycles = cortex_m::peripheral::DWT::cycle_count();
     let mut next_cpu_deadline = start_cycles;
     let mut next_clock_tick = start_cycles.wrapping_add(CLOCK_PERIOD_CYCLES);
+    let mut next_tti_poll = start_cycles.wrapping_add(TTI_POLL_PERIOD_CYCLES);
     let mut next_diag_update = start_cycles.wrapping_add(48_000_000); // 100 ms
 
     loop {
@@ -247,6 +250,13 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
             // foreground stall; the original clock service schedules one next event.
             if now.wrapping_sub(next_clock_tick) as i32 >= 0 {
                 next_clock_tick = now.wrapping_add(CLOCK_PERIOD_CYCLES);
+            }
+        }
+        if now.wrapping_sub(next_tti_poll) as i32 >= 0 {
+            crate::dvk_qbus::poll_console_input(now);
+            next_tti_poll = next_tti_poll.wrapping_add(TTI_POLL_PERIOD_CYCLES);
+            if now.wrapping_sub(next_tti_poll) as i32 >= 0 {
+                next_tti_poll = now.wrapping_add(TTI_POLL_PERIOD_CYCLES);
             }
         }
 
