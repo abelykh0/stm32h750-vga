@@ -161,6 +161,12 @@ pub(crate) fn diagnostics() -> (u32, u32, u32, u8) {
     )
 }
 
+/// Return whether the physical Ctrl key is currently held.
+#[inline]
+pub(crate) fn is_ctrl_down() -> bool {
+    CTRL_DOWN.load(Ordering::Relaxed) != 0
+}
+
 pub(crate) fn take_key_event() -> Option<u16> {
     let tail = QUEUE_TAIL.load(Ordering::Relaxed);
     if tail == QUEUE_HEAD.load(Ordering::Acquire) {
