@@ -625,7 +625,7 @@ mod tests {
     fn matches_simh_tti_receiver_register_and_poll_semantics() {
         let mut bus = Qbus::dvk2();
 
-        // A polled character sets DONE; reading RCSR has no side effect.
+        // Reading RCSR presents the next queued character and sets DONE.
         bus.queue_console_input(0xC1);
         assert_eq!(bus.read(DL11_RCSR + 1, ACCESS_READ), Some(DL11_RCSR_DONE));
         assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_DONE));
@@ -640,8 +640,7 @@ mod tests {
         assert!(bus.write(DL11_RCSR, DL11_RCSR_IE, ACCESS_WRITE_BYTE));
         assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_IE));
 
-        // Two characters are delivered as separate poll events and consumed
-        // independently by the guest.
+        // Two queued characters are presented and consumed independently by the guest.
         bus.queue_console_input(b'X');
         bus.queue_console_input(b'Y');
         assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_DONE | DL11_RCSR_IE));
