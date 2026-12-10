@@ -208,6 +208,7 @@ fn handle_scan_code(code: u8) {
     if code == 0x07 { if !released { queue_key(KEY_STOP); } return; } // F12 -> STOP
     if code == 0x76 { if !released { queue_key(KEY_ESCAPE); } return; }
     if code == 0x5A { if !released { queue_key(KEY_ENTER); } return; }
+    if code == 0x0D { if !released { queue_key(0x09); } return; } // Tab -> HT
     {
         let lock_bit = match code {
             0x7E => 0x01, // Scroll Lock
