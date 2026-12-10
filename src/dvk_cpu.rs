@@ -171,7 +171,7 @@ fn service_keyboard_input(terminal: &crate::dvk_terminal::Terminal) {
                         _ => byte,
                     };
                 }
-                if CTRL_DOWN.load(core::sync::atomic::Ordering::Relaxed) != 0 {
+                if crate::ps2_keyboard::is_ctrl_down() {
                     // СУ clears bits 6 and 5 of the seven-bit character code.
                     // This is the standard control-key mapping (ASCII & 0x1F).
                     queue_console_byte(byte & 0x1F);
