@@ -14,6 +14,10 @@ pub(crate) const IOPAGE_BASE: u32 = 0o17760000;
 pub(crate) const IOPAGE_BYTES: u32 = 0o00020000;
 /// DVK-specific SIMH map: IOBA_KMD = IOPAGEBASE + 012140.
 pub(crate) const DVK2_KMD_BASE: u32 = IOPAGE_BASE + 0o012140;
+/// KW11-L line-clock status register (LKS), physical address 17777546.
+pub(crate) const KW11L_CSR: u32 = IOPAGE_BASE + 0o017546;
+const KW11L_DONE: u16 = 0o000200;
+const KW11L_IE: u16 = 0o000100;
 
 /// SIMH's vendored single-line DL11 transmitter map (IOBA_TTO).
 /// The TTO control/status and buffer registers are at +017564 and +017566.
@@ -31,7 +35,6 @@ const DL11_TTI_PRIORITY: u8 = 4;
 const DL11_TTI_VECTOR: u16 = 0o000060;
 const CLOCK_PRIORITY: u8 = 6;
 const CLOCK_VECTOR: u16 = 0o000100;
-static CLOCK_IRQ_PENDING: AtomicBool = AtomicBool::new(false);
 static CLOCK_RESTART_PENDING: AtomicBool = AtomicBool::new(false);
 const INPUT_QUEUE_MASK: usize = 63;
 const CONSOLE_QUEUE_MASK: usize = 255;
@@ -61,6 +64,9 @@ pub(crate) struct Qbus {
     io_write_count: u32,
     last_io_address: u32,
     last_io_value: u16,
+    clock_done: bool,
+    clock_interrupt_enable: bool,
+    clock_interrupt_pending: bool,
 }
 
 impl Qbus {
@@ -87,6 +93,9 @@ impl Qbus {
             io_write_count: 0,
             last_io_address: 0,
             last_io_value: 0,
+            clock_done: false,
+            clock_interrupt_enable: false,
+            clock_interrupt_pending: false,
         }
     }
 
@@ -123,6 +132,14 @@ impl Qbus {
     /// CSR versus RBUF with address bit 1; address bit 0 and access width do
     /// not select a separate byte lane. It returns the full 16-bit register.
     pub(crate) fn read(&mut self, address: u32, access: i32) -> Option<u16> {
+        if (KW11L_CSR..=KW11L_CSR + 1).contains(&address) {
+            // Reading LKS returns CLOCK/IE and clears the CLOCK monitor bit.
+            let value = (if self.clock_done { KW11L_DONE } else { 0 })
+                | if self.clock_interrupt_enable { KW11L_IE } else { 0 };
+            self.clock_done = false;
+            self.clock_interrupt_pending = false;
+            return Some(value);
+        }
         if (DL11_RCSR..=DL11_RCSR + 3).contains(&address) {
             return match ((address - DL11_RCSR) >> 1) & 1 {
                 0 => Some((if self.rti_done { DL11_RCSR_DONE } else { 0 })
@@ -160,6 +177,16 @@ impl Qbus {
     /// decodes with address bit 1 and ignores access width. CSR writes through
     /// the odd byte address are no-ops; writes to RBUF are accepted and ignored.
     pub(crate) fn write(&mut self, address: u32, value: u16, access: i32) -> bool {
+        if (KW11L_CSR..=KW11L_CSR + 1).contains(&address) {
+            // Only bit 6 is writable. The odd byte lane does not contain it.
+            if address & 1 == 0 && (access == ACCESS_WRITE || access == ACCESS_WRITE_BYTE) {
+                self.clock_interrupt_enable = (value & KW11L_IE) != 0;
+                if !self.clock_interrupt_enable {
+                    self.clock_interrupt_pending = false;
+                }
+            }
+            return true;
+        }
         if (DL11_RCSR..=DL11_RCSR + 3).contains(&address) {
             match ((address - DL11_RCSR) >> 1) & 1 {
                 0 => {
@@ -213,6 +240,9 @@ impl Qbus {
         self.rti_interrupt_enable = false;
         self.rti_done = false;
         self.rti_data = 0;
+        self.clock_done = false;
+        self.clock_interrupt_enable = false;
+        self.clock_interrupt_pending = false;
         self.input_head = 0;
         self.input_tail = 0;
         self.reset_io_trace();
@@ -276,9 +306,11 @@ impl Qbus {
 
 /// Return the highest-priority pending KMD or DL11 interrupt for the CPU bridge.
     /// The fixed DVK-2 vector is paired with the controller's IPL 5.
-    pub(crate) const fn pending_interrupt(&self) -> Option<(u8, u16)> {
-        // KMD runs at IPL 5 and takes precedence over the DL11 at IPL 4.
-        if self.kmd.interrupt_requested() {
+    pub(crate) fn pending_interrupt(&self) -> Option<(u8, u16)> {
+        // KW11-L is BR6 and has priority over KMD (BR5) and DL11 (BR4).
+        if self.clock_interrupt_pending {
+            Some((CLOCK_PRIORITY, CLOCK_VECTOR))
+        } else if self.kmd.interrupt_requested() {
             Some((INTERRUPT_PRIORITY_LEVEL, INTERRUPT_VECTOR))
         } else if self.rti_interrupt_enable && self.rti_done {
             Some((DL11_TTI_PRIORITY, DL11_TTI_VECTOR))
@@ -288,6 +320,18 @@ impl Qbus {
             None
         }
     }
+
+    /// Apply one 50-Hz line-clock edge.
+    fn clock_tick(&mut self) {
+        self.clock_done = true;
+        if self.clock_interrupt_enable {
+            self.clock_interrupt_pending = true;
+        }
+    }
+
+    fn acknowledge_clock_interrupt(&mut self) {
+        self.clock_interrupt_pending = false;
+    }
 }
 
 #[cfg(test)]
@@ -295,6 +339,7 @@ mod tests {
     use super::{
         clock_tick, iopageW, pending_interrupt, reset_devices, take_clock_restart,
         Qbus, ACCESS_READ, ACCESS_WRITE, ACCESS_WRITE_BYTE, CLOCK_PRIORITY, CLOCK_VECTOR,
+        KW11L_CSR, KW11L_DONE, KW11L_IE,
         DL11_RBUF, DL11_RCSR, DL11_RCSR_DONE, DL11_RCSR_IE,
         DL11_TTO_PRIORITY, DL11_TTO_VECTOR, DL11_XBUF, DL11_XCSR, DVK2_KMD_BASE,
         INTERRUPT_PRIORITY_LEVEL, INTERRUPT_VECTOR, IOPAGE_BASE,
@@ -306,6 +351,7 @@ mod tests {
         let _ = take_clock_restart();
 
         assert_eq!(pending_interrupt(), None);
+        assert_eq!(iopageW(KW11L_IE as i32, KW11L_CSR, ACCESS_WRITE), 0);
         assert_eq!(
             iopageW(0o100, DVK2_KMD_BASE, ACCESS_WRITE),
             0
@@ -487,16 +533,14 @@ pub(crate) fn io_write_trace() -> (u32, u32, u16) {
 /// The platform must republish this level/vector to the CPU bridge after each
 /// instruction batch because the CPU-side bridge acknowledges one sample.
 pub(crate) fn pending_interrupt() -> Option<(u8, u16)> {
-    if CLOCK_IRQ_PENDING.load(Ordering::Acquire) {
-        return Some((CLOCK_PRIORITY, CLOCK_VECTOR));
-    }
     let bus = unsafe { &*core::ptr::addr_of!(EMBEDDED_QBUS) };
     bus.pending_interrupt()
 }
 
 /// Post one KW11L-compatible line-clock interrupt event.
 pub(crate) fn clock_tick() {
-    CLOCK_IRQ_PENDING.store(true, Ordering::Release);
+    let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
+    bus.clock_tick();
 }
 
 /// Consume a device-reset notification so the scheduler restarts the first
@@ -512,7 +556,8 @@ pub(crate) fn take_clock_restart() -> bool {
 #[unsafe(no_mangle)]
 pub extern "C" fn pdp11_embedded_interrupt_ack(vector: u16) {
     if vector == CLOCK_VECTOR {
-        CLOCK_IRQ_PENDING.store(false, Ordering::Release);
+        let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
+        bus.acknowledge_clock_interrupt();
     }
 }
 
@@ -523,7 +568,6 @@ static mut EMBEDDED_QBUS: Qbus = Qbus::dvk2();
 
 /// Reset the emulated KMD device before loading the boot image.
 pub(crate) fn reset_devices() {
-    CLOCK_IRQ_PENDING.store(false, Ordering::Release);
     CLOCK_RESTART_PENDING.store(true, Ordering::Release);
     let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
     bus.reset_devices();
