@@ -158,6 +158,7 @@ fn service_keyboard_input(terminal: &crate::dvk_terminal::Terminal) {
                 queue_console_byte(0x0F); // SI: select Latin N0.
             }
             crate::ps2_keyboard::KEY_PS => queue_console_byte(0x0A), // LF, not normalized to CR.
+            crate::ps2_keyboard::KEY_C1 => queue_console_byte(0x01), // С1: SOH.
             byte if byte <= 0xFF => {
                 let mut byte = byte as u8;
                 if RUSSIAN_MODE.load(core::sync::atomic::Ordering::Relaxed) != 0 {
@@ -170,7 +171,13 @@ fn service_keyboard_input(terminal: &crate::dvk_terminal::Terminal) {
                         _ => byte,
                     };
                 }
-                queue_console_byte(match byte { 0x0A => 0x0D, 0x08 => 0x7F, _ => byte });
+                if CTRL_DOWN.load(core::sync::atomic::Ordering::Relaxed) != 0 {
+                    // СУ clears bits 6 and 5 of the seven-bit character code.
+                    // This is the standard control-key mapping (ASCII & 0x1F).
+                    queue_console_byte(byte & 0x1F);
+                } else {
+                    queue_console_byte(match byte { 0x0A => 0x0D, 0x08 => 0x7F, _ => byte });
+                }
             }
             _ => {}
         }
