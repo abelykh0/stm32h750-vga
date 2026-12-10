@@ -251,6 +251,7 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
         }
 
         service_keyboard_input(terminal);
+        crate::dvk_qbus::service_console_input();
         if now.wrapping_sub(next_diag_update) as i32 >= 0 {
             write_cursor_diagnostic(4, terminal);
             next_diag_update = now.wrapping_add(48_000_000);
