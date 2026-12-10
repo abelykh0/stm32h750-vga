@@ -308,6 +308,7 @@ impl Terminal {
                 self.row = 0;
                 self.col = 0;
             } // Home
+            0x09 => self.col = (((self.col / 8) + 1) * 8).min(COLS - 1), // HT / TAB
             0x0B => self.erase_to_end_of_line(),
             0x0C => self.clear_and_home(),
             0x0E => self.koi7_russian = true,  // SO: select KOI-7 N1
