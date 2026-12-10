@@ -63,7 +63,6 @@ pub(crate) struct Qbus {
     tto_interrupt_enable: bool,
     tto_done: bool,
     rti_interrupt_enable: bool,
-    rti_done: bool,
     rti_data: u8,
     rti_read_count: u32,
     rti_last_read: u8,
@@ -98,7 +97,6 @@ impl Qbus {
             tto_interrupt_enable: false,
             tto_done: true,
             rti_interrupt_enable: false,
-            rti_done: false,
             rti_data: 0,
             rti_read_count: 0,
             rti_last_read: 0,
@@ -166,14 +164,19 @@ impl Qbus {
         }
         if (DL11_RCSR..=DL11_RCSR + 3).contains(&address) {
             return match ((address - DL11_RCSR) >> 1) & 1 {
-                0 => Some((if self.rti_done { DL11_RCSR_DONE } else { 0 })
+                0 => Some((if self.input_tail != self.input_head { DL11_RCSR_DONE } else { 0 })
                     | if self.rti_interrupt_enable { DL11_RCSR_IE } else { 0 }),
                 _ => {
-                    // tti_rd() clears DONE and the TTI request on every RBUF read.
+                    // Match the reference RT-11/XONIX terminal model: each RBUF
+                    // read consumes the next available key. If none is pending,
+                    // retain and return the previous holding-register byte.
+                    if self.input_tail != self.input_head {
+                        self.rti_data = self.input_queue[self.input_tail] & 0x7F;
+                        self.input_tail = (self.input_tail + 1) & INPUT_QUEUE_MASK;
+                    }
                     let value = u16::from(self.rti_data);
                     self.rti_read_count = self.rti_read_count.wrapping_add(1);
                     self.rti_last_read = self.rti_data;
-                    self.rti_done = false;
                     Some(value)
                 }
             };
@@ -278,7 +281,6 @@ impl Qbus {
         self.tto_interrupt_enable = false;
         self.tto_done = true;
         self.rti_interrupt_enable = false;
-        self.rti_done = false;
         self.rti_data = 0;
         self.rti_read_count = 0;
         self.rti_last_read = 0;
@@ -315,7 +317,7 @@ impl Qbus {
     pub(crate) const fn input_trace(&self) -> (u8, bool, bool, usize, u32, u8, [(u8, u16); 4]) {
         (
             self.rti_data,
-            self.rti_done,
+            self.input_head != self.input_tail,
             self.rti_interrupt_enable,
             self.input_head.wrapping_sub(self.input_tail) & INPUT_QUEUE_MASK,
             self.rti_read_count,
@@ -338,19 +340,6 @@ impl Qbus {
         if next != self.input_tail {
             self.input_queue[self.input_head] = byte;
             self.input_head = next;
-        }
-    }
-
-    /// Run one SIMH-style TTI keyboard poll.
-    ///
-    /// Original tti_svc() polls independently of DONE and overwrites the
-    /// holding register if another character arrives before RBUF is read.
-    /// The DVK terminal defaults to 7B input mode, which clears bit 7.
-    pub(crate) fn service_console_input(&mut self) {
-        if self.input_tail != self.input_head {
-            self.rti_data = self.input_queue[self.input_tail] & 0x7F;
-            self.input_tail = (self.input_tail + 1) & INPUT_QUEUE_MASK;
-            self.rti_done = true;
         }
     }
 
@@ -395,7 +384,7 @@ impl Qbus {
             Some((CLOCK_PRIORITY, CLOCK_VECTOR))
         } else if self.kmd.interrupt_requested() {
             Some((INTERRUPT_PRIORITY_LEVEL, INTERRUPT_VECTOR))
-        } else if self.rti_interrupt_enable && self.rti_done {
+        } else if self.rti_interrupt_enable && self.input_tail != self.input_head {
             Some((DL11_TTI_PRIORITY, DL11_TTI_VECTOR))
         } else if self.tto_interrupt_enable && self.tto_done {
             Some((DL11_TTO_PRIORITY, DL11_TTO_VECTOR))
@@ -551,7 +540,6 @@ mod tests {
         assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(0));
         assert!(bus.write(DL11_RCSR, DL11_RCSR_IE, ACCESS_WRITE));
         bus.queue_console_input(b'X');
-        bus.service_console_input();
         assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_DONE | DL11_RCSR_IE));
         assert_eq!(bus.pending_interrupt(), Some((4, 0o060)));
         assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'X' as u16));
@@ -565,7 +553,6 @@ mod tests {
 
         // Default SIMH TTI mode is 7B: input is masked to seven bits.
         bus.queue_console_input(0xC1);
-        bus.service_console_input();
         assert_eq!(
             bus.read(DL11_RCSR + 1, ACCESS_READ),
             Some(DL11_RCSR_DONE)
@@ -580,15 +567,19 @@ mod tests {
         assert!(bus.write(DL11_RCSR, DL11_RCSR_IE, ACCESS_WRITE_BYTE));
         assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_IE));
 
-        // The SIMH service polls regardless of DONE and replaces an unread byte.
+        // RCSR reports queued input; each RBUF read consumes exactly one key.
         bus.queue_console_input(b'X');
-        bus.service_console_input();
         bus.queue_console_input(b'Y');
-        bus.service_console_input();
         assert_eq!(
             bus.read(DL11_RCSR, ACCESS_READ),
             Some(DL11_RCSR_DONE | DL11_RCSR_IE)
         );
+        assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'X' as u16));
+        assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_DONE | DL11_RCSR_IE));
+        assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'Y' as u16));
+        assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_IE));
+
+        // With no queued key, RBUF retains the previous byte.
         assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'Y' as u16));
 
         // Writes to RBUF are legal no-ops in tti_wr().
@@ -626,12 +617,6 @@ pub(crate) fn service_foreground<M: KmdMemory, D: KmdDisk>(memory: &mut M, disks
 pub(crate) fn queue_console_input(byte: u8) {
     let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
     bus.queue_console_input(byte);
-}
-
-/// Service the DL11 receiver after the guest has consumed its previous byte.
-pub(crate) fn service_console_input() {
-    let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
-    bus.service_console_input();
 }
 
 /// Drain characters written to the emulated DL11 console transmitter.
