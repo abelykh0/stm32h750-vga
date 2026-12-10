@@ -215,6 +215,7 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
     let start_cycles = cortex_m::peripheral::DWT::cycle_count();
     let mut next_cpu_deadline = start_cycles;
     let mut next_clock_tick = start_cycles.wrapping_add(CLOCK_PERIOD_CYCLES);
+    let mut next_diag_update = start_cycles.wrapping_add(48_000_000); // 100 ms
     // SIMH's default TTI wait is zero, so keyboard polling follows tmr_poll,
     // synchronized to the 50-Hz line clock.
     let mut next_tti_poll = next_clock_tick;
@@ -258,6 +259,10 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
             crate::dvk_qbus::service_console_input();
             // tti_svc() schedules its next poll from the current service time.
             next_tti_poll = now.wrapping_add(CLOCK_PERIOD_CYCLES);
+        }
+        if now.wrapping_sub(next_diag_update) as i32 >= 0 {
+            write_cursor_diagnostic(4, terminal);
+            next_diag_update = now.wrapping_add(48_000_000);
         }
         crate::dvk_qbus::service_foreground(&mut memory, disks);
         crate::dvk_qbus::drain_console_output(terminal, cortex_m::peripheral::DWT::cycle_count());
