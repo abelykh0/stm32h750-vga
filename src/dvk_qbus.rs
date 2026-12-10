@@ -183,35 +183,24 @@ impl Qbus {
         if (DL11_RCSR..=DL11_RCSR + 3).contains(&address) {
             return match ((address - DL11_RCSR) >> 1) & 1 {
                 0 => {
-                    // The reference terminal presents queued input when the
-                    // guest polls RCSR. Keep the byte in RBUF until RBUF is read.
-                    if !self.rti_done && self.input_tail != self.input_head {
-                        self.rti_data = u16::from(self.input_queue[self.input_tail] & 0x7F);
-                        self.input_tail = (self.input_tail + 1) & INPUT_QUEUE_MASK;
-                        self.rti_done = true;
-                    }
-                    Some((if self.rti_done { DL11_RCSR_DONE } else { 0 })
-                        | if self.rti_interrupt_enable { DL11_RCSR_IE } else { 0 })
+                    // Match the reference terminal: RCSR is a readiness check.
+                    // It must not remove a byte; only an RBUF read consumes input.
+                    Some((if self.rti_done || self.input_tail != self.input_head {
+                        DL11_RCSR_DONE
+                    } else {
+                        0
+                    }) | if self.rti_interrupt_enable { DL11_RCSR_IE } else { 0 })
                 },
                 _ => {
-                    // The interrupt handler may read RBUF directly without
-                    // first polling RCSR. In that case, consume the oldest
-                    // queued byte here, exactly once.
-                    if !self.rti_done && self.input_tail != self.input_head {
+                    // RBUF consumes the oldest queued byte directly. This also
+                    // supports interrupt handlers that read RBUF without polling RCSR.
+                    if self.input_tail != self.input_head {
                         self.rti_data = u16::from(self.input_queue[self.input_tail] & 0x7F);
                         self.input_tail = (self.input_tail + 1) & INPUT_QUEUE_MASK;
-                        self.rti_done = true;
                     }
-                    // SIMH dlx_rd(): RBUF returns the holding register, then
-                    // clears receiver DONE and the independently latched IRQ.
                     let value = self.rti_data;
-                    self.rti_done = false;
-                    self.rti_interrupt_pending = false;
-                    // A following queued byte is a new receive event. It will
-                    // be transferred on the next guest RCSR poll.
-                    if self.rti_interrupt_enable && self.input_tail != self.input_head {
-                        self.rti_interrupt_pending = true;
-                    }
+                    self.rti_done = self.input_tail != self.input_head;
+                    self.rti_interrupt_pending = self.rti_done && self.rti_interrupt_enable;
                     self.rti_read_count = self.rti_read_count.wrapping_add(1);
                     self.rti_last_read = value as u8;
                     Some(value)
@@ -404,6 +393,7 @@ impl Qbus {
         if next != self.input_tail {
             self.input_queue[self.input_head] = byte;
             self.input_head = next;
+            self.rti_done = true;
             if self.rti_interrupt_enable {
                 self.rti_interrupt_pending = true;
             }
@@ -628,12 +618,12 @@ mod tests {
     fn matches_simh_tti_receiver_register_and_poll_semantics() {
         let mut bus = Qbus::dvk2();
 
-        // Reading RCSR presents the next queued character and sets DONE.
+        // RCSR polls readiness without consuming the queued character.
         bus.queue_console_input(0xC1);
         assert_eq!(bus.read(DL11_RCSR + 1, ACCESS_READ), Some(DL11_RCSR_DONE));
         assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_DONE));
 
-        // RBUF returns the holding register and clears DONE.
+        // Only RBUF consumes the byte and clears DONE when the queue is empty.
         assert_eq!(bus.read(DL11_RBUF + 1, ACCESS_READ), Some(b'A' as u16));
         assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(0));
 
@@ -643,7 +633,7 @@ mod tests {
         assert!(bus.write(DL11_RCSR, DL11_RCSR_IE, ACCESS_WRITE_BYTE));
         assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_IE));
 
-        // Two queued characters are presented and consumed independently by the guest.
+        // Two queued characters remain ready and are consumed independently by RBUF.
         bus.queue_console_input(b'X');
         bus.queue_console_input(b'Y');
         assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_DONE | DL11_RCSR_IE));
@@ -668,8 +658,8 @@ mod tests {
         bus.queue_console_input(b'B');
         assert_eq!(bus.pending_interrupt(), Some((4, 0o060)));
 
-        // RCSR presents the next queued character; it remains in RBUF until
-        // the guest reads RBUF. The following character cannot overwrite it.
+        // RCSR is a non-consuming readiness poll. RBUF removes one byte
+        // at a time, leaving the next queued byte ready for the following poll.
         assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_DONE | DL11_RCSR_IE));
         assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'A' as u16));
         assert_eq!(bus.pending_interrupt(), Some((4, 0o060)));
