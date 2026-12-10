@@ -201,11 +201,11 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
     // remain responsive. The guest CPU is paced independently of VGA refresh.
     const SLICE_INSTRUCTIONS: u32 = 16;
 
-    // A DVK-2 with the K1801VM1 is typically specified at about 500 kops/s.
-    // Use that documented throughput as the initial guest instruction-rate
-    // baseline. This is a uniform instruction-rate limiter, not yet a
-    // per-opcode/per-addressing-mode cycle-accurate timing model.
-    const CPU_INSTRUCTIONS_PER_SECOND: u32 = 500_000;
+    // Conservative temporary calibration: 100 kguest instructions/s.
+    // The earlier 500 k/s estimate was not verified against the actual DVK-2
+    // CPU variant and made timing-sensitive games run too quickly. This
+    // uniform rate is a calibration knob until per-instruction timing exists.
+    const CPU_INSTRUCTIONS_PER_SECOND: u32 = 100_000;
     const CPU_CYCLES_PER_INSTRUCTION: u32 = 480_000_000 / CPU_INSTRUCTIONS_PER_SECOND;
     const CPU_SLICE_CYCLES: u32 = SLICE_INSTRUCTIONS * CPU_CYCLES_PER_INSTRUCTION;
 
@@ -272,9 +272,9 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
             },
         }
 
-        // Limit sustained guest execution to the DVK-2 baseline throughput.
-        // Device/storage work consumes this same wall-clock budget. If the
-        // foreground falls behind, rebase rather than running catch-up bursts.
+        // Limit sustained guest execution to the conservative calibration
+        // rate above. Device/storage work consumes this same wall-clock budget.
+        // If the foreground falls behind, rebase rather than catch-up bursts.
         next_cpu_deadline = next_cpu_deadline.wrapping_add(CPU_SLICE_CYCLES);
         let mut pace_now = cortex_m::peripheral::DWT::cycle_count();
         while (pace_now.wrapping_sub(next_cpu_deadline) as i32) < 0 {
