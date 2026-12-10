@@ -68,6 +68,9 @@ pub(crate) struct Qbus {
     rti_last_read: u8,
     // Most recent DL11 RBUF reads: (byte, guest PC sampled at bus access).
     rti_read_trace: [(u8, u16); 4],
+    rti_csr_read_count: u32,
+    rti_csr_last_read: u16,
+    rti_csr_last_pc: u16,
     input_queue: [u8; 64],
     input_head: usize,
     input_tail: usize,
@@ -101,6 +104,9 @@ impl Qbus {
             rti_read_count: 0,
             rti_last_read: 0,
             rti_read_trace: [(0, 0); 4],
+            rti_csr_read_count: 0,
+            rti_csr_last_read: 0,
+            rti_csr_last_pc: 0,
             input_queue: [0; 64],
             input_head: 0,
             input_tail: 0,
@@ -284,6 +290,9 @@ impl Qbus {
         self.rti_read_count = 0;
         self.rti_last_read = 0;
         self.rti_read_trace = [(0, 0); 4];
+        self.rti_csr_read_count = 0;
+        self.rti_csr_last_read = 0;
+        self.rti_csr_last_pc = 0;
         self.clock_done = false;
         self.clock_interrupt_enable = false;
         self.clock_interrupt_pending = false;
@@ -313,7 +322,7 @@ impl Qbus {
     }
 
     /// Snapshot the DL11 receiver and input-queue state for the on-screen diagnostic.
-    pub(crate) const fn input_trace(&self) -> (u8, bool, bool, usize, u32, u8, [(u8, u16); 4]) {
+    pub(crate) const fn input_trace(&self) -> (u8, bool, bool, usize, u32, u8, [(u8, u16); 4], u32, u16, u16) {
         (
             self.rti_data,
             self.input_head != self.input_tail,
@@ -322,7 +331,17 @@ impl Qbus {
             self.rti_read_count,
             self.rti_last_read,
             self.rti_read_trace,
+            self.rti_csr_read_count,
+            self.rti_csr_last_read,
+            self.rti_csr_last_pc,
         )
+    }
+
+    /// Record the last DL11 RCSR read and the guest PC that issued it.
+    pub(crate) fn record_rcsr_pc(&mut self, value: u16, pc: u16) {
+        self.rti_csr_read_count = self.rti_csr_read_count.wrapping_add(1);
+        self.rti_csr_last_read = value;
+        self.rti_csr_last_pc = pc;
     }
 
     /// Attach the guest PC to the RBUF read just completed by the CPU core.
@@ -646,7 +665,7 @@ pub(crate) fn io_write_trace() -> (u32, u32, u16) {
 }
 
 /// Return (RBUF data, DONE, IE, queued bytes, RBUF read count, last RBUF byte).
-pub(crate) fn input_trace() -> (u8, bool, bool, usize, u32, u8, [(u8, u16); 4]) {
+pub(crate) fn input_trace() -> (u8, bool, bool, usize, u32, u8, [(u8, u16); 4], u32, u16, u16) {
     let bus = unsafe { &*core::ptr::addr_of!(EMBEDDED_QBUS) };
     bus.input_trace()
 }
@@ -707,14 +726,16 @@ pub extern "C" fn iopageR(data: *mut i32, address: u32, access: i32) -> i32 {
     }
 
     let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
-    let is_rbuf = (DL11_RCSR..=DL11_RCSR + 3).contains(&address)
-        && (((address - DL11_RCSR) >> 1) & 1) != 0;
-    let pc = if is_rbuf { crate::dvk_cpu::program_counter() } else { 0 };
+    let is_dl11_rx = (DL11_RCSR..=DL11_RCSR + 3).contains(&address);
+    let is_rbuf = is_dl11_rx && (((address - DL11_RCSR) >> 1) & 1) != 0;
+    let pc = if is_dl11_rx { crate::dvk_cpu::program_counter() } else { 0 };
     let Some(value) = bus.read(address, access) else {
         return SCPE_NXM;
     };
     if is_rbuf {
         bus.record_rbuf_pc(pc);
+    } else if is_dl11_rx {
+        bus.record_rcsr_pc(value, pc);
     }
 
     unsafe { core::ptr::write(data, i32::from(value)) };
