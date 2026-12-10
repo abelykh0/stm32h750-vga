@@ -324,7 +324,7 @@ impl Qbus {
         }
 
         // Complete the serial frame after 10 bit times from the XBUF write.
-        if !self.tx_deadline_active || (now.wrapping_sub(self.tx_deadline) as i32) < 0 {
+        if !self.transmit_frame_complete(now) {
             return;
         }
 
@@ -333,6 +333,11 @@ impl Qbus {
         terminal.write_byte(byte);
         self.tx_deadline_active = false;
         self.tto_done = true;
+    }
+
+    #[inline]
+    fn transmit_frame_complete(&self, now: u32) -> bool {
+        self.tx_deadline_active && (now.wrapping_sub(self.tx_deadline) as i32) >= 0
     }
 
 /// Return the highest-priority pending clock, KMD or DL11 interrupt.
@@ -481,6 +486,15 @@ mod tests {
         assert_eq!(bus.read(DL11_XCSR, ACCESS_READ), Some(0o100));
         assert_eq!(bus.console_queue[bus.console_tail], b'A');
         assert_eq!(bus.console_head, (bus.console_tail + 1) & CONSOLE_QUEUE_MASK);
+    }
+
+    #[test]
+    fn dl11_transmit_frame_takes_ten_bit_times_at_configured_baud() {
+        let mut bus = Qbus::dvk2();
+        assert!(bus.write_at(DL11_XBUF, b'X' as u16, ACCESS_WRITE, 100));
+        assert_eq!(bus.read(DL11_XCSR, ACCESS_READ), Some(0));
+        assert!(!bus.transmit_frame_complete(500_099));
+        assert!(bus.transmit_frame_complete(500_100));
     }
 
     #[test]
@@ -670,7 +684,11 @@ pub extern "C" fn iopageR(data: *mut i32, address: u32, access: i32) -> i32 {
 pub extern "C" fn iopageW(data: i32, address: u32, access: i32) -> i32 {
     let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
     bus.record_io_write(address, data as u16);
-    let now = cortex_m::peripheral::DWT::cycle_count();
+    let now = if address == DL11_XBUF {
+        cortex_m::peripheral::DWT::cycle_count()
+    } else {
+        0
+    };
     if bus.write_at(address, data as u16, access, now) {
         SCPE_OK
     } else {
