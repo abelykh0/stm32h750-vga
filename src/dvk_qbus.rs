@@ -199,8 +199,7 @@ impl Qbus {
                     let value = self.rti_data;
                     self.rti_done = false;
                     self.rti_interrupt_pending = false;
-                    // SIMH tti_rd() schedules the next input service after RBUF is consumed.
-                    self.rti_poll_requested = true;
+                    // The next character is delivered by the regular 60-Hz TTI poll.
                     self.rti_read_count = self.rti_read_count.wrapping_add(1);
                     self.rti_last_read = value as u8;
                     Some(value)
