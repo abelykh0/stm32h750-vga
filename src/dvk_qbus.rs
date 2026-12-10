@@ -239,7 +239,7 @@ impl Qbus {
                     if address & 1 == 0 {
                         if value & DL11_RCSR_IE == 0 {
                             self.rti_interrupt_pending = false;
-                        } else if self.rti_done {
+                        } else if self.rti_done && !self.rti_interrupt_enable {
                             self.rti_interrupt_pending = true;
                         }
                         self.rti_interrupt_enable = (value & DL11_RCSR_IE) != 0;
@@ -599,51 +599,80 @@ mod tests {
         assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(0));
         assert!(bus.write(DL11_RCSR, DL11_RCSR_IE, ACCESS_WRITE));
         bus.queue_console_input(b'X');
+        bus.service_console_input();
         assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_DONE | DL11_RCSR_IE));
         assert_eq!(bus.pending_interrupt(), Some((4, 0o060)));
+        bus.acknowledge_tti_interrupt();
+        assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_DONE | DL11_RCSR_IE));
+        assert_eq!(bus.pending_interrupt(), None);
         assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'X' as u16));
         assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_IE));
-        assert_eq!(bus.pending_interrupt(), None);
     }
 
     #[test]
     fn matches_simh_tti_receiver_register_and_poll_semantics() {
         let mut bus = Qbus::dvk2();
 
-        // Default SIMH TTI mode is 7B: input is masked to seven bits.
+        // A polled character sets DONE; reading RCSR has no side effect.
         bus.queue_console_input(0xC1);
-        assert_eq!(
-            bus.read(DL11_RCSR + 1, ACCESS_READ),
-            Some(DL11_RCSR_DONE)
-        );
-        // Odd-byte alias of RBUF returns the full register and clears DONE.
+        bus.service_console_input();
+        assert_eq!(bus.read(DL11_RCSR + 1, ACCESS_READ), Some(DL11_RCSR_DONE));
+        assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_DONE));
+
+        // RBUF returns the holding register and clears DONE.
         assert_eq!(bus.read(DL11_RBUF + 1, ACCESS_READ), Some(b'A' as u16));
         assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(0));
 
-        // Odd CSR writes are ignored; even CSR writes only change IE.
+        // Odd CSR writes are ignored; even writes change IE.
         assert!(bus.write(DL11_RCSR + 1, DL11_RCSR_IE, ACCESS_WRITE_BYTE));
         assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(0));
         assert!(bus.write(DL11_RCSR, DL11_RCSR_IE, ACCESS_WRITE_BYTE));
         assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_IE));
 
-        // RCSR reports queued input; each RBUF read consumes exactly one key.
+        // Two characters are delivered as separate poll events and consumed
+        // independently by the guest.
         bus.queue_console_input(b'X');
         bus.queue_console_input(b'Y');
-        assert_eq!(
-            bus.read(DL11_RCSR, ACCESS_READ),
-            Some(DL11_RCSR_DONE | DL11_RCSR_IE)
-        );
+        bus.service_console_input();
+        assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_DONE | DL11_RCSR_IE));
         assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'X' as u16));
+        bus.service_console_input();
         assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_DONE | DL11_RCSR_IE));
         assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'Y' as u16));
         assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_IE));
 
-        // With no queued key, RBUF retains the previous byte.
+        // An empty RBUF read retains the previous holding-register value.
         assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'Y' as u16));
 
-        // Writes to RBUF are legal no-ops in tti_wr().
+        // RBUF writes are accepted no-ops.
         assert!(bus.write(DL11_RBUF, 0x1234, ACCESS_WRITE));
         assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'Y' as u16));
+    }
+
+    #[test]
+    fn dl11_receiver_overrun_and_interrupt_ack_match_simh() {
+        let mut bus = Qbus::dvk2();
+        bus.write(DL11_RCSR, DL11_RCSR_IE, ACCESS_WRITE);
+        bus.queue_console_input(b'A');
+        bus.service_console_input();
+        assert_eq!(bus.pending_interrupt(), Some((4, 0o060)));
+
+        // A second arrival before RBUF is read overwrites the byte and sets
+        // SIMH's ERR|OVR bits. Acknowledge clears IRQ but leaves DONE set.
+        bus.queue_console_input(b'B');
+        bus.service_console_input();
+        assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(0o140000 | b'B' as u16));
+        bus.acknowledge_tti_interrupt();
+        assert_eq!(bus.pending_interrupt(), None);
+        assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_IE));
+
+        // Enabling IE after a byte is already ready requests an interrupt.
+        bus.write(DL11_RCSR, 0, ACCESS_WRITE);
+        bus.queue_console_input(b'C');
+        bus.service_console_input();
+        assert_eq!(bus.pending_interrupt(), None);
+        bus.write(DL11_RCSR, DL11_RCSR_IE, ACCESS_WRITE);
+        assert_eq!(bus.pending_interrupt(), Some((4, 0o060)));
     }
 
     #[test]
@@ -676,6 +705,12 @@ pub(crate) fn service_foreground<M: KmdMemory, D: KmdDisk>(memory: &mut M, disks
 pub(crate) fn queue_console_input(byte: u8) {
     let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
     bus.queue_console_input(byte);
+}
+
+/// Deliver one staged keyboard byte to the guest DL11 receiver per poll iteration.
+pub(crate) fn service_console_input() {
+    let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
+    bus.service_console_input();
 }
 
 /// Drain characters written to the emulated DL11 console transmitter.
