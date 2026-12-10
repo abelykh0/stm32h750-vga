@@ -374,6 +374,43 @@ mod tests {
     }
 
     #[test]
+    fn models_kw11l_clock_status_and_interrupt_enable() {
+        let mut bus = Qbus::dvk2();
+        assert_eq!(bus.read(KW11L_CSR, ACCESS_READ), Some(0));
+
+        // A tick sets CLOCK, but does not interrupt while IE is clear.
+        bus.clock_tick();
+        assert_eq!(bus.pending_interrupt(), None);
+        assert_eq!(bus.read(KW11L_CSR, ACCESS_READ), Some(KW11L_DONE));
+
+        // Enabling IE takes effect on the next line-clock edge.
+        assert!(bus.write(KW11L_CSR, KW11L_IE, ACCESS_WRITE));
+        assert_eq!(bus.read(KW11L_CSR, ACCESS_READ), Some(KW11L_IE));
+        bus.clock_tick();
+        assert_eq!(bus.pending_interrupt(), Some((CLOCK_PRIORITY, CLOCK_VECTOR)));
+        assert_eq!(
+            bus.read(KW11L_CSR, ACCESS_READ),
+            Some(KW11L_DONE | KW11L_IE)
+        );
+        assert_eq!(bus.pending_interrupt(), None);
+
+        // Interrupt acknowledge clears the request, not the CLOCK status bit.
+        bus.clock_tick();
+        bus.acknowledge_clock_interrupt();
+        assert_eq!(bus.pending_interrupt(), None);
+        assert_eq!(
+            bus.read(KW11L_CSR, ACCESS_READ),
+            Some(KW11L_DONE | KW11L_IE)
+        );
+
+        // Disabling IE suppresses subsequent clock interrupts.
+        assert!(bus.write(KW11L_CSR, 0, ACCESS_WRITE));
+        bus.clock_tick();
+        assert_eq!(bus.pending_interrupt(), None);
+        assert_eq!(bus.read(KW11L_CSR, ACCESS_READ), Some(KW11L_DONE));
+    }
+
+    #[test]
     fn validates_configured_register_window() {
         assert!(Qbus::new(IOPAGE_BASE).is_some());
         assert!(Qbus::new(IOPAGE_BASE + 1).is_none());
@@ -537,7 +574,7 @@ pub(crate) fn pending_interrupt() -> Option<(u8, u16)> {
     bus.pending_interrupt()
 }
 
-/// Post one KW11L-compatible line-clock interrupt event.
+/// Post one 50-Hz KW11-L line-clock edge.
 pub(crate) fn clock_tick() {
     let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
     bus.clock_tick();
@@ -550,8 +587,8 @@ pub(crate) fn take_clock_restart() -> bool {
 }
 
 /// The CPU bridge calls this when it accepts an interrupt vector. Clock events
-/// are edge-like in this port: acknowledge the current event; the next 60-Hz
-/// service event will post another one. Level-sensitive KMD/DL11 state remains
+/// are edge-like: acknowledge the current interrupt request; the CLOCK status
+/// bit remains set until software reads LKS. Level-sensitive KMD/DL11 state remains
 /// authoritative and is republished by the foreground loop.
 #[unsafe(no_mangle)]
 pub extern "C" fn pdp11_embedded_interrupt_ack(vector: u16) {
@@ -566,7 +603,7 @@ const SCPE_NXM: i32 = 64;
 
 static mut EMBEDDED_QBUS: Qbus = Qbus::dvk2();
 
-/// Reset the emulated KMD device before loading the boot image.
+/// Reset the emulated devices before loading the boot image.
 pub(crate) fn reset_devices() {
     CLOCK_RESTART_PENDING.store(true, Ordering::Release);
     let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
@@ -611,7 +648,6 @@ pub extern "C" fn iopageW(data: i32, address: u32, access: i32) -> i32 {
 /// instruction's foreground execution context, never from an interrupt.
 #[unsafe(no_mangle)]
 pub extern "C" fn pdp11_embedded_reset_devices() {
-    CLOCK_IRQ_PENDING.store(false, Ordering::Release);
     CLOCK_RESTART_PENDING.store(true, Ordering::Release);
     let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
     bus.reset_devices();
