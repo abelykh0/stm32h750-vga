@@ -15,7 +15,6 @@ pub(crate) const KEY_LEFT: u16 = 0x102;
 pub(crate) const KEY_RIGHT: u16 = 0x103;
 pub(crate) const KEY_ENTER: u16 = 0x104;
 pub(crate) const KEY_ESCAPE: u16 = 0x105;
-pub(crate) const KEY_RUS_LAT: u16 = 0x106;
 pub(crate) const KEY_STOP: u16 = 0x107;
 pub(crate) const KEY_AR2: u16 = 0x108;
 pub(crate) const KEY_AR1: u16 = 0x109;
@@ -207,7 +206,7 @@ fn handle_scan_code(code: u8) {
             0x6B => Some(KEY_LEFT),
             0x74 => Some(KEY_RIGHT),
             0x1F => Some(KEY_RUS), // Left GUI / Left Windows
-            0x2F => Some(KEY_LAT), // Application / Menu key
+            0x2F => Some(KEY_LAT), // Right-side Application / Menu key (ЛАТ)
             _ => None,
         };
         if !released {
