@@ -1,7 +1,7 @@
 //! KMD floppy-controller register model.
 //!
 //! Register writes only queue work. Call `service` from the foreground after
-//! the CPU instruction batch; it performs FatFs/SDMMC reads and DMA then.
+//! the CPU instruction batch; it performs FatFs/SDMMC reads, writes, and DMA then.
 //! No SD-card access occurs in an interrupt handler or register accessor.
 
 
@@ -351,7 +351,7 @@ fn chs_to_lba(cylinder: u32, head: u32, sector: u32) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
-    use super::chs_to_lba;
+    use super::*;
 
     #[test]
     fn chs_maps_first_and_last_sectors() {
@@ -426,11 +426,11 @@ mod tests {
 
     fn write_test_command() -> (TestMemory, PendingCommand) {
         let mut memory = TestMemory { bytes: [0; 1024] };
-        // Parameter block: unit 0, DMA address 02000, CHS 0/0/1, one word.
-        memory.bytes[2..4].copy_from_slice(&0o2000u16.to_le_bytes());
+        // Parameter block: unit 0, DMA address 01000, CHS 0/0/1, one word.
+        memory.bytes[2..4].copy_from_slice(&0o1000u16.to_le_bytes());
         memory.bytes[4..6].copy_from_slice(&1u16.to_le_bytes());
         memory.bytes[6..8].copy_from_slice(&1u16.to_le_bytes());
-        memory.bytes[0o2000 as usize..0o2002 as usize].copy_from_slice(&[0x34, 0x12]);
+        memory.bytes[0o1000 as usize..0o1002 as usize].copy_from_slice(&[0x34, 0x12]);
         let command = PendingCommand {
             control: CR_CMD_WRITE,
             parameter_address: 0,
