@@ -98,6 +98,7 @@ fn service_keyboard_input(terminal: &crate::dvk_terminal::Terminal) {
             continue;
         }
         if key == crate::ps2_keyboard::KEY_AR1 {
+            AR2_PENDING.store(0, core::sync::atomic::Ordering::Relaxed);
             queue_console_byte(0x10);
             continue;
         }
