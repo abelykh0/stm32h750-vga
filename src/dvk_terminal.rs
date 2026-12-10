@@ -91,6 +91,7 @@ impl Terminal {
         };
         terminal.draw_frame();
         terminal.clear_and_home();
+        terminal.draw_keyboard_legend();
         terminal.update_cursor_overlay();
         terminal
     }
@@ -467,6 +468,35 @@ impl Terminal {
     }
 
     /// Draw a centered 80x24 terminal window with a one-cell pseudo-graphic border.
+    /// Keep a compact physical-key mapping outside the guest's 80x24 viewport.
+    /// The right margin is reserved for host controls and is never touched by
+    /// terminal scrolling or guest erase commands.
+    fn draw_keyboard_legend(&self) {
+        const LINES: [&[u8]; 9] = [
+            b"KEY MAP",
+            b"",
+            b"RUS   Left Win",
+            b"LAT   Menu",
+            b"PS    F10",
+            b"AR1   F3",
+            b"AR2   Alt",
+            b"STOP  F12",
+            b"TAB   Tab",
+        ];
+        let column = LEFT + COLS + 4;
+        let first_row = TOP + 3;
+        for (line, bytes) in LINES.iter().enumerate() {
+            for (offset, byte) in bytes.iter().copied().enumerate() {
+                text::set_cell(
+                    (first_row + line) * TEXT_COLUMNS + column + offset,
+                    byte,
+                    if line == 0 { GREEN_BRIGHT } else { GREEN_DIM },
+                    BG,
+                );
+            }
+        }
+    }
+
     fn draw_frame(&self) {
         let right = LEFT + COLS + 1;
         let bottom = TOP + ROWS + 1;
