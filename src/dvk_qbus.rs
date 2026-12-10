@@ -182,14 +182,28 @@ impl Qbus {
         }
         if (DL11_RCSR..=DL11_RCSR + 3).contains(&address) {
             return match ((address - DL11_RCSR) >> 1) & 1 {
-                0 => Some((if self.rti_done { DL11_RCSR_DONE } else { 0 })
-                    | if self.rti_interrupt_enable { DL11_RCSR_IE } else { 0 }),
+                0 => {
+                    // The reference terminal presents queued input when the
+                    // guest polls RCSR. Keep the byte in RBUF until RBUF is read.
+                    if !self.rti_done && self.input_tail != self.input_head {
+                        self.rti_data = u16::from(self.input_queue[self.input_tail] & 0x7F);
+                        self.input_tail = (self.input_tail + 1) & INPUT_QUEUE_MASK;
+                        self.rti_done = true;
+                    }
+                    Some((if self.rti_done { DL11_RCSR_DONE } else { 0 })
+                        | if self.rti_interrupt_enable { DL11_RCSR_IE } else { 0 })
+                },
                 _ => {
                     // SIMH dlx_rd(): RBUF returns the holding register, then
                     // clears receiver DONE and the independently latched IRQ.
                     let value = self.rti_data;
                     self.rti_done = false;
                     self.rti_interrupt_pending = false;
+                    // A following queued byte is a new receive event. It will
+                    // be transferred on the next guest RCSR poll.
+                    if self.rti_interrupt_enable && self.input_tail != self.input_head {
+                        self.rti_interrupt_pending = true;
+                    }
                     self.rti_read_count = self.rti_read_count.wrapping_add(1);
                     self.rti_last_read = value as u8;
                     Some(value)
@@ -241,7 +255,9 @@ impl Qbus {
                     if address & 1 == 0 {
                         if value & DL11_RCSR_IE == 0 {
                             self.rti_interrupt_pending = false;
-                        } else if self.rti_done && !self.rti_interrupt_enable {
+                        } else if !self.rti_interrupt_enable
+                            && (self.rti_done || self.input_tail != self.input_head)
+                        {
                             self.rti_interrupt_pending = true;
                         }
                         self.rti_interrupt_enable = (value & DL11_RCSR_IE) != 0;
@@ -381,21 +397,9 @@ impl Qbus {
         if next != self.input_tail {
             self.input_queue[self.input_head] = byte;
             self.input_head = next;
-        }
-    }
-
-    /// Model one character arrival from SIMH's periodic dli_svc() poll.
-    /// A new byte while DONE is set overwrites RBUF and sets ERR|OVR.
-    pub(crate) fn service_console_input(&mut self) {
-        if self.input_tail == self.input_head {
-            return;
-        }
-        let byte = self.input_queue[self.input_tail] & 0x7F;
-        self.input_tail = (self.input_tail + 1) & INPUT_QUEUE_MASK;
-        self.rti_data = u16::from(byte) | if self.rti_done { 0o140000 } else { 0 };
-        self.rti_done = true;
-        if self.rti_interrupt_enable {
-            self.rti_interrupt_pending = true;
+            if self.rti_interrupt_enable {
+                self.rti_interrupt_pending = true;
+            }
         }
     }
 
