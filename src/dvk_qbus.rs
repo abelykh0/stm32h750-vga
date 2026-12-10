@@ -188,6 +188,10 @@ impl Qbus {
     /// decodes with address bit 1 and ignores access width. CSR writes through
     /// the odd byte address are no-ops; writes to RBUF are accepted and ignored.
     pub(crate) fn write(&mut self, address: u32, value: u16, access: i32) -> bool {
+        self.write_at(address, value, access, 0)
+    }
+
+    fn write_at(&mut self, address: u32, value: u16, access: i32, now: u32) -> bool {
         if (KW11L_CSR..=KW11L_CSR + 1).contains(&address) {
             // Only bit 6 is writable. The odd byte lane does not contain it.
             if address & 1 == 0 && (access == ACCESS_WRITE || access == ACCESS_WRITE_BYTE) {
@@ -222,7 +226,8 @@ impl Qbus {
                     self.console_head = next;
                     self.console_writes = self.console_writes.wrapping_add(1);
                     self.tto_done = false;
-                    self.tx_deadline_active = false;
+                    self.tx_deadline = now.wrapping_add(DL11_TX_CHARACTER_CYCLES);
+                    self.tx_deadline_active = true;
                 }
             }
             return true;
@@ -318,15 +323,8 @@ impl Qbus {
             return;
         }
 
-        // Start the serial frame when foreground service first observes the
-        // holding register. Subsequent calls complete it after 10 bit times.
-        if !self.tx_deadline_active {
-            self.tx_deadline = now.wrapping_add(DL11_TX_CHARACTER_CYCLES);
-            self.tx_deadline_active = true;
-            return;
-        }
-
-        if (now.wrapping_sub(self.tx_deadline) as i32) < 0 {
+        // Complete the serial frame after 10 bit times from the XBUF write.
+        if !self.tx_deadline_active || (now.wrapping_sub(self.tx_deadline) as i32) < 0 {
             return;
         }
 
@@ -672,7 +670,8 @@ pub extern "C" fn iopageR(data: *mut i32, address: u32, access: i32) -> i32 {
 pub extern "C" fn iopageW(data: i32, address: u32, access: i32) -> i32 {
     let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
     bus.record_io_write(address, data as u16);
-    if bus.write(address, data as u16, access) {
+    let now = cortex_m::peripheral::DWT::cycle_count();
+    if bus.write_at(address, data as u16, access, now) {
         SCPE_OK
     } else {
         SCPE_NXM
