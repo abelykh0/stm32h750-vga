@@ -451,7 +451,9 @@ impl Qbus {
             Some((CLOCK_PRIORITY, CLOCK_VECTOR))
         } else if self.kmd.interrupt_requested() {
             Some((INTERRUPT_PRIORITY_LEVEL, INTERRUPT_VECTOR))
-        } else if self.rti_interrupt_pending {
+        } else if self.rti_interrupt_enable && (self.rti_done || self.input_tail != self.input_head) {
+            // Match the reference terminal's level-sensitive TTI request:
+            // acknowledge must not suppress it before the guest consumes RBUF.
             Some((DL11_TTI_PRIORITY, DL11_TTI_VECTOR))
         } else if self.tto_interrupt_enable && self.tto_done {
             Some((DL11_TTO_PRIORITY, DL11_TTO_VECTOR))
@@ -616,7 +618,8 @@ mod tests {
         assert_eq!(bus.pending_interrupt(), Some((4, 0o060)));
         bus.acknowledge_tti_interrupt();
         assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_DONE | DL11_RCSR_IE));
-        assert_eq!(bus.pending_interrupt(), None);
+        // The request remains asserted until the guest consumes the byte.
+        assert_eq!(bus.pending_interrupt(), Some((4, 0o060)));
         assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'X' as u16));
         assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_IE));
     }
