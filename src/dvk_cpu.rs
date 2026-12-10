@@ -9,6 +9,8 @@ static LAST_CONSOLE_BYTE: core::sync::atomic::AtomicU8 = core::sync::atomic::Ato
 static ETX_INPUT_COUNT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 // KOI-7 N0/N1 character-set selection, controlled by the RUS/LAT key.
 static RUSSIAN_MODE: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
+// Alt/AR2 is a prefix key: apply it to the next translated terminal key.
+static AR2_PENDING: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
 
 unsafe extern "C" {
     fn cpu_reset(device: *mut core::ffi::c_void) -> i32;
@@ -91,6 +93,29 @@ fn service_keyboard_input(terminal: &crate::dvk_terminal::Terminal) {
     // translates completed key events and forwards bytes to the guest DL11.
     while let Some(key) = crate::ps2_keyboard::take_key_event() {
         LAST_KEY_EVENT.store(key, core::sync::atomic::Ordering::Relaxed);
+        if key == crate::ps2_keyboard::KEY_AR2 {
+            AR2_PENDING.store(1, core::sync::atomic::Ordering::Relaxed);
+            continue;
+        }
+        if key == crate::ps2_keyboard::KEY_AR1 {
+            queue_console_byte(0x10);
+            continue;
+        }
+        if AR2_PENDING.swap(0, core::sync::atomic::Ordering::Relaxed) != 0 {
+            let command = match key {
+                crate::ps2_keyboard::KEY_UP => Some(b'A'),
+                crate::ps2_keyboard::KEY_DOWN => Some(b'B'),
+                crate::ps2_keyboard::KEY_RIGHT => Some(b'C'),
+                crate::ps2_keyboard::KEY_LEFT => Some(b'D'),
+                byte if byte <= 0xFF => Some(byte as u8),
+                _ => None,
+            };
+            if let Some(command) = command {
+                queue_console_byte(0x11);
+                queue_console_byte(command);
+                continue;
+            }
+        }
         match key {
             crate::ps2_keyboard::KEY_UP => {
                 if terminal.is_native_15ie() {
