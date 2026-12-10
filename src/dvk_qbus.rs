@@ -30,7 +30,8 @@ const DL11_XCSR_IE: u16 = 0o000100;
 /// Read-only DL11 serial line rate shown in the terminal's right margin.
 pub(crate) const TERMINAL_BAUD_RATE: u32 = 9_600;
 /// 10 bits per asynchronous character (start + 8 data + stop) at 480 MHz DWT.
-const DL11_TX_CHARACTER_CYCLES: u32 = (480_000_000 * 10) / TERMINAL_BAUD_RATE;
+const DL11_TX_CHARACTER_CYCLES: u32 =
+    ((480_000_000u64 * 10) / TERMINAL_BAUD_RATE as u64) as u32;
 const DL11_RCSR_DONE: u16 = 0o000200;
 const DL11_RCSR_IE: u16 = 0o000100;
 const DL11_TTO_PRIORITY: u8 = 4;
@@ -122,6 +123,8 @@ impl Qbus {
             console_head: 0,
             console_tail: 0,
             console_writes: 0,
+            tx_deadline: 0,
+            tx_deadline_active: false,
             tto_interrupt_enable: false,
             tto_done: true,
             rti_interrupt_enable: false,
