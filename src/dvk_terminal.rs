@@ -19,7 +19,6 @@ const BORDER_FG: u16 = GREEN_NORMAL;
 const CURSOR_HOLDOFF_FRAMES: u32 = 10; // 10 frames at 60 Hz ~= 167 ms
 const CURSOR_PHASE_FRAMES: u32 = 10; // 10 visible + 10 hidden frames ~= 333 ms per cycle
 // Read-only emulated terminal line-speed setting, displayed in the right margin.
-const TERMINAL_BAUD_RATE: u32 = 9_600;
 
 // The font's private box-drawing slots: horizontal, vertical, and four corners.
 const HORIZONTAL: u8 = 0x01;
@@ -555,7 +554,7 @@ impl Terminal {
             );
         }
         let mut divisor = 1000;
-        let mut value = TERMINAL_BAUD_RATE;
+        let mut value = crate::dvk_qbus::TERMINAL_BAUD_RATE;
         let mut offset = baud_label.len() + 1;
         while divisor != 0 {
             let digit = ((value / divisor) % 10) as u8;
