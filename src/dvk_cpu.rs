@@ -260,7 +260,7 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
             next_tti_poll = now.wrapping_add(CLOCK_PERIOD_CYCLES);
         }
         crate::dvk_qbus::service_foreground(&mut memory, disks);
-        crate::dvk_qbus::drain_console_output(terminal);
+        crate::dvk_qbus::drain_console_output(terminal, cortex_m::peripheral::DWT::cycle_count());
         terminal.poll();
 
         match crate::dvk_qbus::pending_interrupt() {
