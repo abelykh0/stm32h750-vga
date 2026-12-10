@@ -222,13 +222,15 @@ impl Qbus {
         if address == DL11_XBUF {
             let next = (self.console_head + 1) & CONSOLE_QUEUE_MASK;
             if next != self.console_tail {
-                // The DL11 has one transmit holding register, not a deep FIFO.
-                // Ignore writes while busy; software is expected to wait for DONE.
-                if self.tto_done {
-                    self.console_queue[self.console_head] = value as u8;
-                    self.console_head = next;
-                    self.console_writes = self.console_writes.wrapping_add(1);
-                    self.tto_done = false;
+                // Preserve every guest output byte in the software queue. Some
+                // guest console routines write the next byte without polling DONE;
+                // dropping those writes corrupts otherwise valid text output.
+                let was_empty = self.console_head == self.console_tail;
+                self.console_queue[self.console_head] = value as u8;
+                self.console_head = next;
+                self.console_writes = self.console_writes.wrapping_add(1);
+                self.tto_done = false;
+                if was_empty {
                     self.tx_deadline = now.wrapping_add(DL11_TX_CHARACTER_CYCLES);
                     self.tx_deadline_active = true;
                 }
@@ -334,8 +336,14 @@ impl Qbus {
         let byte = self.console_queue[self.console_tail];
         self.console_tail = (self.console_tail + 1) & CONSOLE_QUEUE_MASK;
         terminal.write_byte(byte);
-        self.tx_deadline_active = false;
-        self.tto_done = true;
+        if self.console_tail == self.console_head {
+            self.tx_deadline_active = false;
+            self.tto_done = true;
+        } else {
+            // Keep the serial cadence continuous across queued characters.
+            self.tx_deadline = self.tx_deadline.wrapping_add(DL11_TX_CHARACTER_CYCLES);
+            self.tx_deadline_active = true;
+        }
     }
 
     #[inline]
@@ -484,11 +492,12 @@ mod tests {
         assert!(bus.write(DL11_XBUF, b'A' as u16, ACCESS_WRITE));
         assert_eq!(bus.read(DL11_XCSR, ACCESS_READ), Some(0o100));
         assert_eq!(bus.pending_interrupt(), None);
-        // A single DL11 holding register cannot accept another byte while busy.
+        // Back-to-back guest writes must be retained rather than lost.
         assert!(bus.write(DL11_XBUF, b'B' as u16, ACCESS_WRITE));
         assert_eq!(bus.read(DL11_XCSR, ACCESS_READ), Some(0o100));
         assert_eq!(bus.console_queue[bus.console_tail], b'A');
-        assert_eq!(bus.console_head, (bus.console_tail + 1) & CONSOLE_QUEUE_MASK);
+        assert_eq!(bus.console_queue[(bus.console_tail + 1) & CONSOLE_QUEUE_MASK], b'B');
+        assert_eq!(bus.console_head, (bus.console_tail + 2) & CONSOLE_QUEUE_MASK);
     }
 
     #[test]
