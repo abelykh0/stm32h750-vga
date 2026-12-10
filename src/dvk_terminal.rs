@@ -475,18 +475,18 @@ impl Terminal {
         // CP1251 labels keep the host-key hints in the terminal's Cyrillic font.
         // A dash means that the corresponding physical terminal key is not emulated.
         const LINES: [&[u8]; 12] = [
-            b"\\xCA\\xCB\\xC0\\xC2\\xC8\\xD8\\xC8",
+            b"\xCA\xCB\xC0\xC2\xC8\xD8\xC8",
             b"",
-            b"\\xD0\\xD3\\xD1  Left Win",
-            b"\\xCB\\xC0\\xD2  Menu",
-            b"\\xCF\\xD1   F10",
-            b"\\xC0\\xD0\\x31  F3",
-            b"\\xC0\\xD0\\x32  Alt",
-            b"\\xDD\\xD1\\xCA  Esc",
-            b"\\xD1\\xD2\\xCE\\xCF  F12",
-            b"\\xC3\\xD2   Tab",
-            b"\\xD1\\x31   -",
-            b"\\xD1\\xD3  -",
+            b"\xD0\xD3\xD1  Left Win",
+            b"\xCB\xC0\xD2  Menu",
+            b"\xCF\xD1   F10",
+            b"\xC0\xD0\x31  F3",
+            b"\xC0\xD0\x32  Alt",
+            b"\xDD\xD1\xCA  Esc",
+            b"\xD1\xD2\xCE\xCF  F12",
+            b"\xC3\xD2   Tab",
+            b"\xD1\x31  F4",
+            b"\xD1\xD3  Ctrl",
         ];
         let column = LEFT + COLS + 8;
         let first_row = TOP + 3;
