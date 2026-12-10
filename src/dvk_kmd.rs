@@ -36,7 +36,7 @@ const HEADS: u32 = 2;
 const CYLINDERS: u32 = 80;
 const IMAGE_SECTORS: u32 = CYLINDERS * HEADS * SECTORS_PER_TRACK;
 
-/// Read-only sector source used by the KMD controller.
+/// Sector storage used by the KMD controller.
 pub(crate) trait KmdDisk {
     fn read_sector(&self, unit: u8, sector: u16, buffer: &mut [u8; 512]) -> Result<(), ()>;
     fn write_sector(&self, unit: u8, sector: u16, buffer: &[u8; 512]) -> Result<(), ()>;
