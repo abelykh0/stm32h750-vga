@@ -17,6 +17,8 @@ pub(crate) const KEY_ENTER: u16 = 0x104;
 pub(crate) const KEY_ESCAPE: u16 = 0x105;
 pub(crate) const KEY_RUS_LAT: u16 = 0x106;
 pub(crate) const KEY_STOP: u16 = 0x107;
+pub(crate) const KEY_AR2: u16 = 0x108;
+pub(crate) const KEY_AR1: u16 = 0x109;
 const QUEUE_MASK: u8 = QUEUE_CAPACITY - 1;
 
 // APB1 timer clock is 240 MHz (PCLK1=120 MHz, timer clock doubled).
@@ -42,6 +44,7 @@ static EXTENDED: AtomicU8 = AtomicU8::new(0);
 static BREAK_CODE: AtomicU8 = AtomicU8::new(0);
 static SHIFT_DOWN: AtomicU8 = AtomicU8::new(0);
 static CTRL_DOWN: AtomicU8 = AtomicU8::new(0);
+static ALT_DOWN: AtomicU8 = AtomicU8::new(0);
 static CTRL_C_HELD: AtomicU8 = AtomicU8::new(0);
 static PREVIOUS_CLK: AtomicU8 = AtomicU8::new(1);
 static LAST_DATA: AtomicU8 = AtomicU8::new(1);
@@ -192,6 +195,11 @@ fn handle_scan_code(code: u8) {
             CTRL_DOWN.store((!released) as u8, Ordering::Relaxed);
             return;
         }
+        if code == 0x11 {
+            ALT_DOWN.store((!released) as u8, Ordering::Relaxed);
+            if !released { queue_key(KEY_AR2); }
+            return;
+        }
         let navigation = match code {
             0x75 => Some(KEY_UP),
             0x72 => Some(KEY_DOWN),
@@ -206,6 +214,12 @@ fn handle_scan_code(code: u8) {
         return;
     }
     if code == 0x07 { if !released { queue_key(KEY_STOP); } return; } // F12 -> STOP
+    if code == 0x04 { if !released { queue_key(KEY_AR1); } return; } // F3 -> AR1
+    if code == 0x11 {
+        ALT_DOWN.store((!released) as u8, Ordering::Relaxed);
+        if !released { queue_key(KEY_AR2); }
+        return;
+    }
     if code == 0x76 { if !released { queue_key(KEY_ESCAPE); } return; }
     if code == 0x5A { if !released { queue_key(KEY_ENTER); } return; }
     if code == 0x0D { if !released { queue_key(0x09); } return; } // Tab -> HT
