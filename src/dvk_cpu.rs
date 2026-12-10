@@ -149,11 +149,15 @@ fn service_keyboard_input(terminal: &crate::dvk_terminal::Terminal) {
             crate::ps2_keyboard::KEY_ENTER => queue_console_byte(0x0D),
             crate::ps2_keyboard::KEY_ESCAPE => queue_console_byte(0x1B),
             crate::ps2_keyboard::KEY_STOP => unsafe { pdp11_embedded_request_halt() },
-            crate::ps2_keyboard::KEY_RUS_LAT => {
-                // KOI-7: SO selects Cyrillic N1; SI restores Latin N0.
-                let russian = RUSSIAN_MODE.fetch_xor(1, core::sync::atomic::Ordering::Relaxed) == 0;
-                queue_console_byte(if russian { 0x0E } else { 0x0F });
+            crate::ps2_keyboard::KEY_RUS => {
+                RUSSIAN_MODE.store(1, core::sync::atomic::Ordering::Relaxed);
+                queue_console_byte(0x0E); // SO: select Cyrillic N1.
             }
+            crate::ps2_keyboard::KEY_LAT => {
+                RUSSIAN_MODE.store(0, core::sync::atomic::Ordering::Relaxed);
+                queue_console_byte(0x0F); // SI: select Latin N0.
+            }
+            crate::ps2_keyboard::KEY_PS => queue_console_byte(0x0A), // LF, not normalized to CR.
             byte if byte <= 0xFF => {
                 let mut byte = byte as u8;
                 if RUSSIAN_MODE.load(core::sync::atomic::Ordering::Relaxed) != 0 {
