@@ -349,7 +349,7 @@ impl DiskImages {
         sector: u16,
         buffer: &[u8; SECTOR_SIZE],
     ) -> Result<(), ()> {
-        if unit > 1 || sector >= IMAGE_SECTORS || match unit { 0 => self.read_only0, 1 => self.read_only1, _ => true } {
+        if unit > 1 || sector >= IMAGE_SECTORS || (match unit { 0 => self.read_only0, 1 => self.read_only1, _ => true }) {
             return Err(());
         }
 
