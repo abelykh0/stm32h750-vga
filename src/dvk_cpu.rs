@@ -212,7 +212,7 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
     const SLICE_INSTRUCTIONS: u32 = 16;
 
     // Conservative temporary calibration: 100 kguest instructions/s.
-    // The earlier 500 k/s estimate was not verified against the actual DVK-2
+    // The earlier 500 k/s estimate was not verified against the actual DVK-3
     // CPU variant and made timing-sensitive games run too quickly. This
     // uniform rate is a calibration knob until per-instruction timing exists.
     const CPU_INSTRUCTIONS_PER_SECOND: u32 = 100_000;
