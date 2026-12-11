@@ -94,6 +94,7 @@ impl Qbus {
             tto_interrupt_enable: false,
             tto_done: true,
             tto_interrupt_pending: false,
+            tto_interrupt_pending: false,
             rti_interrupt_enable: false,
             rti_done: false,
             rti_interrupt_pending: false,
@@ -407,7 +408,7 @@ mod tests {
         Qbus, ACCESS_READ, ACCESS_WRITE, ACCESS_WRITE_BYTE, CLOCK_PRIORITY, CLOCK_VECTOR,
         KW11L_CSR, KW11L_DONE, KW11L_IE,
         DL11_RBUF, DL11_RCSR, DL11_RCSR_DONE, DL11_RCSR_IE,
-        DL11_TTO_PRIORITY, DL11_TTO_VECTOR, DL11_XBUF, DL11_XCSR, DVK2_KMD_BASE,
+        DL11_TTO_PRIORITY, DL11_TTO_VECTOR, DL11_XBUF, DL11_XCSR, DL11_XCSR_IE, DVK2_KMD_BASE,
         INTERRUPT_PRIORITY_LEVEL, INTERRUPT_VECTOR, IOPAGE_BASE,
     };
 
