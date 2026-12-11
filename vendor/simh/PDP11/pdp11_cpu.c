@@ -475,15 +475,16 @@ int pdp11_embedded_prepare_boot (uint16_t unit)
 #if defined (PDP11_EMBEDDED)
 int32 CPUERR = 0;
 int32 MAINT = 0;
-static CPUTAB cpu_tab[MOD_MAX] = {
-    [MOD_DVK3] = {
-        "DVK-3", SOP_DVK3, OPT_DVK3, MAXMEMSIZE, PSW_DVK3,
-        0, PAR_22B, 0, 0, 0
-    }
+/* One immutable model record is sufficient for the fixed embedded DVK-3. */
+static const CPUTAB cpu_config = {
+    "DVK-3", SOP_DVK3, OPT_DVK3, MAXMEMSIZE, PSW_DVK3,
+    0, PAR_22B, 0, 0, 0
 };
+#define CPU_CONFIG cpu_config
 #else
 extern int32 CPUERR, MAINT;
 extern CPUTAB cpu_tab[];
+#define CPU_CONFIG cpu_tab[cpu_model]
 #endif
 
 /* Function declarations */
@@ -961,8 +962,8 @@ reason = build_dib_tab ();                              /* build, chk dib_tab */
 if (reason != SCPE_OK)
     return reason;
 #endif
-if (MEMSIZE >= (cpu_tab[cpu_model].maxm - IOPAGESIZE))  /* mem size >= max - io page? */
-    MEMSIZE = cpu_tab[cpu_model].maxm - IOPAGESIZE;     /* max - io page */
+if (MEMSIZE >= (CPU_CONFIG.maxm - IOPAGESIZE))  /* mem size >= max - io page? */
+    MEMSIZE = CPU_CONFIG.maxm - IOPAGESIZE;     /* max - io page */
 cpu_type = 1u << cpu_model;                             /* reset type mask */
 cpu_bme = (MMR3 & MMR3_BME) && (cpu_opt & OPT_UBM);     /* map enabled? */
 PC = saved_PC;
@@ -1347,7 +1348,7 @@ while (reason == 0)  {
                 break;
             case 7:                                     /* MFPT */
                 if (CPUT (HAS_MFPT))                    /* implemented? */
-                    R[0] = cpu_tab[cpu_model].mfpt;     /* get type */
+                    R[0] = CPU_CONFIG.mfpt;     /* get type */
                 else setTRAP (TRAP_ILL);
                 break;
                 }                                       /* end switch no ops */
@@ -3382,7 +3383,7 @@ switch ((pa >> 1) & 3) {                                /* decode pa<2:1> */
         return SCPE_NXM;
 
     case 1:                                             /* MMR0 */
-        *data = MMR0 & cpu_tab[cpu_model].mm0;
+        *data = MMR0 & CPU_CONFIG.mm0;
         break;
 
     case 2:                                             /* MMR1 */
@@ -3407,7 +3408,7 @@ switch ((pa >> 1) & 3) {                                /* decode pa<2:1> */
     case 1:                                             /* MMR0 */
         if (access == WRITEB)
             data = (pa & 1)? (MMR0 & 0377) | (data << 8): (MMR0 & ~0377) | data;
-        data = data & cpu_tab[cpu_model].mm0;
+        data = data & CPU_CONFIG.mm0;
         MMR0 = (MMR0 & ~MMR0_WR) | (data & MMR0_WR);
         return SCPE_OK;
 
@@ -3418,7 +3419,7 @@ switch ((pa >> 1) & 3) {                                /* decode pa<2:1> */
 
 t_stat MMR3_rd (int32 *data, int32 pa, int32 access)    /* MMR3 */
 {
-*data = MMR3 & cpu_tab[cpu_model].mm3;
+*data = MMR3 & CPU_CONFIG.mm3;
 return SCPE_OK;
 }
 
@@ -3426,7 +3427,7 @@ t_stat MMR3_wr (int32 data, int32 pa, int32 access)     /* MMR3 */
 {
 if (pa & 1)
     return SCPE_OK;
-MMR3 = data & cpu_tab[cpu_model].mm3;
+MMR3 = data & CPU_CONFIG.mm3;
 cpu_bme = (MMR3 & MMR3_BME) && (cpu_opt & OPT_UBM);
 dsenable = calc_ds (cm);
 return SCPE_OK;
@@ -3461,8 +3462,8 @@ if ((pa & 0100) == 0)                                   /* 1 for super, user */
 if (pa & 0400)                                          /* 1 for user only */
     idx = idx | 040;
 if (left)
-    *data = (APRFILE[idx] >> 16) & cpu_tab[cpu_model].par;
-else *data = APRFILE[idx] & cpu_tab[cpu_model].pdr;
+    *data = (APRFILE[idx] >> 16) & CPU_CONFIG.par;
+else *data = APRFILE[idx] & CPU_CONFIG.pdr;
 return SCPE_OK;
 }
 
@@ -3477,15 +3478,15 @@ if ((pa & 0100) == 0)                                   /* 1 for super, user */
 if (pa & 0400)                                          /* 1 for user only */
     idx = idx | 040;
 if (left)
-    curr = (APRFILE[idx] >> 16) & cpu_tab[cpu_model].par;
-else curr = APRFILE[idx] & cpu_tab[cpu_model].pdr;
+    curr = (APRFILE[idx] >> 16) & CPU_CONFIG.par;
+else curr = APRFILE[idx] & CPU_CONFIG.pdr;
 if (access == WRITEB)
     data = (pa & 1)? (curr & 0377) | (data << 8): (curr & ~0377) | data;
 if (left)
     APRFILE[idx] = ((APRFILE[idx] & 0177777) |
-        (((uint32) (data & cpu_tab[cpu_model].par)) << 16)) & ~(PDR_A|PDR_W);
+        (((uint32) (data & CPU_CONFIG.par)) << 16)) & ~(PDR_A|PDR_W);
 else APRFILE[idx] = ((APRFILE[idx] & ~0177777) |
-    (data & cpu_tab[cpu_model].pdr)) & ~(PDR_A|PDR_W);
+    (data & CPU_CONFIG.pdr)) & ~(PDR_A|PDR_W);
 return SCPE_OK;
 }
 
@@ -3517,7 +3518,7 @@ t_stat PSW_wr (int32 data, int32 pa, int32 access)
 int32 i, curr, oldrs;
 
 if (access == WRITEC) {                                 /* console access? */
-    PSW = data & cpu_tab[cpu_model].psw;
+    PSW = data & CPU_CONFIG.psw;
     return SCPE_OK;
     }
 curr = get_PSW ();                                      /* get current */
@@ -3544,7 +3545,7 @@ return SCPE_OK;
 
 void put_PSW (int32 val, t_bool prot)
 {
-val = val & cpu_tab[cpu_model].psw;                     /* mask off invalid bits */
+val = val & CPU_CONFIG.psw;                     /* mask off invalid bits */
 if (prot) {                                             /* protected? */
     cm = cm | ((val >> PSW_V_CM) & 03);                 /* or to cm,pm,rs */
     pm = pm | ((val >> PSW_V_PM) & 03);                 /* can't change ipl */
