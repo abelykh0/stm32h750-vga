@@ -1226,7 +1226,11 @@ while (reason == 0)  {
         MMR2 = PC;
         }
     IR = ReadE (PC | isenable);                         /* fetch instruction */
+#if defined (PDP11_EMBEDDED)
     sim_interval = sim_interval - pdp11_embedded_instruction_cycles (IR);
+#else
+    sim_interval = sim_interval - 1;
+#endif
     srcspec = (IR >> 6) & 077;                          /* src, dst specs */
     dstspec = IR & 077;
     srcreg = (srcspec <= 07);                           /* src, dst = rmode? */
