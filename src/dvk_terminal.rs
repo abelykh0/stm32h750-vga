@@ -585,6 +585,46 @@ impl Terminal {
             divisor /= 10;
             offset += 1;
         }
+
+        // Display the same configured guest clock that drives CPU pacing.
+        let cpu_row = first_row + LINES.len() + 2;
+        let cpu_label = b"CPU:";
+        for (offset, byte) in cpu_label.iter().copied().enumerate() {
+            text::set_cell(
+                cpu_row * TEXT_COLUMNS + column + offset,
+                byte,
+                GREEN_NORMAL,
+                BG,
+            );
+        }
+        let mut mhz = crate::dvk_cpu::CPU_FREQUENCY_HZ / 1_000_000;
+        let mut divisor = 100;
+        let mut offset = cpu_label.len() + 1;
+        let mut started = false;
+        while divisor != 0 {
+            let digit = (mhz / divisor) % 10;
+            if digit != 0 || started || divisor == 1 {
+                text::set_cell(
+                    cpu_row * TEXT_COLUMNS + column + offset,
+                    b'0' + digit as u8,
+                    GREEN_BRIGHT,
+                    BG,
+                );
+                offset += 1;
+                started = true;
+            }
+            mhz %= divisor;
+            divisor /= 10;
+        }
+        for byte in b" MHz".iter().copied() {
+            text::set_cell(
+                cpu_row * TEXT_COLUMNS + column + offset,
+                byte,
+                GREEN_NORMAL,
+                BG,
+            );
+            offset += 1;
+        }
     }
 
     fn draw_frame(&self) {
