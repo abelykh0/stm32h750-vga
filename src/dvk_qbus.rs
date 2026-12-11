@@ -1,7 +1,7 @@
 //! Embedded Qbus I/O-page dispatch for the first target device.
 //!
 //! The DVK-2 base is taken from the fixed-map SIMH DVK implementation. A
-//! configurable constructor remains available for alternate hardware maps.
+//! the firmware uses the fixed DVK-2 hardware map.
 
 use core::sync::atomic::{AtomicBool, Ordering};
 
