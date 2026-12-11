@@ -354,6 +354,13 @@ impl Terminal {
                 self.row = 0;
                 self.col = 0;
             }
+            b'I' => {
+                if self.row == 0 {
+                    self.scroll_down();
+                } else {
+                    self.row -= 1;
+                }
+            }
             b'J' => self.erase_to_end_of_screen(),
             b'K' => self.erase_to_end_of_line(),
             b'Y' => self.parser = ParserState::AddressRow,
