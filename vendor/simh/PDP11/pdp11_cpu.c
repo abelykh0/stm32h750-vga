@@ -1050,7 +1050,7 @@ while (reason == 0)  {
     }
 #endif
 #if defined (PDP11_EMBEDDED)
-    /* DL11 receiver only: first boundary sample arms, second accepts. */
+    /* VM1 DL11 receiver: accept the currently asserted level at this poll. */
     if (embedded_irq_vector == 000060) {
         if (embedded_tti_irq_poll (ipl))
             trap_req |= TRAP_INT;
