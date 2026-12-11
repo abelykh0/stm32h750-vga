@@ -12,7 +12,6 @@ unsafe extern "C" {
     fn cpu_reset(device: *mut core::ffi::c_void) -> i32;
     fn pdp11_embedded_memory_size() -> u32;
     fn pdp11_embedded_set_instruction_budget(instructions: u32);
-    fn pdp11_embedded_set_pc(address: u16) -> i32;
     fn pdp11_embedded_prepare_boot(unit: u16) -> i32;
     fn pdp11_embedded_write_bytes(address: u32, source: *const u8, length: u32) -> i32;
     fn pdp11_embedded_set_interrupt(priority_level: u8, vector: u16);
@@ -67,7 +66,6 @@ pub(crate) fn load_boot_sector<D: crate::dvk_kmd::KmdDisk>(disks: &D, unit: u8) 
     }
 }
 
-#[inline]
 /// Translate the host's US-QWERTY key symbol to the DVK's KOI-7 N1
 /// Russian keyboard layout. The terminal converts these bytes to CP1251
 /// glyphs on output, so input must be encoded in the same KOI-7 alphabet.
