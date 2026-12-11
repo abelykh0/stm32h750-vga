@@ -350,7 +350,7 @@ void pdp11_embedded_set_cycle_budget (uint32_t cycles)
    DATI=9, DATO=12, DATIO=17 at reply_delay=2. */
 static int32 pdp11_embedded_instruction_cycles (int32 ir)
 {
-    static const int8 mode_cycles[8] = { 0, 0, 0, 9, 1, 10, 9, 18 };
+    static const int32 mode_cycles[8] = { 0, 0, 0, 9, 1, 10, 9, 18 };
     int32 top = (ir >> 12) & 017;
     int32 src = (ir >> 6) & 077;
     int32 dst = ir & 077;
@@ -382,19 +382,21 @@ static int32 pdp11_embedded_instruction_cycles (int32 ir)
     if ((ir & 0177000) == 0077000)  /* SOB */
         return 18;
     if (top == 7) {
-        int32 group = (ir >> 9) & 3;
-        cycles += mode_cycles[dst_mode];
-        if (dst_mode != 0)
-            cycles += 9;              /* EIS source DATI */
-        if (group == 0)
-            cycles += 85;             /* MUL */
-        else if (group == 1)
-            cycles += 117;            /* DIV */
-        else if (group == 2)
-            cycles += 30;             /* ASH, base internal work */
-        else
-            cycles += 46;             /* ASHC, base internal work */
-        return cycles;
+        int32 group = (ir >> 9) & 7;
+        if (group <= 3) {
+            cycles += mode_cycles[dst_mode];
+            if (dst_mode != 0)
+                cycles += 9;          /* EIS source DATI */
+            if (group == 0)
+                cycles += 85;         /* MUL */
+            else if (group == 1)
+                cycles += 117;        /* DIV */
+            else if (group == 2)
+                cycles += 30;         /* ASH, base internal work */
+            else
+                cycles += 46;         /* ASHC, base internal work */
+            return cycles;
+        }
     }
 
     /* Conditional branches have a fixed VM2 microcode cost. */
@@ -406,8 +408,7 @@ static int32 pdp11_embedded_instruction_cycles (int32 ir)
 
     /* Single-operand memory operations. TST reads; other operations modify.
        Register forms consume one ALU period. */
-    if (((ir >= 0000100) && (ir <= 0000177)) ||
-        ((ir >= 0000300) && (ir <= 0000377)) ||
+    if (((ir >= 0000300) && (ir <= 0000377)) ||
         ((ir >= 0005000) && (ir <= 0007777)) ||
         ((ir >= 0105000) && (ir <= 0107777))) {
         int32 spec = ir & 077;
