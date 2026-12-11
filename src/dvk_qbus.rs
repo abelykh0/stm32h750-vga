@@ -34,8 +34,6 @@ const DL11_TX_CHARACTER_CYCLES: u32 =
     ((480_000_000u64 * 10) / TERMINAL_BAUD_RATE as u64) as u32;
 const DL11_RCSR_DONE: u16 = 0o000200;
 const DL11_RCSR_IE: u16 = 0o000100;
-const DL11_RBUF_OVR: u16 = 0o040000;
-const DL11_RBUF_ERR: u16 = 0o100000;
 const DL11_TTO_PRIORITY: u8 = 4;
 const DL11_TTO_VECTOR: u16 = 0o000064;
 const DL11_TTI_PRIORITY: u8 = 4;
@@ -68,8 +66,6 @@ pub(crate) struct Qbus {
     rti_done: bool,
     rti_interrupt_pending: bool,
     rti_data: u16,
-    rti_overrun: bool,
-    rti_poll_requested: bool,
     rti_read_count: u32,
     rti_last_read: u8,
     // Most recent DL11 RBUF reads: (byte, guest PC sampled at bus access).
@@ -111,8 +107,6 @@ impl Qbus {
             rti_done: false,
             rti_interrupt_pending: false,
             rti_data: 0,
-            rti_overrun: false,
-            rti_poll_requested: false,
             rti_read_count: 0,
             rti_last_read: 0,
             rti_read_trace: [(0, 0); 4],
@@ -321,8 +315,6 @@ impl Qbus {
         self.rti_done = false;
         self.rti_interrupt_pending = false;
         self.rti_data = 0;
-        self.rti_overrun = false;
-        self.rti_poll_requested = false;
         self.rti_read_count = 0;
         self.rti_last_read = 0;
         self.rti_read_trace = [(0, 0); 4];
@@ -393,8 +385,7 @@ impl Qbus {
         self.rti_read_trace[0] = (self.rti_last_read, pc);
     }
 
-    /// Stage host keyboard events; the emulated TTI service transfers at most
-    /// one event per 60-Hz poll into its single-byte holding register.
+    /// Queue host keyboard events for direct polling through RCSR/RBUF.
     pub(crate) fn queue_console_input(&mut self, byte: u8) {
         let next = (self.input_head + 1) & INPUT_QUEUE_MASK;
         if next != self.input_tail {
@@ -410,7 +401,6 @@ impl Qbus {
     /// The reference XONIX-capable emulator exposes the keyboard FIFO directly
     /// through RCSR/RBUF; no 60-Hz staging poll is required.
     pub(crate) fn take_tti_poll_request(&mut self) -> bool {
-        self.rti_poll_requested = false;
         false
     }
 
