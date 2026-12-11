@@ -299,23 +299,35 @@ impl Terminal {
         }
     }
 
+    /// Handle control codes whose behavior is identical in both terminal modes.
+    /// Return true when the byte was consumed.
+    fn process_common_control(&mut self, byte: u8) -> bool {
+        match byte {
+            0x09 => self.col = (((self.col / 8) + 1) * 8).min(COLS - 1), // HT / TAB
+            0x0A => self.move_down(), // LF
+            0x0C => self.clear_and_home(), // FF
+            0x0D => self.col = 0, // CR
+            0x0E => self.koi7_russian = true,  // SO: select KOI-7 N1
+            0x0F => self.koi7_russian = false, // SI: select KOI-7 N0
+            _ => return false,
+        }
+        true
+    }
+
     /// Process the native 15IE-00-013 command set.
     ///
     /// Control-code values are the byte values emitted on the serial link;
     /// the original terminal firmware documents them using octal literals.
     fn process_native_15ie(&mut self, byte: u8) {
+        if self.process_common_control(byte) {
+            return;
+        }
         match byte {
             0x08 => {
                 self.row = 0;
                 self.col = 0;
             } // Ctrl-H: Home in native 15IE mode
-            0x09 => self.col = (((self.col / 8) + 1) * 8).min(COLS - 1), // HT / TAB
-            0x0A => self.move_down(), // Ctrl-J: line feed
             0x0B => self.erase_to_end_of_line(), // Ctrl-K: erase to end of line
-            0x0C => self.clear_and_home(), // Ctrl-L: clear screen and home
-            0x0D => self.col = 0, // Ctrl-M: carriage return
-            0x0E => self.koi7_russian = true,  // SO: select KOI-7 N1
-            0x0F => self.koi7_russian = false, // SI: select KOI-7 N0
             0x12 => self.scroll_up(), // Ctrl-R: scroll up
             0x13 => self.insert_character(), // Ctrl-S: insert character
             0x14 => self.delete_character(), // Ctrl-T: delete character
@@ -338,18 +350,15 @@ impl Terminal {
 
     /// Process the subset of DEC VT52 commands used by RT-11 and applications.
     fn process_vt52(&mut self, byte: u8) {
+        if self.process_common_control(byte) {
+            return;
+        }
         match byte {
             0x07 => {
                 // BEL is recognized. Audio output is a separate target service
                 // and is not connected in this display-only terminal module.
             }
             0x08 => self.move_left(), // BS: left with line wrap
-            0x09 => self.col = (((self.col / 8) + 1) * 8).min(COLS - 1), // HT
-            0x0A => self.move_down(), // LF
-            0x0C => self.clear_and_home(), // FF
-            0x0D => self.col = 0, // CR
-            0x0E => self.koi7_russian = true,  // SO: select KOI-7 N1
-            0x0F => self.koi7_russian = false, // SI: select KOI-7 N0
             0x18 | 0x1F => {} // CAN / US
             0x1B => self.parser = ParserState::Escape,
             0x20..=0x7F => self.put_character(byte),
