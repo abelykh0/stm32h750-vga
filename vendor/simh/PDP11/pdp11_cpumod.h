@@ -55,9 +55,9 @@
 #define MM0_F           0160157
 #define MM3_F           0000060
 
-#define SOP_DVK2        (BUS_Q|OPT_EIS)
-#define OPT_DVK2        0
-#define PSW_DVK2        0000377
+#define SOP_DVK3        (BUS_Q|OPT_EIS)
+#define OPT_DVK3        0
+#define PSW_DVK3        0000377
 
 #define SOP_1123P       (BUS_Q|OPT_EIS|OPT_FPP|OPT_MMU)
 #define OPT_1123P       (OPT_FPP|OPT_CIS)
