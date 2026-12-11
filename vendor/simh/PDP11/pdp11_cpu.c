@@ -363,29 +363,6 @@ int pdp11_embedded_set_pc (uint16_t address)
     return 1;
 }
 
-/* Return the last committed instruction-fetch address. */
-uint16_t pdp11_embedded_get_pc (void)
-{
-    return (uint16_t) (saved_PC & 0177777);
-}
-
-/* Expose the committed processor status for the embedded STOP diagnostic. */
-/* get_PSW is defined later in this translation unit. */
-int32 get_PSW (void);
-
-uint16_t pdp11_embedded_get_psw (void)
-{
-    return (uint16_t) get_PSW ();
-}
-
-/* Read a committed general-purpose register from the active register set. */
-int pdp11_embedded_get_register (uint32_t register_number, uint16_t *value)
-{
-    if ((register_number >= 6u) || (value == NULL))
-        return 0;
-    *value = (uint16_t) REGFILE[register_number][rs];
-    return 1;
-}
 
 /* Match SIMH's kmd_boot(): load sector zero at address zero, set R0 to the
    selected unit, and begin execution at PC zero with IPL 7. */
