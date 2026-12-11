@@ -16,6 +16,7 @@ use crate::dvk_kmd::{
 
 /// PDP-11 physical I/O page constants from SIMH's pdp11_defs.h.
 pub(crate) const IOPAGE_BASE: u32 = 0o17760000;
+#[cfg(test)]
 pub(crate) const IOPAGE_BYTES: u32 = 0o00020000;
 /// DVK-specific SIMH map: IOBA_KMD = IOPAGEBASE + 012140.
 pub(crate) const DVK2_KMD_BASE: u32 = IOPAGE_BASE + 0o012140;
@@ -27,6 +28,7 @@ const KW11L_IE: u16 = 0o000100;
 /// SIMH's vendored single-line DL11 transmitter map (IOBA_TTO).
 /// The TTO control/status and buffer registers are at +017564 and +017566.
 pub(crate) const DL11_RCSR: u32 = IOPAGE_BASE + 0o017560;
+#[cfg(test)]
 pub(crate) const DL11_RBUF: u32 = IOPAGE_BASE + 0o017562;
 pub(crate) const DL11_XCSR: u32 = IOPAGE_BASE + 0o017564;
 pub(crate) const DL11_XBUF: u32 = IOPAGE_BASE + 0o017566;
@@ -113,6 +115,7 @@ impl Qbus {
         }
     }
 
+    #[cfg(test)]
     pub(crate) const fn new(kmd_base: u32) -> Option<Self> {
         if (kmd_base & 3) != 0
             || kmd_base < IOPAGE_BASE
@@ -200,6 +203,7 @@ impl Qbus {
 
     /// Dispatch a physical Qbus write. The receiver decodes with address bit 1;
     /// RBUF writes are ignored and do not consume queued keyboard input.
+    #[cfg(test)]
     pub(crate) fn write(&mut self, address: u32, value: u16, access: i32) -> bool {
         self.write_at(address, value, access, 0)
     }
@@ -733,6 +737,7 @@ const SCPE_NXM: i32 = 64;
 static mut EMBEDDED_QBUS: Qbus = Qbus::dvk2();
 
 /// Reset the emulated devices before loading the boot image.
+#[cfg(test)]
 pub(crate) fn reset_devices() {
     CLOCK_RESTART_PENDING.store(true, Ordering::Release);
     let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
