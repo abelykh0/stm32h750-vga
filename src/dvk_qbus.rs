@@ -625,8 +625,10 @@ mod tests {
         assert_eq!(bus.pending_interrupt(), None);
 
         bus.poll_console_input(0);
+        assert_eq!(bus.pending_interrupt(), Some((4, 0o060)));
         assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_DONE | DL11_RCSR_IE));
         assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'4' as u16));
+        assert_eq!(bus.pending_interrupt(), None);
         assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_IE));
         assert!(bus.take_tti_poll_request());
 
