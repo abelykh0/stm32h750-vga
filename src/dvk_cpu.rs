@@ -4,31 +4,6 @@
 //! deliberately opt-in: the foreground scheduler must call `run_slice` only
 //! after guest PC/PSW and device-service ordering have been established.
 
-static LAST_KEY_EVENT: core::sync::atomic::AtomicU16 = core::sync::atomic::AtomicU16::new(0xFFFF);
-static LAST_CONSOLE_BYTE: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0xFF);
-static ETX_INPUT_COUNT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-// Console vector 060 before guest execution and immediately before F12/STOP.
-static VECTOR60_BASE_PC: core::sync::atomic::AtomicU16 = core::sync::atomic::AtomicU16::new(0);
-static VECTOR60_BASE_PSW: core::sync::atomic::AtomicU16 = core::sync::atomic::AtomicU16::new(0);
-static VECTOR60_STOP_PC: core::sync::atomic::AtomicU16 = core::sync::atomic::AtomicU16::new(0);
-static VECTOR60_STOP_PSW: core::sync::atomic::AtomicU16 = core::sync::atomic::AtomicU16::new(0);
-static STOP_GUEST_PC: core::sync::atomic::AtomicU16 = core::sync::atomic::AtomicU16::new(0);
-static STOP_GUEST_PSW: core::sync::atomic::AtomicU16 = core::sync::atomic::AtomicU16::new(0);
-
-/// Read an aligned word from physical guest RAM for diagnostics.
-fn read_guest_word(address: usize) -> u16 {
-    let word = address / 2;
-    // SAFETY: address is a fixed, aligned vector address within 56-KiB RAM.
-    unsafe { core::ptr::read_volatile(core::ptr::addr_of!(crate::dvk_cpu_ram::pdp11_embedded_ram[word])) }
-}
-
-fn capture_stop_state() {
-    use core::sync::atomic::Ordering;
-    VECTOR60_STOP_PC.store(read_guest_word(0o60), Ordering::Relaxed);
-    VECTOR60_STOP_PSW.store(read_guest_word(0o62), Ordering::Relaxed);
-    STOP_GUEST_PC.store(program_counter(), Ordering::Relaxed);
-    STOP_GUEST_PSW.store(unsafe { pdp11_embedded_get_psw() }, Ordering::Relaxed);
-}
 // KOI-7 N0/N1 character-set selection, controlled by the RUS/LAT key.
 // Alt/AR2 is a prefix key: apply it to the next translated terminal key.
 static AR2_PENDING: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
@@ -38,8 +13,6 @@ unsafe extern "C" {
     fn pdp11_embedded_memory_size() -> u32;
     fn pdp11_embedded_set_instruction_budget(instructions: u32);
     fn pdp11_embedded_set_pc(address: u16) -> i32;
-    fn pdp11_embedded_get_pc() -> u16;
-    fn pdp11_embedded_get_psw() -> u16;
     fn pdp11_embedded_prepare_boot(unit: u16) -> i32;
     fn pdp11_embedded_write_bytes(address: u32, source: *const u8, length: u32) -> i32;
     fn pdp11_embedded_set_interrupt(priority_level: u8, vector: u16);
@@ -63,11 +36,6 @@ pub(crate) fn initialize() -> bool {
 /// The address must be even and leave room for a 16-bit instruction in RAM.
 pub(crate) fn set_entry_point(address: u16) -> bool {
     unsafe { pdp11_embedded_set_pc(address) == 1 }
-}
-
-/// Return the last PC committed by the interpreter.
-pub(crate) fn program_counter() -> u16 {
-    unsafe { pdp11_embedded_get_pc() }
 }
 
 /// Execute at most `instructions` guest instructions.
@@ -99,7 +67,6 @@ pub(crate) fn load_boot_sector<D: crate::dvk_kmd::KmdDisk>(disks: &D, unit: u8) 
     }
 }
 
-/// Queue one translated byte and retain it for the on-screen keyboard diagnostic.
 #[inline]
 /// Translate the host's US-QWERTY key symbol to the DVK's KOI-7 N1
 /// Russian keyboard layout. The terminal converts these bytes to CP1251
@@ -148,10 +115,6 @@ fn qwerty_to_koi7_russian(byte: u8) -> u8 {
 }
 
 fn queue_console_byte(byte: u8) {
-    LAST_CONSOLE_BYTE.store(byte, core::sync::atomic::Ordering::Relaxed);
-    if byte == 0x03 {
-        ETX_INPUT_COUNT.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-    }
     crate::dvk_qbus::queue_console_input(byte);
 }
 
@@ -160,7 +123,6 @@ fn service_keyboard_input(terminal: &crate::dvk_terminal::Terminal) {
     // TIM3 performs the time-critical bit sampling. This foreground consumer
     // translates completed key events and forwards bytes to the guest DL11.
     while let Some(key) = crate::ps2_keyboard::take_key_event() {
-        LAST_KEY_EVENT.store(key, core::sync::atomic::Ordering::Relaxed);
         if key == crate::ps2_keyboard::KEY_AR2 {
             AR2_PENDING.store(1, core::sync::atomic::Ordering::Relaxed);
             continue;
@@ -219,8 +181,6 @@ fn service_keyboard_input(terminal: &crate::dvk_terminal::Terminal) {
             crate::ps2_keyboard::KEY_ENTER => queue_console_byte(0x0D),
             crate::ps2_keyboard::KEY_ESCAPE => queue_console_byte(0x1B),
             crate::ps2_keyboard::KEY_STOP => {
-                capture_stop_state();
-                write_stop_vector_diagnostic(5);
                 unsafe { pdp11_embedded_request_halt() };
             },
             // The 15IE keyboard sends SO/SI to the host. Its active input
@@ -256,14 +216,6 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
 ) -> ! {
     let mut memory = crate::dvk_cpu_memory::CpuPhysicalMemory;
 
-    VECTOR60_BASE_PC.store(read_guest_word(0o60), core::sync::atomic::Ordering::Relaxed);
-    VECTOR60_BASE_PSW.store(read_guest_word(0o62), core::sync::atomic::Ordering::Relaxed);
-
-    // Publish an initial sample immediately on entering the boot loop. This
-    // distinguishes failure to enter the loop from a guest that stops early.
-    crate::dvk_qbus::reset_io_trace();
-    write_cursor_diagnostic(4, terminal);
-
     // Keep foreground slices short so storage, console and interrupt service
     // remain responsive. The guest CPU is paced independently of VGA refresh.
     const SLICE_INSTRUCTIONS: u32 = 16;
@@ -285,13 +237,11 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
     let mut next_cpu_deadline = start_cycles;
     let mut next_clock_tick = start_cycles.wrapping_add(CLOCK_PERIOD_CYCLES);
     let mut next_tti_poll = start_cycles.wrapping_add(TTI_POLL_PERIOD_CYCLES);
-    let mut next_diag_update = start_cycles.wrapping_add(48_000_000); // 100 ms
 
     loop {
         let result = run_slice(SLICE_INSTRUCTIONS);
         if result != 0 {
             // A SIMH stop reason indicates an unhandled guest trap or CPU stop.
-            write_cursor_diagnostic(4, terminal);
             let message = b"PDP BOOT STOP";
             for (column, character) in message.iter().copied().enumerate() {
                 crate::text::set_cell(
@@ -321,20 +271,16 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
         }
         // Stage newly received PS/2 characters before the regular TTI poll.
         service_keyboard_input(terminal);
-        let tti_poll_requested = crate::dvk_qbus::take_tti_poll_request();
-        if tti_poll_requested || now.wrapping_sub(next_tti_poll) as i32 >= 0 {
+        // A guest RBUF read reschedules the next service interval; it does not
+        // trigger an immediate poll. This matches SIMH's delayed activation.
+        if crate::dvk_qbus::take_tti_poll_reschedule() {
+            next_tti_poll = now.wrapping_add(TTI_POLL_PERIOD_CYCLES);
+        } else if now.wrapping_sub(next_tti_poll) as i32 >= 0 {
             crate::dvk_qbus::poll_console_input(now);
-            if !tti_poll_requested {
-                next_tti_poll = next_tti_poll.wrapping_add(TTI_POLL_PERIOD_CYCLES);
-                if now.wrapping_sub(next_tti_poll) as i32 >= 0 {
-                    next_tti_poll = now.wrapping_add(TTI_POLL_PERIOD_CYCLES);
-                }
+            next_tti_poll = next_tti_poll.wrapping_add(TTI_POLL_PERIOD_CYCLES);
+            if now.wrapping_sub(next_tti_poll) as i32 >= 0 {
+                next_tti_poll = now.wrapping_add(TTI_POLL_PERIOD_CYCLES);
             }
-        }
-
-        if now.wrapping_sub(next_diag_update) as i32 >= 0 {
-            write_cursor_diagnostic(4, terminal);
-            next_diag_update = now.wrapping_add(48_000_000);
         }
         crate::dvk_qbus::service_foreground(&mut memory, disks);
         crate::dvk_qbus::drain_console_output(terminal, cortex_m::peripheral::DWT::cycle_count());
@@ -361,113 +307,5 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
         if (pace_now.wrapping_sub(next_cpu_deadline) as i32) >= CPU_SLICE_CYCLES as i32 {
             next_cpu_deadline = pace_now;
         }
-    }
-}
-
-
-/// Show the original and pre-STOP contents of PDP-11 console vector 060.
-fn write_stop_vector_diagnostic(row: usize) {
-    use core::sync::atomic::Ordering;
-    fn put(base: usize, column: usize, bytes: &[u8]) {
-        for (offset, byte) in bytes.iter().copied().enumerate() {
-            crate::text::set_cell(base + column + offset, byte, 0xFFFF, 0x001F);
-        }
-    }
-    fn put_hex(base: usize, column: usize, value: u16) {
-        for offset in 0..4 {
-            let shift = (3 - offset) * 4;
-            let nibble = ((value >> shift) & 0x0F) as u8;
-            let byte = if nibble < 10 { b'0' + nibble } else { b'A' + nibble - 10 };
-            crate::text::set_cell(base + column + offset, byte, 0xFFFF, 0x001F);
-        }
-    }
-    let base = row * crate::text::TEXT_COLUMNS;
-    put(base, 0, b"V060 BASE=");
-    put_hex(base, 10, VECTOR60_BASE_PC.load(Ordering::Relaxed));
-    put(base, 14, b"/");
-    put_hex(base, 15, VECTOR60_BASE_PSW.load(Ordering::Relaxed));
-    put(base, 20, b" STOP=");
-    put_hex(base, 26, VECTOR60_STOP_PC.load(Ordering::Relaxed));
-    put(base, 30, b"/");
-    put_hex(base, 31, VECTOR60_STOP_PSW.load(Ordering::Relaxed));
-    put(base, 36, b" PC=");
-    put_hex(base, 40, STOP_GUEST_PC.load(Ordering::Relaxed));
-    put(base, 46, b" PSW=");
-    put_hex(base, 51, STOP_GUEST_PSW.load(Ordering::Relaxed));
-
-    // Dump 48 words to include the receiver ISR's exit path.
-    let handler = VECTOR60_STOP_PC.load(Ordering::Relaxed) as usize;
-    for index in 0..48 {
-        let row_offset = 1 + index / 4;
-        let column = 10 + (index % 4) * 10;
-        let line = (row + row_offset) * crate::text::TEXT_COLUMNS;
-        if index % 4 == 0 {
-            let offset = index * 2;
-            put(line, 0, b"ISR +");
-            put_hex(line, 5, offset as u16);
-            put(line, 9, b":");
-        }
-        put_hex(line, column, read_guest_word(handler + index * 2));
-    }
-}
-
-/// Show the keyboard-to-DL11 receive path on a reserved diagnostic row.
-fn write_cursor_diagnostic(row: usize, _terminal: &crate::dvk_terminal::Terminal) {
-    use core::sync::atomic::Ordering;
-
-    fn put(base: usize, column: usize, bytes: &[u8]) {
-        for (offset, byte) in bytes.iter().copied().enumerate() {
-            crate::text::set_cell(base + column + offset, byte, 0xFFFF, 0x001F);
-        }
-    }
-    fn put_hex(base: usize, column: usize, value: u32, digits: usize) {
-        for offset in 0..digits {
-            let shift = (digits - offset - 1) * 4;
-            let nibble = ((value >> shift) & 0x0F) as u8;
-            let byte = if nibble < 10 { b'0' + nibble } else { b'A' + nibble - 10 };
-            crate::text::set_cell(base + column + offset, byte, 0xFFFF, 0x001F);
-        }
-    }
-
-    let base = row * crate::text::TEXT_COLUMNS;
-    let key = LAST_KEY_EVENT.load(Ordering::Relaxed) as u32;
-    let byte = LAST_CONSOLE_BYTE.load(Ordering::Relaxed) as u32;
-    let (rx_data, rx_done, rx_ie, queued, read_count, last_read, read_trace,
-        csr_read_count, csr_last_read, csr_last_pc, csr_read_trace) = crate::dvk_qbus::input_trace();
-    let rx_status = ((rx_done as u32) << 1) | rx_ie as u32;
-
-    put(base, 0, b"KEY=");
-    put_hex(base, 4, key, 4);
-    put(base, 9, b"BYTE=");
-    put_hex(base, 14, byte, 2);
-    put(base, 17, b"RX=");
-    put_hex(base, 20, rx_status, 2);
-    put(base, 23, b"DATA=");
-    put_hex(base, 28, rx_data as u32, 2);
-    put(base, 31, b"Q=");
-    put_hex(base, 33, queued as u32, 2);
-    put(base, 36, b"READ=");
-    put_hex(base, 41, read_count, 8);
-    put(base, 50, b"LAST=");
-    put_hex(base, 55, last_read as u32, 2);
-    put(base, 59, b"HIST=");
-    for (index, (byte, pc)) in read_trace.iter().copied().enumerate() {
-        let column = 64 + index * 9;
-        put_hex(base, column, byte as u32, 2);
-        put(base, column + 2, b"@");
-        put_hex(base, column + 3, pc as u32, 4);
-        if index != 3 { put(base, column + 7, b" "); }
-    }
-    put(base, 103, b"CSR=");
-    put_hex(base, 107, csr_read_count, 8);
-    put(base, 116, b"/");
-    put_hex(base, 117, csr_last_read as u32, 2);
-    put(base, 119, b"@");
-    put_hex(base, 120, csr_last_pc as u32, 4);
-    for (index, (status, pc)) in csr_read_trace.iter().copied().enumerate() {
-        let column = 126 + index * 8;
-        put_hex(base, column, status as u32, 2);
-        put(base, column + 2, b"@");
-        put_hex(base, column + 3, pc as u32, 4);
     }
 }
