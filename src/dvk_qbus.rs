@@ -366,20 +366,6 @@ impl Qbus {
         self.tx_deadline_active && (now.wrapping_sub(self.tx_deadline) as i32) >= 0
     }
 
-/// Publish the live Qbus interrupt line to the CPU immediately after a
-/// guest-visible register side effect. eCat3 updates VIRQ synchronously.
-fn sync_interrupt_bridge() {
-    let pending = unsafe {
-        (&*core::ptr::addr_of!(EMBEDDED_QBUS)).pending_interrupt()
-    };
-    unsafe {
-        match pending {
-            Some((level, vector)) => pdp11_embedded_set_interrupt(level, vector),
-            None => pdp11_embedded_clear_interrupt(),
-        }
-    }
-}
-
 /// Return the highest-priority pending clock, KMD or DL11 interrupt.
     /// The fixed DVK-2 vector is paired with the controller's IPL 5.
     pub(crate) fn pending_interrupt(&self) -> Option<(u8, u16)> {
@@ -417,6 +403,20 @@ fn sync_interrupt_bridge() {
 
     fn acknowledge_tto_interrupt(&mut self) {
         self.tto_interrupt_pending = false;
+    }
+}
+
+/// Publish the live Qbus interrupt line to the CPU immediately after a
+/// guest-visible register side effect. eCat3 updates VIRQ synchronously.
+fn sync_interrupt_bridge() {
+    let pending = unsafe {
+        (&*core::ptr::addr_of!(EMBEDDED_QBUS)).pending_interrupt()
+    };
+    unsafe {
+        match pending {
+            Some((level, vector)) => pdp11_embedded_set_interrupt(level, vector),
+            None => pdp11_embedded_clear_interrupt(),
+        }
     }
 }
 
