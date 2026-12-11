@@ -490,6 +490,7 @@ extern int32 get_vector (int32 nipl);
    device request after each CPU slice; get_vector acknowledges this sample. */
 static volatile uint8_t embedded_irq_level;
 static volatile uint16_t embedded_irq_vector;
+static uint8_t embedded_irq_seen;
 extern void pdp11_embedded_interrupt_ack (uint16_t vector);
 
 void pdp11_embedded_set_interrupt (uint8_t priority_level, uint16_t vector)
@@ -501,13 +502,22 @@ void pdp11_embedded_set_interrupt (uint8_t priority_level, uint16_t vector)
 void pdp11_embedded_clear_interrupt (void)
 {
     embedded_irq_level = 0;
+    embedded_irq_seen = 0;
 }
 
+/* Match eCat3: VIRQ must be present at two consecutive instruction-boundary
+   samples before the console CPU accepts it. */
+static int32 embedded_irq_poll (int32 nipl)
+{
+    uint8_t present = (embedded_irq_level != 0);
+    uint8_t ready = present && embedded_irq_seen;
+    embedded_irq_seen = present;
+    return ready && ((int32) embedded_irq_level > nipl);
+}
+
+/* External interrupts are sampled explicitly in the instruction loop. */
 int32 calc_ints (int32 nipl, int32 trq)
 {
-    if ((embedded_irq_level != 0) &&
-        ((int32) embedded_irq_level > nipl))
-        return trq | TRAP_INT;
     return trq & ~TRAP_INT;
 }
 
@@ -519,6 +529,7 @@ int32 get_vector (int32 nipl)
         return 0;
     vector = embedded_irq_vector;
     embedded_irq_level = 0;
+    embedded_irq_seen = 0;
     pdp11_embedded_interrupt_ack (vector);
     return (int32) vector;
 }
@@ -1038,6 +1049,13 @@ while (reason == 0)  {
         pdp11_embedded_halt_pending = 0;
         trap_req |= TRAP_NXM;                            /* vector 000004 */
     }
+#endif
+#if defined (PDP11_EMBEDDED)
+    /* Poll once per instruction boundary; first sample arms, second accepts. */
+    if (embedded_irq_poll (ipl))
+        trap_req |= TRAP_INT;
+    else
+        trap_req &= ~TRAP_INT;
 #endif
     if (trap_req) {                                     /* check traps, ints */
         trapea = 0;                                     /* assume srch fails */
