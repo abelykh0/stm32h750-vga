@@ -4,6 +4,9 @@
 //! deliberately opt-in: the foreground scheduler must call `run_slice` only
 //! after guest PC/PSW and device-service ordering have been established.
 
+/// Configured guest CPU clock; used by the execution pacer and status display.
+pub(crate) const CPU_FREQUENCY_HZ: u32 = 8_000_000;
+
 // KOI-7 N0/N1 character-set selection, controlled by the RUS/LAT key.
 // Alt/AR2 is a prefix key: apply it to the next translated terminal key.
 static AR2_PENDING: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
@@ -208,10 +211,10 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
     let mut memory = crate::dvk_cpu_memory::CpuPhysicalMemory;
 
     // Keep foreground slices short so storage, console and interrupt service
-    // remain responsive. The guest is a DVK-3 К1801ВМ2 at 8 MHz.
+    // remain responsive.
     const SLICE_GUEST_CYCLES: u32 = 512;
-    // DWT runs at 480 MHz: one 8-MHz guest cycle is 60 DWT cycles.
-    const DWT_CYCLES_PER_GUEST_CYCLE: u32 = 480_000_000 / 8_000_000;
+    // Convert guest CPU cycles to DWT cycles using the configured CPU clock.
+    const DWT_CYCLES_PER_GUEST_CYCLE: u32 = 480_000_000 / CPU_FREQUENCY_HZ;
     const CPU_SLICE_DWT_CYCLES: u32 =
         SLICE_GUEST_CYCLES * DWT_CYCLES_PER_GUEST_CYCLE;
 
