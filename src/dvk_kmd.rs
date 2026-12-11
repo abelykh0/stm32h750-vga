@@ -58,6 +58,69 @@ struct PendingCommand {
     parameter_address: u32,
 }
 
+struct TransferParameters {
+    unit: u8,
+    dma_address: u32,
+    sector: u32,
+    cylinder: u32,
+    head: u32,
+    byte_count: u32,
+}
+
+/// Read and decode the common four-word KMD transfer parameter block.
+fn read_transfer_parameters<M: KmdMemory>(
+    memory: &M,
+    command: PendingCommand,
+) -> Option<TransferParameters> {
+    let pa = command.parameter_address;
+    if pa & 1 != 0
+        || pa.checked_add(PARAMETER_BYTES).is_none()
+        || pa + PARAMETER_BYTES > memory.byte_len()
+    {
+        return None;
+    }
+
+    let param0 = memory.read_word(pa)?;
+    let param1 = memory.read_word(pa + 2)?;
+    let param2 = memory.read_word(pa + 4)?;
+    let param3 = memory.read_word(pa + 6)?;
+
+    Some(TransferParameters {
+        unit: (param0 & 0x0003) as u8,
+        head: u32::from((param0 >> 2) & 1),
+        dma_address: (u32::from(param0 & 0xff00) << 8) | u32::from(param1),
+        sector: u32::from(param2 & 0x00ff),
+        cylinder: u32::from(param2 >> 8),
+        byte_count: u32::from(param3) * 2,
+    })
+}
+
+/// Validate the common DMA and disk range and return the first LBA and
+/// number of sectors. The final sector may be only partially transferred.
+fn transfer_range<M: KmdMemory>(
+    memory: &M,
+    parameters: &TransferParameters,
+) -> Option<(u32, u32)> {
+    if parameters.dma_address & 1 != 0 || parameters.byte_count == 0 {
+        return None;
+    }
+
+    let sector_count = (parameters.byte_count + SECTOR_BYTES as u32 - 1)
+        / SECTOR_BYTES as u32;
+    let first_lba = chs_to_lba(
+        parameters.cylinder,
+        parameters.head,
+        parameters.sector,
+    )?;
+    let last_lba = first_lba.checked_add(sector_count)?;
+    let dma_end = parameters.dma_address.checked_add(parameters.byte_count)?;
+    if last_lba > IMAGE_SECTORS || dma_end > memory.byte_len() {
+        return None;
+    }
+
+    Some((first_lba, sector_count))
+}
+
 /// Firmware-side model of the two-register KMD controller.
 pub(crate) struct Kmd {
     control: u16,
@@ -183,64 +246,34 @@ impl Kmd {
         disks: &D,
         command: PendingCommand,
     ) -> bool {
-        let pa = command.parameter_address;
-        if pa & 1 != 0
-            || pa.checked_add(PARAMETER_BYTES).is_none()
-            || pa + PARAMETER_BYTES > memory.byte_len()
-        {
+        let Some(parameters) = read_transfer_parameters(memory, command) else {
             return false;
-        }
+        };
 
-        let Some(param0) = memory.read_word(pa) else { return false };
-        let Some(param1) = memory.read_word(pa + 2) else { return false };
-        let Some(param2) = memory.read_word(pa + 4) else { return false };
-        let Some(param3) = memory.read_word(pa + 6) else { return false };
-
-        let unit = (param0 & 0x0003) as u8;
-        let head = u32::from((param0 >> 2) & 1);
-        let dma_address = (u32::from(param0 & 0xff00) << 8) | u32::from(param1);
-        let sector = u32::from(param2 & 0x00ff);
-        let cylinder = u32::from(param2 >> 8);
-        let byte_count = u32::from(param3) * 2;
-
-        if disks.is_read_only(unit) {
+        if disks.is_read_only(parameters.unit) {
             self.status |= STATUS_WRITE_PROTECTED;
             return false;
         }
-        if dma_address & 1 != 0 || byte_count == 0 {
-            return false;
-        }
 
-        let sector_count = (byte_count + SECTOR_BYTES as u32 - 1)
-            / SECTOR_BYTES as u32;
-        let Some(first_lba) = chs_to_lba(cylinder, head, sector) else {
+        let Some((first_lba, sector_count)) = transfer_range(memory, &parameters) else {
             return false;
         };
-        let Some(last_lba) = first_lba.checked_add(sector_count) else {
-            return false;
-        };
-        let Some(dma_end) = dma_address.checked_add(byte_count) else {
-            return false;
-        };
-        if last_lba > IMAGE_SECTORS || dma_end > memory.byte_len() {
-            return false;
-        }
 
         let mut sector_buffer = [0u8; SECTOR_BYTES];
-        let mut remaining = byte_count;
+        let mut remaining = parameters.byte_count;
         for index in 0..sector_count {
             let Ok(lba) = u16::try_from(first_lba + index) else {
                 return false;
             };
             let count = remaining.min(SECTOR_BYTES as u32) as usize;
             if count != SECTOR_BYTES
-                && disks.read_sector(unit, lba, &mut sector_buffer).is_err()
+                && disks.read_sector(parameters.unit, lba, &mut sector_buffer).is_err()
             {
                 return false;
             }
-            let source = dma_address + index * SECTOR_BYTES as u32;
+            let source = parameters.dma_address + index * SECTOR_BYTES as u32;
             if !memory.read_bytes(source, &mut sector_buffer[..count])
-                || disks.write_sector(unit, lba, &sector_buffer).is_err()
+                || disks.write_sector(parameters.unit, lba, &sector_buffer).is_err()
             {
                 return false;
             }
@@ -278,58 +311,24 @@ impl Kmd {
         disks: &D,
         command: PendingCommand,
     ) -> bool {
-        let pa = command.parameter_address;
-        if pa & 1 != 0
-            || pa.checked_add(PARAMETER_BYTES).is_none()
-            || pa + PARAMETER_BYTES > memory.byte_len()
-        {
-            return false;
-        }
-
-        let Some(param0) = memory.read_word(pa) else { return false };
-        let Some(param1) = memory.read_word(pa + 2) else { return false };
-        let Some(param2) = memory.read_word(pa + 4) else { return false };
-        let Some(param3) = memory.read_word(pa + 6) else { return false };
-
-        let unit = (param0 & 0x0003) as u8;
-        let head = u32::from((param0 >> 2) & 1);
-        let dma_address = (u32::from(param0 & 0xff00) << 8) | u32::from(param1);
-        let sector = u32::from(param2 & 0x00ff);
-        let cylinder = u32::from(param2 >> 8);
-        let byte_count = u32::from(param3) * 2;
-
-        // KMD sector numbers are one-based. The word count can describe a
-        // partial final sector, so round the storage read up to full sectors.
-        if dma_address & 1 != 0 || byte_count == 0 {
-            return false;
-        }
-
-        let sector_count = (byte_count + SECTOR_BYTES as u32 - 1)
-            / SECTOR_BYTES as u32;
-        let Some(first_lba) = chs_to_lba(cylinder, head, sector) else {
+        let Some(parameters) = read_transfer_parameters(memory, command) else {
             return false;
         };
-        let Some(last_lba) = first_lba.checked_add(sector_count) else {
+        let Some((first_lba, sector_count)) = transfer_range(memory, &parameters) else {
             return false;
         };
-        let Some(dma_end) = dma_address.checked_add(byte_count) else {
-            return false;
-        };
-        if last_lba > IMAGE_SECTORS || dma_end > memory.byte_len() {
-            return false;
-        }
 
         let mut sector_buffer = [0u8; SECTOR_BYTES];
-        let mut remaining = byte_count;
+        let mut remaining = parameters.byte_count;
         for index in 0..sector_count {
             let Ok(lba) = u16::try_from(first_lba + index) else {
                 return false;
             };
-            if disks.read_sector(unit, lba, &mut sector_buffer).is_err() {
+            if disks.read_sector(parameters.unit, lba, &mut sector_buffer).is_err() {
                 return false;
             }
             let count = remaining.min(SECTOR_BYTES as u32) as usize;
-            let destination = dma_address + index * SECTOR_BYTES as u32;
+            let destination = parameters.dma_address + index * SECTOR_BYTES as u32;
             if !memory.write_bytes(destination, &sector_buffer[..count]) {
                 return false;
             }
