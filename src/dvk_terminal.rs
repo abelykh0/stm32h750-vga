@@ -6,6 +6,72 @@
 
 use crate::text::{self, TEXT_COLUMNS};
 
+/// Count Unicode scalar values in a UTF-8 string literal.
+const fn windows1251_len(value: &str) -> usize {
+    let bytes = value.as_bytes();
+    let mut index = 0;
+    let mut length = 0;
+    while index < bytes.len() {
+        let first = bytes[index];
+        index += if first < 0x80 { 1 } else if first & 0xE0 == 0xC0 { 2 } else if first & 0xF0 == 0xE0 { 3 } else { 4 };
+        length += 1;
+    }
+    length
+}
+
+const fn unicode_to_windows1251(codepoint: u32) -> u8 {
+    match codepoint {
+        0x0000..=0x007F => codepoint as u8,
+        0x0401 => 0xA8, // Ё
+        0x0451 => 0xB8, // ё
+        0x0410..=0x042F => (codepoint - 0x0410 + 0xC0) as u8, // А..Я
+        0x0430..=0x044F => (codepoint - 0x0430 + 0xE0) as u8, // а..я
+        _ => b'?',
+    }
+}
+
+const fn encode_windows1251<const N: usize>(value: &str) -> [u8; N] {
+    let bytes = value.as_bytes();
+    let mut output = [0; N];
+    let mut input_index = 0;
+    let mut output_index = 0;
+    while input_index < bytes.len() {
+        let first = bytes[input_index];
+        let (codepoint, width) = if first < 0x80 {
+            (first as u32, 1)
+        } else if first & 0xE0 == 0xC0 {
+            ((((first & 0x1F) as u32) << 6) | (bytes[input_index + 1] & 0x3F) as u32, 2)
+        } else if first & 0xF0 == 0xE0 {
+            (
+                (((first & 0x0F) as u32) << 12)
+                    | (((bytes[input_index + 1] & 0x3F) as u32) << 6)
+                    | (bytes[input_index + 2] & 0x3F) as u32,
+                3,
+            )
+        } else {
+            (
+                (((first & 0x07) as u32) << 18)
+                    | (((bytes[input_index + 1] & 0x3F) as u32) << 12)
+                    | (((bytes[input_index + 2] & 0x3F) as u32) << 6)
+                    | (bytes[input_index + 3] & 0x3F) as u32,
+                4,
+            )
+        };
+        output[output_index] = unicode_to_windows1251(codepoint);
+        input_index += width;
+        output_index += 1;
+    }
+    output
+}
+
+macro_rules! win1251 {
+    ($value:literal) => {{
+        const LENGTH: usize = windows1251_len($value);
+        const BYTES: [u8; LENGTH] = encode_windows1251::<LENGTH>($value);
+        &BYTES
+    }};
+}
+
 const COLS: usize = 80;
 const ROWS: usize = 24;
 const LEFT: usize = (text::TEXT_COLUMNS - (COLS + 2)) / 2;
@@ -531,21 +597,20 @@ impl Terminal {
     /// The right margin is reserved for host controls and is never touched by
     /// terminal scrolling or guest erase commands.
     fn draw_keyboard_legend(&self) {
-        // CP1251 labels keep the host-key hints in the terminal's Cyrillic font.
-        // A dash means that the corresponding physical terminal key is not emulated.
+        // UTF-8 source strings are converted to Windows-1251 at compile time.
         const LINES: [&[u8]; 12] = [
-            b"\xCA\xCB\xC0\xC2\xC8\xD8\xC8",
+            win1251!("КЛАВИШИ"),
             b"",
-            b"\xD0\xD3\xD1  Left Win",
-            b"\xCB\xC0\xD2  Menu",
-            b"\xCF\xD1   F10",
-            b"\xC0\xD0\x31  F3",
-            b"\xC0\xD0\x32  Alt",
+            win1251!("РУС  Left Win"),
+            win1251!("ЛАТ  Menu"),
+            win1251!("ПС   F10"),
+            win1251!("АР1  F3"),
+            win1251!("АР2  Alt"),
             b"ESC     Esc",
-            b"\xD1\xD2\xCE\xCF  F12",
-            b"\xC3\xD2   Tab",
-            b"\xD1\x31  F4",
-            b"\xD1\xD3  Ctrl",
+            win1251!("СТОП  F12"),
+            win1251!("ГТ   Tab"),
+            win1251!("С1  F4"),
+            win1251!("СУ  Ctrl"),
         ];
         let column = LEFT + COLS + 8;
         let first_row = TOP + 3;
