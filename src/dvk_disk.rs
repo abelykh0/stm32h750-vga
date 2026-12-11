@@ -295,17 +295,6 @@ impl DiskImages {
         }
     }
 
-    /// Verify that the root directory contains the expected 800 KB KMD image.
-    /// This checks metadata and file length only; no image data sector is read.
-    pub(crate) fn validate_kmd0(&self) -> Result<(), ()> {
-        self.validate_unit(0)
-    }
-
-    fn validate_unit(&self, unit: u8) -> Result<(), ()> {
-        let image_length = self.file_mut(unit)?.seek(SeekFrom::End(0)).map_err(|_| ())?;
-        if image_length == IMAGE_SIZE { Ok(()) } else { Err(()) }
-    }
-
     /// Access the retained file handle. All disk service is serialized in the
     /// foreground emulator loop; no ISR or concurrent caller may access it.
     fn file_mut(&self, unit: u8) -> Result<&mut KmdFile, ()> {
