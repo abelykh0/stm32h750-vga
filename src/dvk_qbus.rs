@@ -66,6 +66,7 @@ pub(crate) struct Qbus {
     rti_done: bool,
     rti_interrupt_pending: bool,
     rti_data: u16,
+    tti_poll_requested: bool,
     rti_read_count: u32,
     rti_last_read: u8,
     // Most recent DL11 RBUF reads: (byte, guest PC sampled at bus access).
@@ -107,6 +108,7 @@ impl Qbus {
             rti_done: false,
             rti_interrupt_pending: false,
             rti_data: 0,
+            tti_poll_requested: false,
             rti_read_count: 0,
             rti_last_read: 0,
             rti_read_trace: [(0, 0); 4],
@@ -149,6 +151,7 @@ impl Qbus {
             rti_done: false,
             rti_interrupt_pending: false,
             rti_data: 0,
+            tti_poll_requested: false,
             rti_read_count: 0,
             rti_last_read: 0,
             rti_read_trace: [(0, 0); 4],
@@ -183,21 +186,18 @@ impl Qbus {
         if (DL11_RCSR..=DL11_RCSR + 3).contains(&address) {
             return match ((address - DL11_RCSR) >> 1) & 1 {
                 0 => {
-                    // Match the working RT-11/15IE emulator's polled FIFO:
-                    // DONE remains set while at least one key is queued.
-                    self.rti_done = self.input_head != self.input_tail;
+                    // RCSR reports the receiver holding register, not the host
+                    // input queue. DONE is cleared only by an RBUF read.
                     Some((if self.rti_done { DL11_RCSR_DONE } else { 0 })
                         | if self.rti_interrupt_enable { DL11_RCSR_IE } else { 0 })
                 },
                 _ => {
-                    // RBUF consumes exactly one queued key. If more keys remain,
-                    // RCSR.DONE stays asserted for the next polling iteration.
-                    if self.input_tail != self.input_head {
-                        self.rti_data = u16::from(self.input_queue[self.input_tail]);
-                        self.input_tail = (self.input_tail + 1) & INPUT_QUEUE_MASK;
-                    }
-                    self.rti_done = self.input_tail != self.input_head;
-                    self.rti_interrupt_pending = self.rti_interrupt_enable && self.rti_done;
+                    // SIMH TTI: reading RBUF clears DONE and the interrupt
+                    // request, returns the last byte, and schedules another
+                    // input-service poll. An empty read retains the last byte.
+                    self.rti_done = false;
+                    self.rti_interrupt_pending = false;
+                    self.tti_poll_requested = true;
                     self.rti_read_count = self.rti_read_count.wrapping_add(1);
                     self.rti_last_read = self.rti_data as u8;
                     Some(self.rti_data)
@@ -313,6 +313,7 @@ impl Qbus {
         self.rti_done = false;
         self.rti_interrupt_pending = false;
         self.rti_data = 0;
+        self.tti_poll_requested = false;
         self.rti_read_count = 0;
         self.rti_last_read = 0;
         self.rti_read_trace = [(0, 0); 4];
@@ -383,28 +384,34 @@ impl Qbus {
         self.rti_read_trace[0] = (self.rti_last_read, pc);
     }
 
-    /// Queue host keyboard events for direct polling through RCSR/RBUF.
+    /// Queue host keyboard input. The bytes become visible to the emulated
+    /// DL11 only when the periodic TTI service transfers one into its BUF.
     pub(crate) fn queue_console_input(&mut self, byte: u8) {
         let next = (self.input_head + 1) & INPUT_QUEUE_MASK;
         if next != self.input_tail {
             self.input_queue[self.input_head] = byte;
             self.input_head = next;
-            self.rti_done = true;
-            if self.rti_interrupt_enable {
-                self.rti_interrupt_pending = true;
-            }
         }
     }
 
-    /// The reference XONIX-capable emulator exposes the keyboard FIFO directly
-    /// through RCSR/RBUF; no 60-Hz staging poll is required.
+    /// RBUF reads schedule the next SIMH-style TTI input service.
     pub(crate) fn take_tti_poll_request(&mut self) -> bool {
-        false
+        core::mem::replace(&mut self.tti_poll_requested, false)
     }
 
-    /// Retained as a no-op for the existing foreground scheduler interface.
+    /// Run one terminal-input service poll. Like SIMH TTI, a new character
+    /// is transferred only when the one-byte receiver is empty.
     pub(crate) fn poll_console_input(&mut self, _now: u32) {
-        self.rti_done = self.input_head != self.input_tail;
+        if self.rti_done || self.input_tail == self.input_head {
+            return;
+        }
+
+        self.rti_data = u16::from(self.input_queue[self.input_tail]);
+        self.input_tail = (self.input_tail + 1) & INPUT_QUEUE_MASK;
+        self.rti_done = true;
+        if self.rti_interrupt_enable {
+            self.rti_interrupt_pending = true;
+        }
     }
 
     /// Transfer queued guest console characters to the display terminal.
@@ -469,10 +476,10 @@ impl Qbus {
         self.clock_interrupt_pending = false;
     }
 
-    /// The SIMH dli_iack() callback clears the request, not RCSR.DONE.
+    /// CPU interrupt acceptance clears the request only. RCSR.DONE and BUF
+    /// remain untouched until the guest reads RBUF.
     fn acknowledge_tti_interrupt(&mut self) {
-        self.rti_interrupt_pending =
-            self.rti_interrupt_enable && self.input_head != self.input_tail;
+        self.rti_interrupt_pending = false;
     }
 }
 
@@ -605,56 +612,69 @@ mod tests {
     }
 
     #[test]
-    fn keyboard_fifo_is_visible_without_a_timer_poll() {
+    fn dl11_receiver_requires_service_poll_and_rbuf_acknowledges_data() {
         let mut bus = Qbus::dvk2();
         assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(0));
         assert!(bus.write(DL11_RCSR, DL11_RCSR_IE, ACCESS_WRITE));
 
         bus.queue_console_input(b'4');
         bus.queue_console_input(b'5');
-        assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_DONE | DL11_RCSR_IE));
-        assert_eq!(bus.pending_interrupt(), Some((4, 0o060)));
 
-        // RBUF consumes one key; DONE remains set while another key is queued.
-        assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'4' as u16));
-        assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_DONE | DL11_RCSR_IE));
-        assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'5' as u16));
+        // Host input is not immediately visible in the hardware receiver.
         assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_IE));
         assert_eq!(bus.pending_interrupt(), None);
 
-        // An empty RBUF read retains the last data byte, as in rt11play.py.
+        bus.poll_console_input(0);
+        assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_DONE | DL11_RCSR_IE));
+        assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'4' as u16));
+        assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_IE));
+        assert!(bus.take_tti_poll_request());
+
+        // CPU acceptance clears the interrupt request, not receiver DONE.
+        bus.poll_console_input(1);
+        assert_eq!(bus.pending_interrupt(), Some((4, 0o060)));
+        bus.acknowledge_tti_interrupt();
+        assert_eq!(bus.pending_interrupt(), None);
+        assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_DONE | DL11_RCSR_IE));
+
+        // A second RBUF read returns the next byte and clears DONE again.
+        assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'5' as u16));
+        assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_IE));
         assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'5' as u16));
     }
 
     #[test]
-    fn keyboard_fifo_preserves_bytes_and_rbuf_writes_do_not_consume() {
+    fn dl11_receiver_interrupt_enable_and_disable_follow_simh() {
         let mut bus = Qbus::dvk2();
-        bus.queue_console_input(0xC1);
-        bus.queue_console_input(b'Z');
-        assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_DONE));
-        assert!(bus.write(DL11_RBUF, 0x1234, ACCESS_WRITE));
-        assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_DONE));
-        assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(0xC1));
-        assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'Z' as u16));
+        bus.queue_console_input(b'A');
+        bus.poll_console_input(0);
+        assert_eq!(bus.pending_interrupt(), None);
+
+        // Enabling IE with DONE already set requests the receiver interrupt.
+        bus.write(DL11_RCSR, DL11_RCSR_IE, ACCESS_WRITE);
+        assert_eq!(bus.pending_interrupt(), Some((4, 0o060)));
+
+        // Acknowledge clears the request but leaves DONE and BUF intact.
+        bus.acknowledge_tti_interrupt();
+        assert_eq!(bus.pending_interrupt(), None);
+        assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_DONE | DL11_RCSR_IE));
+
+        // Disabling IE suppresses a subsequent request; RBUF still clears DONE.
+        bus.write(DL11_RCSR, 0, ACCESS_WRITE);
+        assert_eq!(bus.pending_interrupt(), None);
+        assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'A' as u16));
         assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(0));
     }
 
     #[test]
-    fn keyboard_fifo_interrupt_enable_tracks_queued_data() {
+    fn dl11_rbuf_writes_do_not_consume_input() {
         let mut bus = Qbus::dvk2();
-        bus.queue_console_input(b'A');
-        assert_eq!(bus.pending_interrupt(), None);
-
-        // Enabling IE while input is queued immediately requests TTI.
-        bus.write(DL11_RCSR, DL11_RCSR_IE, ACCESS_WRITE);
-        assert_eq!(bus.pending_interrupt(), Some((4, 0o060)));
-
-        // Acknowledge does not hide data; the pending level is restored while
-        // the FIFO remains nonempty.
-        bus.acknowledge_tti_interrupt();
-        assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_DONE | DL11_RCSR_IE));
-        assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'A' as u16));
-        assert_eq!(bus.pending_interrupt(), None);
+        bus.queue_console_input(0xC1);
+        bus.poll_console_input(0);
+        assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_DONE));
+        assert!(bus.write(DL11_RBUF, 0x1234, ACCESS_WRITE));
+        assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_DONE));
+        assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(0xC1));
     }
 
     #[test]
