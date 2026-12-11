@@ -375,6 +375,12 @@ static int32 pdp11_embedded_instruction_cycles (int32 ir)
                 cycles += 17;         /* destination DATIO (VM2) */
         }
         cycles += 1;                  /* register ALU */
+        /* eCat3's 1801VM2 legacy model adds internal operand overhead
+           beyond the external DATI/DATO/DATIO bus cycles. */
+        if (src_mode != 0)
+            cycles += 3;              /* C_SRC_MEM */
+        if (dst_mode != 0)
+            cycles += 5;              /* C_DST_MEM */
         return cycles;
     }
 
