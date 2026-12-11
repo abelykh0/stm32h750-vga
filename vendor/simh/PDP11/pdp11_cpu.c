@@ -501,6 +501,7 @@ void pdp11_embedded_set_interrupt (uint8_t priority_level, uint16_t vector)
 void pdp11_embedded_clear_interrupt (void)
 {
     embedded_irq_level = 0;
+    embedded_irq_vector = 0;
 }
 
 /* DVK-2 uses the 1801VM1: unlike eCat3's VM2 console CPU, it does not
@@ -529,6 +530,7 @@ int32 get_vector (int32 nipl)
         return 0;
     vector = embedded_irq_vector;
     embedded_irq_level = 0;
+    embedded_irq_vector = 0;
     pdp11_embedded_interrupt_ack (vector);
     return (int32) vector;
 }
