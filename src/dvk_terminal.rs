@@ -601,16 +601,16 @@ impl Terminal {
         const LINES: [&[u8]; 12] = [
             win1251!("КЛАВИШИ"),
             b"",
-            win1251!("РУС  Left Win"),
-            win1251!("ЛАТ  Menu"),
-            win1251!("ПС   F10"),
-            win1251!("АР1  F3"),
-            win1251!("АР2  Alt"),
-            b"ESC     Esc",
+            win1251!("РУС   Left Win"),
+            win1251!("ЛАТ   Menu"),
+            win1251!("ПС    F10"),
+            win1251!("АР1   F3"),
+            win1251!("АР2   Alt"),
+            win1251!("ESC   Esc"),
             win1251!("СТОП  F12"),
-            win1251!("ГТ   Tab"),
-            win1251!("С1  F4"),
-            win1251!("СУ  Ctrl"),
+            win1251!("ГТ    Tab"),
+            win1251!("С1    F4"),
+            win1251!("СУ    Ctrl"),
         ];
         let column = LEFT + COLS + 8;
         let first_row = TOP + 3;
