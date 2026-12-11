@@ -486,8 +486,8 @@ extern int32 calc_ints (int32 nipl, int32 trq);
 extern int32 get_vector (int32 nipl);
 
 #if defined (PDP11_EMBEDDED)
-/* Single-source interrupt bridge. The foreground platform republishes a
-   device request after each CPU slice; get_vector acknowledges this sample. */
+/* Single-source interrupt bridge. The foreground publishes device events
+   between CPU slices; Qbus register accesses also refresh the live request. */
 static volatile uint8_t embedded_irq_level;
 static volatile uint16_t embedded_irq_vector;
 extern void pdp11_embedded_interrupt_ack (uint16_t vector);
