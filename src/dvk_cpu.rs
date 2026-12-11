@@ -27,10 +27,13 @@ unsafe extern "C" {
 pub(crate) fn initialize() -> bool {
     // cpu_reset's embedded implementation accepts a null DEVICE pointer and
     // binds M to the statically allocated SRAM1 guest-memory array.
-    let status = unsafe { cpu_reset(core::ptr::null_mut()) };
-    status == 0
-        && unsafe { pdp11_embedded_memory_size() }
-            == crate::dvk_cpu_ram::PDP11_MEMORY_BYTES as u32
+    // SAFETY: both calls use the embedded SIMH ABI; cpu_reset explicitly
+    // accepts a null DEVICE pointer and memory_size has no pointer arguments.
+    unsafe {
+        cpu_reset(core::ptr::null_mut()) == 0
+            && pdp11_embedded_memory_size()
+                == crate::dvk_cpu_ram::PDP11_MEMORY_BYTES as u32
+    }
 }
 
 /// Execute guest instructions until the requested guest-cycle budget is consumed.
@@ -278,13 +281,13 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
         crate::dvk_qbus::drain_console_output(terminal, cortex_m::peripheral::DWT::cycle_count());
         terminal.poll();
 
-        match crate::dvk_qbus::pending_interrupt() {
-            Some((level, vector)) => unsafe {
-                pdp11_embedded_set_interrupt(level, vector);
-            },
-            None => unsafe {
-                pdp11_embedded_clear_interrupt();
-            },
+        // SAFETY: these scalar-only calls update the embedded CPU's
+        // interrupt latch from the single foreground execution context.
+        unsafe {
+            match crate::dvk_qbus::pending_interrupt() {
+                Some((level, vector)) => pdp11_embedded_set_interrupt(level, vector),
+                None => pdp11_embedded_clear_interrupt(),
+            }
         }
 
         // Pace guest cycles against the 8-MHz DVK-3 clock. Foreground
