@@ -11,7 +11,7 @@ static AR2_PENDING: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8:
 unsafe extern "C" {
     fn cpu_reset(device: *mut core::ffi::c_void) -> i32;
     fn pdp11_embedded_memory_size() -> u32;
-    fn pdp11_embedded_set_instruction_budget(instructions: u32);
+    fn pdp11_embedded_set_cycle_budget(cycles: u32);
     fn pdp11_embedded_prepare_boot(unit: u16) -> i32;
     fn pdp11_embedded_write_bytes(address: u32, source: *const u8, length: u32) -> i32;
     fn pdp11_embedded_set_interrupt(priority_level: u8, vector: u16);
@@ -30,15 +30,15 @@ pub(crate) fn initialize() -> bool {
             == crate::dvk_cpu_ram::PDP11_MEMORY_BYTES as u32
 }
 
-/// Execute at most `instructions` guest instructions.
+/// Execute guest instructions until the requested guest-cycle budget is consumed.
 ///
 /// This function does not schedule devices, poll input, or wait for real time.
 /// The caller must service foreground devices and republish pending interrupts
 /// between slices. It is intentionally not called during startup.
-pub(crate) fn run_slice(instructions: u32) -> i32 {
+pub(crate) fn run_slice(cycles: u32) -> i32 {
     // The C side clamps zero to one and caps the budget at INT32_MAX.
     unsafe {
-        pdp11_embedded_set_instruction_budget(instructions);
+        pdp11_embedded_set_cycle_budget(cycles);
         sim_instr()
     }
 }
@@ -208,16 +208,12 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
     let mut memory = crate::dvk_cpu_memory::CpuPhysicalMemory;
 
     // Keep foreground slices short so storage, console and interrupt service
-    // remain responsive. The guest CPU is paced independently of VGA refresh.
-    const SLICE_INSTRUCTIONS: u32 = 16;
-
-    // Conservative temporary calibration: 100 kguest instructions/s.
-    // The earlier 500 k/s estimate was not verified against the actual DVK-3
-    // CPU variant and made timing-sensitive games run too quickly. This
-    // uniform rate is a calibration knob until per-instruction timing exists.
-    const CPU_INSTRUCTIONS_PER_SECOND: u32 = 100_000;
-    const CPU_CYCLES_PER_INSTRUCTION: u32 = 480_000_000 / CPU_INSTRUCTIONS_PER_SECOND;
-    const CPU_SLICE_CYCLES: u32 = SLICE_INSTRUCTIONS * CPU_CYCLES_PER_INSTRUCTION;
+    // remain responsive. The guest is a DVK-3 К1801ВМ2 at 8 MHz.
+    const SLICE_GUEST_CYCLES: u32 = 512;
+    // DWT runs at 480 MHz: one 8-MHz guest cycle is 60 DWT cycles.
+    const DWT_CYCLES_PER_GUEST_CYCLE: u32 = 480_000_000 / 8_000_000;
+    const CPU_SLICE_DWT_CYCLES: u32 =
+        SLICE_GUEST_CYCLES * DWT_CYCLES_PER_GUEST_CYCLE;
 
     // The DVK line clock runs at 50 Hz. SIMH's TTI keyboard service is
     // independently coscheduled at the 60-Hz terminal polling cadence.
@@ -231,7 +227,7 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
     let mut next_tti_poll = start_cycles.wrapping_add(TTI_POLL_PERIOD_CYCLES);
 
     loop {
-        let result = run_slice(SLICE_INSTRUCTIONS);
+        let result = run_slice(SLICE_GUEST_CYCLES);
         if result != 0 {
             // A SIMH stop reason indicates an unhandled guest trap or CPU stop.
             let message = b"PDP BOOT STOP";
@@ -289,16 +285,16 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
             },
         }
 
-        // Limit sustained guest execution to the conservative calibration
-        // rate above. Device/storage work consumes this same wall-clock budget.
-        // If the foreground falls behind, rebase rather than catch-up bursts.
-        next_cpu_deadline = next_cpu_deadline.wrapping_add(CPU_SLICE_CYCLES);
+        // Pace guest cycles against the 8-MHz DVK-3 clock. Foreground
+        // device/storage work consumes the same wall-clock budget; if it falls
+        // behind, rebase rather than running catch-up bursts.
+        next_cpu_deadline = next_cpu_deadline.wrapping_add(CPU_SLICE_DWT_CYCLES);
         let mut pace_now = cortex_m::peripheral::DWT::cycle_count();
         while (pace_now.wrapping_sub(next_cpu_deadline) as i32) < 0 {
             core::hint::spin_loop();
             pace_now = cortex_m::peripheral::DWT::cycle_count();
         }
-        if (pace_now.wrapping_sub(next_cpu_deadline) as i32) >= CPU_SLICE_CYCLES as i32 {
+        if (pace_now.wrapping_sub(next_cpu_deadline) as i32) >= CPU_SLICE_DWT_CYCLES as i32 {
             next_cpu_deadline = pace_now;
         }
     }
