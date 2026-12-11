@@ -165,10 +165,7 @@ impl FatWrite for SdCardStream {
         let available = (self.length - self.position).min(buffer.len() as u64) as usize;
         let mut completed = 0usize;
         while completed < available {
-            let sector = self.partition_start
-                .checked_add((self.position / SECTOR_SIZE as u64) as u32)
-                .ok_or(())?;
-            let offset = (self.position % SECTOR_SIZE as u64) as usize;
+            let (sector, offset) = self.current_sector_position()?;
             let count = (SECTOR_SIZE - offset).min(available - completed);
 
             if offset != 0 || count != SECTOR_SIZE {
