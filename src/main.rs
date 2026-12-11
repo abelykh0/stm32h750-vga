@@ -100,21 +100,21 @@ fn main() -> ! {
         false
     };
 
+    // Display only startup failures; successful boot is intentionally silent.
     let status: &[u8] = if !cpu_ready {
         b"PDP-11 CPU INIT: FAIL"
-    } else if boot_loaded {
-        b"PDP BOOT - SECTOR LOADED; STARTING"
-    } else if image_valid {
+    } else if !image_valid {
+        b"PDP KMD IMAGE: FAIL"
+    } else if !boot_loaded {
         b"PDP BOOT SECTOR: FAIL"
     } else {
-        b"PDP KMD IMAGE: FAIL"
+        b""
     };
-    let status_color = if cpu_ready && boot_loaded { 0x07E0 } else { 0xF800 };
     for (column, character) in status.iter().copied().enumerate() {
         text::set_cell(
             3 * text::TEXT_COLUMNS + column,
             character,
-            status_color,
+            0xF800,
             0x0017,
         );
     }
