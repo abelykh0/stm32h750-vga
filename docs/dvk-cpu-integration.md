@@ -107,6 +107,16 @@ The short slices allow PS/2, KMD/FatFs, and terminal service between CPU runs.
 An instruction can carry the slice slightly past its budget; it is never split
 mid-instruction.
 
+The current estimator follows eCat3's standard DVK-3 `legacy` timing profile
+(`reply_delay=2`), not its optional `timing=vm2` bus-microcode simulator.
+It uses DATI=9, DATO=12, DATIO=17 clocks and the same addressing-mode costs.
+Double-operand instructions also include eCat3's internal operand overhead:
+3 clocks for a memory source (`C_SRC_MEM`) and 5 for a memory destination
+(`C_DST_MEM`). Register operands incur neither penalty. The optional eCat3
+`vm2` mode instead models individual bus strobes, prefetch/refetch behavior,
+and the actual memory device's reply/wait timing; it is not enabled by the
+standard DVK-3 benchmark configuration.
+
 For the embedded build, `sim_instr()` also skips `build_dib_tab()`, asynchronous
 host event polling, breakpoint checks, and the hosted PC-queue/register-display
 updates. This avoids the `pcq_r` dereference: embedded reset intentionally does
