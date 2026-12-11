@@ -30,13 +30,6 @@ pub(crate) fn initialize() -> bool {
             == crate::dvk_cpu_ram::PDP11_MEMORY_BYTES as u32
 }
 
-/// Set the guest's initial or next instruction-fetch address.
-///
-/// The address must be even and leave room for a 16-bit instruction in RAM.
-pub(crate) fn set_entry_point(address: u16) -> bool {
-    unsafe { pdp11_embedded_set_pc(address) == 1 }
-}
-
 /// Execute at most `instructions` guest instructions.
 ///
 /// This function does not schedule devices, poll input, or wait for real time.
