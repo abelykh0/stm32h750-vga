@@ -149,8 +149,6 @@ impl Qbus {
             rti_done: false,
             rti_interrupt_pending: false,
             rti_data: 0,
-            rti_overrun: false,
-            rti_poll_requested: false,
             rti_read_count: 0,
             rti_last_read: 0,
             rti_read_trace: [(0, 0); 4],
