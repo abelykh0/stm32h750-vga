@@ -135,7 +135,7 @@ declared in `main.rs` yet, because the C bridge symbols are not linkable until
 the CPU C translation unit is integrated.
 
 `pdp11_cpu.c` now has a narrowly guarded `PDP11_EMBEDDED` path. In that build,
-`cpu_model` defaults to `MOD_DVK2`, `cpu_unit.capac` defaults to 56 KiB, and
+`cpu_model` defaults to `MOD_DVK3`, `cpu_unit.capac` defaults to 56 KiB, and
 `cpu_reset()` assigns `M` to `pdp11_embedded_ram` instead of calling `calloc()`.
 The embedded reset path also skips SCP-only character setup, breakpoint setup,
 `auto_config()`, register-display lookup, and `build_dib_tab()`; Qbus dispatch
