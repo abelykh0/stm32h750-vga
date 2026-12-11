@@ -47,6 +47,16 @@ struct SdCardStream {
 }
 
 impl SdCardStream {
+    /// Resolve the current byte position to its absolute SD-card sector and
+    /// offset within that sector. Shared by the read and write adapters.
+    fn current_sector_position(&self) -> Result<(u32, usize), ()> {
+        let relative_sector = u32::try_from(self.position / SECTOR_SIZE as u64)
+            .map_err(|_| ())?;
+        let sector = self.partition_start.checked_add(relative_sector).ok_or(())?;
+        let offset = (self.position % SECTOR_SIZE as u64) as usize;
+        Ok((sector, offset))
+    }
+
     fn new(sdmmc: Sdmmc<pac::SDMMC1, SdCard>) -> Self {
         let card_length = sdmmc.card().map(|card| card.size()).unwrap_or(0);
         let mut stream = Self {
@@ -116,10 +126,7 @@ impl FatRead for SdCardStream {
         let mut completed = 0usize;
 
         while completed < available {
-            let sector = self.partition_start
-                .checked_add((self.position / SECTOR_SIZE as u64) as u32)
-                .ok_or(())?;
-            let offset = (self.position % SECTOR_SIZE as u64) as usize;
+            let (sector, offset) = self.current_sector_position()?;
             let remaining = available - completed;
 
             if offset == 0 && remaining >= SECTOR_SIZE {
