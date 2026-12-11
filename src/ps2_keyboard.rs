@@ -475,7 +475,6 @@ fn service_led_transmitter(now: u32, levels: u32) {
 }
 
 /// Poll receive traffic and the non-blocking host-to-keyboard LED transmitter.
-#[inline]
 pub(crate) fn poll() {
     let now = cortex_m::peripheral::DWT::cycle_count();
     let state = TX_STATE.load(Ordering::Acquire);
