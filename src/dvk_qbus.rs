@@ -63,6 +63,7 @@ pub(crate) struct Qbus {
     tx_deadline_active: bool,
     tto_interrupt_enable: bool,
     tto_done: bool,
+    tto_interrupt_pending: bool,
     rti_interrupt_enable: bool,
     rti_done: bool,
     rti_interrupt_pending: bool,
@@ -92,6 +93,7 @@ impl Qbus {
             tx_deadline_active: false,
             tto_interrupt_enable: false,
             tto_done: true,
+            tto_interrupt_pending: false,
             rti_interrupt_enable: false,
             rti_done: false,
             rti_interrupt_pending: false,
@@ -238,6 +240,7 @@ impl Qbus {
                 self.console_queue[self.console_head] = value as u8;
                 self.console_head = next;
                 self.tto_done = false;
+                self.tto_interrupt_pending = false;
                 if was_empty {
                     self.tx_deadline = now.wrapping_add(DL11_TX_CHARACTER_CYCLES);
                     self.tx_deadline_active = true;
@@ -246,7 +249,13 @@ impl Qbus {
             return true;
         }
         if address == DL11_XCSR {
-            self.tto_interrupt_enable = (value & DL11_XCSR_IE) != 0;
+            let enable = (value & DL11_XCSR_IE) != 0;
+            if !enable {
+                self.tto_interrupt_pending = false;
+            } else if !self.tto_interrupt_enable && self.tto_done {
+                self.tto_interrupt_pending = true;
+            }
+            self.tto_interrupt_enable = enable;
             return true;
         }
         if !(self.kmd_base..self.kmd_base + REGISTER_WINDOW_BYTES).contains(&address) {
@@ -272,6 +281,7 @@ impl Qbus {
         self.tx_deadline_active = false;
         self.tto_interrupt_enable = false;
         self.tto_done = true;
+        self.tto_interrupt_pending = false;
         self.rti_interrupt_enable = false;
         self.rti_done = false;
         self.rti_interrupt_pending = false;
@@ -335,6 +345,9 @@ impl Qbus {
         if self.console_tail == self.console_head {
             self.tx_deadline_active = false;
             self.tto_done = true;
+            if self.tto_interrupt_enable {
+                self.tto_interrupt_pending = true;
+            }
         } else {
             // Keep the serial cadence continuous across queued characters.
             self.tx_deadline = self.tx_deadline.wrapping_add(DL11_TX_CHARACTER_CYCLES);
@@ -357,7 +370,7 @@ impl Qbus {
             Some((INTERRUPT_PRIORITY_LEVEL, INTERRUPT_VECTOR))
         } else if self.rti_interrupt_pending {
             Some((DL11_TTI_PRIORITY, DL11_TTI_VECTOR))
-        } else if self.tto_interrupt_enable && self.tto_done {
+        } else if self.tto_interrupt_pending {
             Some((DL11_TTO_PRIORITY, DL11_TTO_VECTOR))
         } else {
             None
@@ -380,6 +393,10 @@ impl Qbus {
     /// remain untouched until the guest reads RBUF.
     fn acknowledge_tti_interrupt(&mut self) {
         self.rti_interrupt_pending = false;
+    }
+
+    fn acknowledge_tto_interrupt(&mut self) {
+        self.tto_interrupt_pending = false;
     }
 }
 
@@ -509,6 +526,21 @@ mod tests {
         assert_eq!(bus.read(DL11_XCSR, ACCESS_READ), Some(0));
         assert!(!bus.transmit_frame_complete(500_099));
         assert!(bus.transmit_frame_complete(500_100));
+    }
+
+    #[test]
+    fn dl11_transmitter_interrupt_is_acknowledged_until_next_completion() {
+        let mut bus = Qbus::dvk2();
+        assert!(bus.write(DL11_XCSR, DL11_XCSR_IE, ACCESS_WRITE));
+        assert_eq!(bus.pending_interrupt(), Some((DL11_TTO_PRIORITY, DL11_TTO_VECTOR)));
+
+        bus.acknowledge_tto_interrupt();
+        assert_eq!(bus.pending_interrupt(), None);
+
+        // A new transmit clears the previous request; enabling IE while DONE
+        // is clear must not create another request.
+        assert!(bus.write(DL11_XBUF, b'X' as u16, ACCESS_WRITE));
+        assert_eq!(bus.pending_interrupt(), None);
     }
 
     #[test]
@@ -667,6 +699,8 @@ pub extern "C" fn pdp11_embedded_interrupt_ack(vector: u16) {
         bus.acknowledge_clock_interrupt();
     } else if vector == DL11_TTI_VECTOR {
         bus.acknowledge_tti_interrupt();
+    } else if vector == DL11_TTO_VECTOR {
+        bus.acknowledge_tto_interrupt();
     }
 }
 
