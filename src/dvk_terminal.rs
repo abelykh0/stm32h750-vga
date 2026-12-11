@@ -155,32 +155,34 @@ impl Terminal {
             ParserState::NativeEscape => {
                 self.parser = ParserState::Normal;
                 match byte {
-                    b'0' => self.cursor_visible = false, // 15IE: hide cursor
-                    b'1' => self.cursor_visible = true,  // 15IE: show cursor
-                    b'A' => self.row = self.row.saturating_sub(1),
-                    b'B' => self.row = (self.row + 1).min(ROWS - 1),
-                    b'C' => self.col = (self.col + 1).min(COLS - 1),
-                    b'D' => self.col = self.col.saturating_sub(1),
-                    b'E' => self.mode = TerminalMode::Native15Ie,
-                    b'H' => {
+                    b'0' => self.cursor_visible = false, // ESC 0: hide cursor (15IE)
+                    b'1' => self.cursor_visible = true,  // ESC 1: show cursor (15IE)
+                    b'A' => self.row = self.row.saturating_sub(1), // ESC A: cursor up
+                    b'B' => self.row = (self.row + 1).min(ROWS - 1), // ESC B: cursor down
+                    b'C' => self.col = (self.col + 1).min(COLS - 1), // ESC C: cursor right
+                    b'D' => self.col = self.col.saturating_sub(1), // ESC D: cursor left
+                    b'E' => self.mode = TerminalMode::Native15Ie, // ESC E: enter native 15IE mode
+                    b'H' => { // ESC H: cursor home
                         self.row = 0;
                         self.col = 0;
                     }
-                    b'I' => {
+                    b'I' => { // ESC I: reverse line feed; scroll down at top margin
                         if self.row == 0 {
                             self.scroll_down();
                         } else {
                             self.row -= 1;
                         }
                     }
-                    b'J' => self.erase_to_end_of_screen(),
-                    b'K' => self.erase_to_end_of_line(),
-                    b'Y' => self.parser = ParserState::AddressRow,
-                    b'e' => self.cursor_visible = true,  // Legacy compatibility
-                    b'f' => self.cursor_visible = false, // Legacy compatibility
-                    b'[' => self.parser = ParserState::Csi { private: false, parameters: [0; 4], count: 0 },
-                    b'^' => self.parser = ParserState::StringIgnore, // PM: ignore string through ST
-                    _ => {},
+                    b'J' => self.erase_to_end_of_screen(), // ESC J: erase cursor to end of screen
+                    b'K' => self.erase_to_end_of_line(), // ESC K: erase cursor to end of line
+                    b'Y' => self.parser = ParserState::AddressRow, // ESC Y: consume row and column address bytes
+                    b'e' => self.cursor_visible = true,  // ESC e: show cursor (compatibility)
+                    b'f' => self.cursor_visible = false, // ESC f: hide cursor (compatibility)
+                    b'[' => self.parser = ParserState::Csi { private: false, parameters: [0; 4], count: 0 }, // ESC [: begin CSI sequence
+                    b'^' => self.parser = ParserState::StringIgnore, // ESC ^: ignore PM string through ST
+                    b'?' | b'.' => self.cursor_visible = false, // ESC ? / ESC .: hide cursor (KGD)
+                    b'@' | b',' => self.cursor_visible = true, // ESC @ / ESC ,: show cursor (KGD)
+                    _ => {}, // Unimplemented or unknown ESC command: ignore
                 }
             }
             ParserState::StringIgnore => {
@@ -364,32 +366,32 @@ impl Terminal {
     /// Process the command byte following ESC in VT52-compatible scope mode.
     fn process_escape(&mut self, byte: u8) {
         match byte {
-            b'A' => self.row = self.row.saturating_sub(1),
-            b'B' => self.row = (self.row + 1).min(ROWS - 1),
-            b'C' => self.col = (self.col + 1).min(COLS - 1),
-            b'D' => self.col = self.col.saturating_sub(1),
-            b'E' => self.mode = TerminalMode::Native15Ie,
-            b'H' => {
+            b'A' => self.row = self.row.saturating_sub(1), // ESC A: cursor up
+            b'B' => self.row = (self.row + 1).min(ROWS - 1), // ESC B: cursor down
+            b'C' => self.col = (self.col + 1).min(COLS - 1), // ESC C: cursor right
+            b'D' => self.col = self.col.saturating_sub(1), // ESC D: cursor left
+            b'E' => self.mode = TerminalMode::Native15Ie, // ESC E: enter native 15IE mode
+            b'H' => { // ESC H: cursor home
                 self.row = 0;
                 self.col = 0;
             }
-            b'I' => {
+            b'I' => { // ESC I: reverse line feed; scroll down at top margin
                 if self.row == 0 {
                     self.scroll_down();
                 } else {
                     self.row -= 1;
                 }
             }
-            b'J' => self.erase_to_end_of_screen(),
-            b'K' => self.erase_to_end_of_line(),
-            b'Y' => self.parser = ParserState::AddressRow,
-            b'?' | b'.' => self.cursor_visible = false, // KGD native: hide cursor
-            b'@' | b',' => self.cursor_visible = true,  // KGD native: show cursor
-            b'[' => self.parser = ParserState::Csi { private: false, parameters: [0; 4], count: 0 },
-            b'^' => self.parser = ParserState::StringIgnore, // PM: ignore string through ST
-            b'e' => self.cursor_visible = true,  // VT52 compatibility
-            b'f' => self.cursor_visible = false, // VT52 compatibility
-            _ => {},
+            b'J' => self.erase_to_end_of_screen(), // ESC J: erase cursor to end of screen
+            b'K' => self.erase_to_end_of_line(), // ESC K: erase cursor to end of line
+            b'Y' => self.parser = ParserState::AddressRow, // ESC Y: consume row and column address bytes
+            b'?' | b'.' => self.cursor_visible = false, // ESC ? / ESC .: hide cursor (KGD)
+            b'@' | b',' => self.cursor_visible = true, // ESC @ / ESC ,: show cursor (KGD)
+            b'[' => self.parser = ParserState::Csi { private: false, parameters: [0; 4], count: 0 }, // ESC [: begin CSI sequence
+            b'^' => self.parser = ParserState::StringIgnore, // ESC ^: ignore PM string through ST
+            b'e' => self.cursor_visible = true,  // ESC e: show cursor (compatibility)
+            b'f' => self.cursor_visible = false, // ESC f: hide cursor (compatibility)
+            _ => {}, // Unimplemented or unknown ESC command: ignore
         }
     }
 
