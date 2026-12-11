@@ -413,9 +413,7 @@ impl Qbus {
 /// Publish the live Qbus interrupt line to the CPU immediately after a
 /// guest-visible register side effect. eCat3 updates VIRQ synchronously.
 fn sync_interrupt_bridge() {
-    let pending = unsafe {
-        (&*core::ptr::addr_of!(EMBEDDED_QBUS)).pending_interrupt()
-    };
+    let pending = EMBEDDED_QBUS.0.borrow().pending_interrupt();
     unsafe {
         match pending {
             Some((level, vector)) => pdp11_embedded_set_interrupt(level, vector),
@@ -660,14 +658,12 @@ mod tests {
 ///
 /// This is intentionally not called by iopageW or an interrupt handler.
 pub(crate) fn service_foreground<M: KmdMemory, D: KmdDisk>(memory: &mut M, disks: &D) {
-    let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
-    bus.service_kmd(memory, disks);
+    EMBEDDED_QBUS.0.borrow_mut().service_kmd(memory, disks);
 }
 
 /// Queue one physical keyboard character for the emulated DL11 receiver.
 pub(crate) fn queue_console_input(byte: u8) {
-    let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
-    bus.queue_console_input(byte);
+    EMBEDDED_QBUS.0.borrow_mut().queue_console_input(byte);
 }
 
 
@@ -676,8 +672,7 @@ pub(crate) fn drain_console_output(
     terminal: &mut crate::dvk_terminal::Terminal,
     now: u32,
 ) {
-    let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
-    bus.drain_console(terminal, now);
+    EMBEDDED_QBUS.0.borrow_mut().drain_console(terminal, now);
 }
 
 /// Sample the KMD interrupt request after a CPU slice and device service.
@@ -685,26 +680,22 @@ pub(crate) fn drain_console_output(
 /// The platform republishes this level/vector to the CPU bridge after each
 /// instruction batch because the CPU-side bridge acknowledges accepted requests.
 pub(crate) fn pending_interrupt() -> Option<(u8, u16)> {
-    let bus = unsafe { &*core::ptr::addr_of!(EMBEDDED_QBUS) };
-    bus.pending_interrupt()
+    EMBEDDED_QBUS.0.borrow().pending_interrupt()
 }
 
 /// Post one 50-Hz KW11-L line-clock edge.
 pub(crate) fn clock_tick() {
-    let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
-    bus.clock_tick();
+    EMBEDDED_QBUS.0.borrow_mut().clock_tick();
 }
 
 /// Consume the request to reschedule TTI after the guest reads RBUF.
 pub(crate) fn take_tti_poll_reschedule() -> bool {
-    let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
-    bus.take_tti_poll_reschedule()
+    EMBEDDED_QBUS.0.borrow_mut().take_tti_poll_reschedule()
 }
 
 /// Run one 60-Hz DL11 terminal-input service poll.
 pub(crate) fn poll_console_input(now: u32) {
-    let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
-    bus.poll_console_input(now);
+    EMBEDDED_QBUS.0.borrow_mut().poll_console_input(now);
 }
 
 /// Consume a device-reset notification so the scheduler restarts the first
@@ -719,7 +710,7 @@ pub(crate) fn take_clock_restart() -> bool {
 #[unsafe(no_mangle)]
 pub extern "C" fn pdp11_embedded_interrupt_ack(vector: u16) {
     {
-        let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
+        let mut bus = EMBEDDED_QBUS.0.borrow_mut();
         if vector == CLOCK_VECTOR {
             bus.acknowledge_clock_interrupt();
         } else if vector == DL11_TTI_VECTOR {
@@ -734,14 +725,21 @@ pub extern "C" fn pdp11_embedded_interrupt_ack(vector: u16) {
 const SCPE_OK: i32 = 0;
 const SCPE_NXM: i32 = 64;
 
-static mut EMBEDDED_QBUS: Qbus = Qbus::dvk2();
+// The Qbus is accessed only by the single-core foreground CPU and its
+// synchronous C callbacks. No interrupt handler accesses this object.
+// RefCell detects accidental reentrant mutable access.
+// SAFETY: the firmware has one execution core and the access restriction above
+// prevents concurrent access while a Ref/RefMut is live.
+struct SharedQbus(core::cell::RefCell<Qbus>);
+unsafe impl Sync for SharedQbus {}
+
+static EMBEDDED_QBUS: SharedQbus = SharedQbus(core::cell::RefCell::new(Qbus::dvk2()));
 
 /// Reset the emulated devices before loading the boot image.
 #[cfg(test)]
 pub(crate) fn reset_devices() {
     CLOCK_RESTART_PENDING.store(true, Ordering::Release);
-    let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
-    bus.reset_devices();
+    EMBEDDED_QBUS.0.borrow_mut().reset_devices();
     sync_interrupt_bridge();
 }
 
@@ -756,8 +754,7 @@ pub extern "C" fn iopageR(data: *mut i32, address: u32, access: i32) -> i32 {
     }
 
     let value = {
-        let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
-        bus.read(address, access)
+        EMBEDDED_QBUS.0.borrow_mut().read(address, access)
     };
     let Some(value) = value else {
         return SCPE_NXM;
@@ -779,8 +776,7 @@ pub extern "C" fn iopageW(data: i32, address: u32, access: i32) -> i32 {
         0
     };
     let handled = {
-        let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
-        bus.write_at(address, data as u16, access, now)
+        EMBEDDED_QBUS.0.borrow_mut().write_at(address, data as u16, access, now)
     };
     if handled {
         sync_interrupt_bridge();
@@ -796,8 +792,7 @@ pub extern "C" fn iopageW(data: i32, address: u32, access: i32) -> i32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn pdp11_embedded_reset_devices() {
     CLOCK_RESTART_PENDING.store(true, Ordering::Release);
-    let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
-    bus.reset_devices();
+    EMBEDDED_QBUS.0.borrow_mut().reset_devices();
     sync_interrupt_bridge();
 }
 
