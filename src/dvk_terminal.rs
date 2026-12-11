@@ -157,6 +157,25 @@ impl Terminal {
                 match byte {
                     b'0' => self.cursor_visible = false, // 15IE: hide cursor
                     b'1' => self.cursor_visible = true,  // 15IE: show cursor
+                    b'A' => self.row = self.row.saturating_sub(1),
+                    b'B' => self.row = (self.row + 1).min(ROWS - 1),
+                    b'C' => self.col = (self.col + 1).min(COLS - 1),
+                    b'D' => self.col = self.col.saturating_sub(1),
+                    b'E' => self.mode = TerminalMode::Native15Ie,
+                    b'H' => {
+                        self.row = 0;
+                        self.col = 0;
+                    }
+                    b'I' => {
+                        if self.row == 0 {
+                            self.scroll_down();
+                        } else {
+                            self.row -= 1;
+                        }
+                    }
+                    b'J' => self.erase_to_end_of_screen(),
+                    b'K' => self.erase_to_end_of_line(),
+                    b'Y' => self.parser = ParserState::AddressRow,
                     b'e' => self.cursor_visible = true,  // Legacy compatibility
                     b'f' => self.cursor_visible = false, // Legacy compatibility
                     b'[' => self.parser = ParserState::Csi { private: false, parameters: [0; 4], count: 0 },
