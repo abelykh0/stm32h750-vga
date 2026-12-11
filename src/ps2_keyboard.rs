@@ -54,11 +54,7 @@ static LED_DESIRED: AtomicU8 = AtomicU8::new(0);
 static LED_SENT: AtomicU8 = AtomicU8::new(0);
 static LED_FAILED: AtomicU8 = AtomicU8::new(0xFF);
 // 1=ACK bit high, 2=timeout, 3=keyboard RESEND.
-static TX_FAILURE_REASON: AtomicU8 = AtomicU8::new(0);
 // Snapshot of the final timed-out half-duplex transfer.
-static TX_TIMEOUT_STATE: AtomicU8 = AtomicU8::new(0);
-static TX_TIMEOUT_EDGES: AtomicU8 = AtomicU8::new(0);
-static TX_TIMEOUT_BUS: AtomicU8 = AtomicU8::new(0);
 
 // Non-blocking host-to-keyboard LED command transmitter.
 const TX_IDLE: u8 = 0;
@@ -233,10 +229,6 @@ fn handle_scan_code(code: u8) {
                     let state = LOCK_STATE.fetch_xor(lock_bit, Ordering::Relaxed) ^ lock_bit;
                     LED_DESIRED.store(state, Ordering::Relaxed);
                     LED_FAILED.store(0xFF, Ordering::Relaxed);
-                    TX_FAILURE_REASON.store(0, Ordering::Relaxed);
-                    TX_TIMEOUT_STATE.store(0, Ordering::Relaxed);
-                    TX_TIMEOUT_EDGES.store(0, Ordering::Relaxed);
-                    TX_TIMEOUT_BUS.store(0, Ordering::Relaxed);
                 }
             }
             return;
@@ -419,7 +411,6 @@ fn retry_or_fail_led_byte(reason: u8) {
         );
     } else {
         LED_FAILED.store(TX_MASK.load(Ordering::Relaxed), Ordering::Relaxed);
-        TX_FAILURE_REASON.store(reason, Ordering::Relaxed);
         TX_STATE.store(TX_IDLE, Ordering::Release);
     }
 }
@@ -524,10 +515,6 @@ pub(crate) fn poll() {
     if (tx_state == TX_BITS || tx_state == TX_WAIT_ACK || tx_state == TX_WAIT_RESPONSE)
         && now.wrapping_sub(TX_STARTED.load(Ordering::Relaxed)) >= TX_TIMEOUT_CYCLES
     {
-        TX_TIMEOUT_STATE.store(tx_state, Ordering::Relaxed);
-        TX_TIMEOUT_EDGES.store(TX_FALLS.load(Ordering::Relaxed), Ordering::Relaxed);
-        let bus = unsafe { (&*pac::GPIOB::ptr()).idr.read().bits() };
-        TX_TIMEOUT_BUS.store((((bus & CLK_PIN) != 0) as u8) << 1 | ((bus & DATA_PIN) != 0) as u8, Ordering::Relaxed);
         retry_or_fail_led_byte(2);
     }
     service_led_transmitter(now, levels);
