@@ -84,10 +84,8 @@ fn main() -> ! {
     } else {
         None
     };
-    let image_valid = disk_images
-        .as_ref()
-        .map(|images| images.validate_kmd0().is_ok())
-        .unwrap_or(false);
+    // Mount already verifies both configured image lengths and opens both files.
+    let image_valid = disk_images.is_some();
 
     // Load the KMD bootstrap sector directly; no startup CPU/QBUS/DL11 tests.
     let boot_loaded = if image_valid {
