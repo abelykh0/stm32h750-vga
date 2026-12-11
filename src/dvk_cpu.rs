@@ -215,11 +215,10 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
     const CPU_SLICE_DWT_CYCLES: u32 =
         SLICE_GUEST_CYCLES * DWT_CYCLES_PER_GUEST_CYCLE;
 
-    // The DVK line clock runs at 50 Hz. SIMH's TTI keyboard service is
-    // independently coscheduled at the 60-Hz terminal polling cadence.
-    // DWT runs at 480 MHz.
+    // Both the DVK line clock and DL11 terminal input service use a 50-Hz
+    // foreground cadence. DWT runs at 480 MHz.
     const CLOCK_PERIOD_CYCLES: u32 = 480_000_000 / 50;
-    const TTI_POLL_PERIOD_CYCLES: u32 = 480_000_000 / 60;
+    const TTI_POLL_PERIOD_CYCLES: u32 = 480_000_000 / 50;
     const TTI_RBUF_REPOLL_CYCLES: u32 = crate::dvk_qbus::TTI_RBUF_REPOLL_CYCLES;
     let start_cycles = cortex_m::peripheral::DWT::cycle_count();
     let mut next_cpu_deadline = start_cycles;
@@ -263,7 +262,7 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
         // trigger an immediate poll. This matches SIMH's delayed activation.
         if crate::dvk_qbus::take_tti_poll_reschedule() {
             // SIMH's RBUF read activates TTI after one serial character time;
-            // tti_svc then restores its regular 60-Hz poll cadence.
+            // tti_svc then restores its regular 50-Hz poll cadence.
             next_tti_poll = now.wrapping_add(TTI_RBUF_REPOLL_CYCLES);
         } else if now.wrapping_sub(next_tti_poll) as i32 >= 0 {
             crate::dvk_qbus::poll_console_input(now);
