@@ -186,7 +186,13 @@
 #define OPT_UBM         (1u << 8)                       /* UBM */
 #define OPT_BVT         (1u << 9)                       /* BEVENT */
 
+#if defined (PDP11_EMBEDDED)
+/* The embedded interpreter is permanently configured as a DVK-3. Resolve
+   model feature tests at compile time instead of reading mutable cpu_type. */
+#define CPUT(x)         ((CPUT_DVK3 & (x)) != 0)
+#else
 #define CPUT(x)         ((cpu_type & (x)) != 0)
+#endif
 #define CPUO(x)         ((cpu_opt & (x)) != 0)
 #define UNIBUS          (cpu_opt & BUS_U)
 
