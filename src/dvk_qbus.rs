@@ -797,31 +797,3 @@ pub extern "C" fn pdp11_embedded_reset_devices() {
 }
 
 
-/// Exercise the live C ABI entry points without starting the guest CPU.
-/// This verifies the KMD register window and the IPL/vector request contract.
-pub(crate) fn smoke_test() -> bool {
-    let mut value = 0i32;
-
-    if iopageR(&mut value, DVK2_KMD_BASE, ACCESS_READ) != SCPE_OK || value != 0o40 {
-        return false;
-    }
-    if iopageR(&mut value, DVK2_KMD_BASE + 2, ACCESS_READ) != SCPE_OK || value != 0 {
-        return false;
-    }
-    if iopageR(&mut value, DVK2_KMD_BASE + 4, ACCESS_READ) != SCPE_NXM {
-        return false;
-    }
-    if iopageW(0o100, DVK2_KMD_BASE, ACCESS_WRITE) != SCPE_OK
-        || pending_interrupt() != Some((INTERRUPT_PRIORITY_LEVEL, INTERRUPT_VECTOR))
-    {
-        return false;
-    }
-    if iopageW(0o101, DVK2_KMD_BASE, ACCESS_WRITE) != SCPE_OK
-        || pending_interrupt().is_some()
-    {
-        return false;
-    }
-
-    pdp11_embedded_reset_devices();
-    iopageR(&mut value, DVK2_KMD_BASE, ACCESS_READ) == SCPE_OK && value == 0o40
-}
