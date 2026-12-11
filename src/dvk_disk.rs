@@ -327,7 +327,7 @@ impl DiskImages {
             return Err(());
         }
 
-        let file = self.file_mut(unit)?;
+        let mut file = self.file_mut(unit)?;
         file.seek(SeekFrom::Start(u64::from(sector) * SECTOR_SIZE as u64))
             .map_err(|_| ())?;
         let count = file.read(buffer).map_err(|_| ())?;
@@ -348,7 +348,7 @@ impl DiskImages {
             return Err(());
         }
 
-        let file = self.file_mut(unit)?;
+        let mut file = self.file_mut(unit)?;
         file.seek(SeekFrom::Start(u64::from(sector) * SECTOR_SIZE as u64))
             .map_err(|_| ())?;
         let mut written = 0usize;
