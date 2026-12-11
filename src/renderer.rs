@@ -167,8 +167,8 @@ pub fn service_async_stripe() -> bool {
         && !crate::mdma::is_enabled()
     {
         // Draw the cursor as a post-render pixel overlay. The text cell and
-        // font glyph remain untouched; only eight pixels on the underline row
-        // are written when this stripe contains the visible cursor.
+        // font glyph remain untouched; only eight pixels across the three-row
+        // underline are written when this stripe contains the visible cursor.
         let position = CURSOR_POSITION.load(Ordering::Relaxed);
         let stripe_row = ASYNC_STRIPE_INDEX.load(Ordering::Relaxed);
         if CURSOR_VISIBLE.load(Ordering::Acquire) != 0
@@ -181,7 +181,7 @@ pub fn service_async_stripe() -> bool {
             if !buffer.is_null() {
                 let color = cell.foreground;
                 let start = (column * CELL_WIDTH) + 2;
-                for y in 22..24 {
+                for y in 21..24 {
                     for x in start..(start + 8) {
                         unsafe { buffer.add(y * 1920 + x).write_volatile(color); }
                     }
