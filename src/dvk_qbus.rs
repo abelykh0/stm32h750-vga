@@ -737,6 +737,7 @@ pub(crate) fn reset_devices() {
     CLOCK_RESTART_PENDING.store(true, Ordering::Release);
     let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
     bus.reset_devices();
+    sync_interrupt_bridge();
 }
 
 /// SIMH-compatible Qbus read entry point.
@@ -792,6 +793,7 @@ pub extern "C" fn pdp11_embedded_reset_devices() {
     CLOCK_RESTART_PENDING.store(true, Ordering::Release);
     let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
     bus.reset_devices();
+    sync_interrupt_bridge();
 }
 
 
