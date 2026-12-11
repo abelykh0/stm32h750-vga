@@ -246,8 +246,8 @@ static mut FILESYSTEM_MOUNTED: bool = false;
 
 /// Mounted FAT volume and two persistent KMD image handles.
 pub(crate) struct DiskImages {
-    file0: core::cell::UnsafeCell<KmdFile>,
-    file1: core::cell::UnsafeCell<KmdFile>,
+    file0: core::cell::RefCell<KmdFile>,
+    file1: core::cell::RefCell<KmdFile>,
     read_only0: bool,
     read_only1: bool,
 }
@@ -280,8 +280,8 @@ impl DiskImages {
             let file0 = fs.root_dir().open_file(KMD0_IMAGE).map_err(|_| ())?;
             let file1 = fs.root_dir().open_file(KMD1_IMAGE).map_err(|_| ())?;
             let result = Self {
-                file0: core::cell::UnsafeCell::new(file0),
-                file1: core::cell::UnsafeCell::new(file1),
+                file0: core::cell::RefCell::new(file0),
+                file1: core::cell::RefCell::new(file1),
                 read_only0,
                 read_only1,
             };
@@ -297,15 +297,13 @@ impl DiskImages {
 
     /// Access the retained file handle. All disk service is serialized in the
     /// foreground emulator loop; no ISR or concurrent caller may access it.
-    fn file_mut(&self, unit: u8) -> Result<&mut KmdFile, ()> {
-        // SAFETY: DiskImages is used by the single foreground CPU/device loop.
-        // KMD storage service is never called from an interrupt or another task.
-        unsafe {
-            match unit {
-                0 => Ok(&mut *self.file0.get()),
-                1 => Ok(&mut *self.file1.get()),
-                _ => Err(()),
-            }
+    fn file_mut(&self, unit: u8) -> Result<core::cell::RefMut<'_, KmdFile>, ()> {
+        // KMD storage is foreground-only. RefCell also detects accidental
+        // reentrant access instead of permitting aliased mutable file handles.
+        match unit {
+            0 => self.file0.try_borrow_mut().map_err(|_| ()),
+            1 => self.file1.try_borrow_mut().map_err(|_| ()),
+            _ => Err(()),
         }
     }
 
