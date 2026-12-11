@@ -129,7 +129,6 @@ impl Terminal {
     }
 
     /// Feed a byte from the emulated console output register.
-    #[inline]
     pub fn write_byte(&mut self, byte: u8) {
         // Any received byte restarts the approximate terminal cursor holdoff.
         self.cursor_activity_frame = crate::renderer::display_frame_count();
