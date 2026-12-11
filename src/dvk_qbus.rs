@@ -5,6 +5,11 @@
 
 use core::sync::atomic::{AtomicBool, Ordering};
 
+unsafe extern "C" {
+    fn pdp11_embedded_set_interrupt(priority_level: u8, vector: u16);
+    fn pdp11_embedded_clear_interrupt();
+}
+
 use crate::dvk_kmd::{
     Kmd, KmdDisk, KmdMemory, INTERRUPT_PRIORITY_LEVEL, INTERRUPT_VECTOR, REGISTER_WINDOW_BYTES,
 };
@@ -361,6 +366,20 @@ impl Qbus {
         self.tx_deadline_active && (now.wrapping_sub(self.tx_deadline) as i32) >= 0
     }
 
+/// Publish the live Qbus interrupt line to the CPU immediately after a
+/// guest-visible register side effect. eCat3 updates VIRQ synchronously.
+fn sync_interrupt_bridge() {
+    let pending = unsafe {
+        (&*core::ptr::addr_of!(EMBEDDED_QBUS)).pending_interrupt()
+    };
+    unsafe {
+        match pending {
+            Some((level, vector)) => pdp11_embedded_set_interrupt(level, vector),
+            None => pdp11_embedded_clear_interrupt(),
+        }
+    }
+}
+
 /// Return the highest-priority pending clock, KMD or DL11 interrupt.
     /// The fixed DVK-2 vector is paired with the controller's IPL 5.
     pub(crate) fn pending_interrupt(&self) -> Option<(u8, u16)> {
@@ -695,14 +714,17 @@ pub(crate) fn take_clock_restart() -> bool {
 /// KMD requests remain owned by the KMD controller.
 #[unsafe(no_mangle)]
 pub extern "C" fn pdp11_embedded_interrupt_ack(vector: u16) {
-    let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
-    if vector == CLOCK_VECTOR {
-        bus.acknowledge_clock_interrupt();
-    } else if vector == DL11_TTI_VECTOR {
-        bus.acknowledge_tti_interrupt();
-    } else if vector == DL11_TTO_VECTOR {
-        bus.acknowledge_tto_interrupt();
+    {
+        let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
+        if vector == CLOCK_VECTOR {
+            bus.acknowledge_clock_interrupt();
+        } else if vector == DL11_TTI_VECTOR {
+            bus.acknowledge_tti_interrupt();
+        } else if vector == DL11_TTO_VECTOR {
+            bus.acknowledge_tto_interrupt();
+        }
     }
+    sync_interrupt_bridge();
 }
 
 const SCPE_OK: i32 = 0;
@@ -727,12 +749,16 @@ pub extern "C" fn iopageR(data: *mut i32, address: u32, access: i32) -> i32 {
         return SCPE_NXM;
     }
 
-    let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
-    let Some(value) = bus.read(address, access) else {
+    let value = {
+        let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
+        bus.read(address, access)
+    };
+    let Some(value) = value else {
         return SCPE_NXM;
     };
 
     unsafe { core::ptr::write(data, i32::from(value)) };
+    sync_interrupt_bridge();
     SCPE_OK
 }
 
@@ -741,13 +767,17 @@ pub extern "C" fn iopageR(data: *mut i32, address: u32, access: i32) -> i32 {
 /// This only updates KMD registers and queues work. It never accesses FatFs.
 #[unsafe(no_mangle)]
 pub extern "C" fn iopageW(data: i32, address: u32, access: i32) -> i32 {
-    let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
     let now = if address == DL11_XBUF {
         cortex_m::peripheral::DWT::cycle_count()
     } else {
         0
     };
-    if bus.write_at(address, data as u16, access, now) {
+    let handled = {
+        let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
+        bus.write_at(address, data as u16, access, now)
+    };
+    if handled {
+        sync_interrupt_bridge();
         SCPE_OK
     } else {
         SCPE_NXM
