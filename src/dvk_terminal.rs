@@ -157,22 +157,16 @@ impl Terminal {
                 match byte {
                     b'0' => self.cursor_visible = false, // ESC 0: hide cursor (15IE)
                     b'1' => self.cursor_visible = true,  // ESC 1: show cursor (15IE)
-                    b'A' => self.row = self.row.saturating_sub(1), // ESC A: cursor up
-                    b'B' => self.row = (self.row + 1).min(ROWS - 1), // ESC B: cursor down
-                    b'C' => self.col = (self.col + 1).min(COLS - 1), // ESC C: cursor right
-                    b'D' => self.col = self.col.saturating_sub(1), // ESC D: cursor left
+                    b'A' => self.move_up(),    // ESC A: cursor up (15IE/VT52 movement semantics)
+                    b'B' => self.move_down(),  // ESC B: cursor down
+                    b'C' => self.move_right(), // ESC C: cursor right
+                    b'D' => self.move_left(),  // ESC D: cursor left
                     b'E' => self.mode = TerminalMode::Native15Ie, // ESC E: enter native 15IE mode
                     b'H' => { // ESC H: cursor home
                         self.row = 0;
                         self.col = 0;
                     }
-                    b'I' => { // ESC I: reverse line feed; scroll down at top margin
-                        if self.row == 0 {
-                            self.scroll_down();
-                        } else {
-                            self.row -= 1;
-                        }
-                    }
+                    b'I' => self.move_up(), // ESC I: cursor up; scroll down at top margin
                     b'J' => self.erase_to_end_of_screen(), // ESC J: erase cursor to end of screen
                     b'K' => self.erase_to_end_of_line(), // ESC K: erase cursor to end of line
                     b'Y' => self.parser = ParserState::AddressRow, // ESC Y: consume row and column address bytes
@@ -315,28 +309,29 @@ impl Terminal {
             0x08 => {
                 self.row = 0;
                 self.col = 0;
-            } // Home
+            } // Ctrl-H: Home in native 15IE mode
             0x09 => self.col = (((self.col / 8) + 1) * 8).min(COLS - 1), // HT / TAB
-            0x0B => self.erase_to_end_of_line(),
-            0x0C => self.clear_and_home(),
+            0x0A => self.move_down(), // Ctrl-J: line feed
+            0x0B => self.erase_to_end_of_line(), // Ctrl-K: erase to end of line
+            0x0C => self.clear_and_home(), // Ctrl-L: clear screen and home
+            0x0D => self.col = 0, // Ctrl-M: carriage return
             0x0E => self.koi7_russian = true,  // SO: select KOI-7 N1
             0x0F => self.koi7_russian = false, // SI: select KOI-7 N0
-            0x12 => self.scroll_up(),
-            0x13 => self.insert_character(),
-            0x14 => self.delete_character(),
+            0x12 => self.scroll_up(), // Ctrl-R: scroll up
+            0x13 => self.insert_character(), // Ctrl-S: insert character
+            0x14 => self.delete_character(), // Ctrl-T: delete character
             0x15 => {
                 self.col = 0;
-                if self.row + 1 < ROWS {
-                    self.row += 1;
-                }
-            } // Beginning of next line
-            0x16 => self.scroll_down(),
-            0x17 => self.mode = TerminalMode::Vt52,
+                self.move_down();
+            } // Ctrl-U: CRLF
+            0x16 => self.scroll_down(), // Ctrl-V: scroll down
+            0x17 => self.mode = TerminalMode::Vt52, // Ctrl-W: switch to VT52
             0x1B => self.parser = ParserState::NativeEscape,
-            0x19 => self.col = (self.col + 1).min(COLS - 1),
-            0x1A => self.col = self.col.saturating_sub(1),
-            0x1C => self.row = self.row.saturating_sub(1),
-            0x1D => self.row = (self.row + 1).min(ROWS - 1),
+            0x19 => self.move_right(), // Ctrl-Y: right, with wrap
+            0x1A => self.move_left(), // Ctrl-Z: VT52-style left
+            0x1C => self.move_up(), // Ctrl-\\: up
+            0x1D => self.move_down(), // Ctrl-]: down
+            0x1F => self.erase_to_end_of_line(), // Ctrl-_: erase to end of line
             0x20..=0x7F => self.put_character(byte),
             _ => {} // Other native controls are not needed by XONIX yet.
         }
@@ -349,9 +344,9 @@ impl Terminal {
                 // BEL is recognized. Audio output is a separate target service
                 // and is not connected in this display-only terminal module.
             }
-            0x08 => self.col = self.col.saturating_sub(1), // BS
+            0x08 => self.move_left(), // BS: left with line wrap
             0x09 => self.col = (((self.col / 8) + 1) * 8).min(COLS - 1), // HT
-            0x0A => self.line_feed(), // LF
+            0x0A => self.move_down(), // LF
             0x0C => self.clear_and_home(), // FF
             0x0D => self.col = 0, // CR
             0x0E => self.koi7_russian = true,  // SO: select KOI-7 N1
@@ -366,10 +361,10 @@ impl Terminal {
     /// Process the command byte following ESC in VT52-compatible scope mode.
     fn process_escape(&mut self, byte: u8) {
         match byte {
-            b'A' => self.row = self.row.saturating_sub(1), // ESC A: cursor up
-            b'B' => self.row = (self.row + 1).min(ROWS - 1), // ESC B: cursor down
-            b'C' => self.col = (self.col + 1).min(COLS - 1), // ESC C: cursor right
-            b'D' => self.col = self.col.saturating_sub(1), // ESC D: cursor left
+            b'A' => self.move_up(),    // ESC A: cursor up
+            b'B' => self.move_down(),  // ESC B: cursor down
+            b'C' => self.move_right(), // ESC C: cursor right
+            b'D' => self.move_left(),  // ESC D: cursor left
             b'E' => self.mode = TerminalMode::Native15Ie, // ESC E: enter native 15IE mode
             b'H' => { // ESC H: cursor home
                 self.row = 0;
@@ -413,12 +408,54 @@ impl Terminal {
     }
 
     fn line_feed(&mut self) {
+        self.move_down();
+    }
+
+    // 15IE movement controls wrap at the viewport edges. The original
+    // terminal's roll-enabled behavior scrolls when movement crosses a
+    // screen boundary; the embedded terminal models roll as enabled.
+    fn move_right(&mut self) {
+        if self.col + 1 < COLS {
+            self.col += 1;
+        } else if self.row + 1 < ROWS {
+            self.col = 0;
+            self.row += 1;
+        } else {
+            self.scroll_up();
+            self.col = 0;
+            self.row = ROWS - 1;
+        }
+    }
+
+    fn move_left(&mut self) {
+        if self.col > 0 {
+            self.col -= 1;
+        } else if self.row > 0 {
+            self.row -= 1;
+            self.col = COLS - 1;
+        } else {
+            self.scroll_down();
+            self.row = 0;
+            self.col = COLS - 1;
+        }
+    }
+
+    fn move_up(&mut self) {
+        if self.row > 0 {
+            self.row -= 1;
+        } else {
+            self.scroll_down();
+            self.row = 0;
+        }
+    }
+
+    fn move_down(&mut self) {
         if self.row + 1 < ROWS {
             self.row += 1;
-            return;
+        } else {
+            self.scroll_up();
+            self.row = ROWS - 1;
         }
-        self.scroll_up();
-        self.row = ROWS - 1;
     }
 
     /// Scroll the 80x24 viewport upward by one row.
