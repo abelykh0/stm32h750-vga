@@ -397,11 +397,11 @@ fn handle_led_ack() {
 
 fn retry_led_byte() {
     if TX_STATE.load(Ordering::Acquire) == TX_WAIT_RESPONSE {
-        retry_or_fail_led_byte(3);
+        retry_or_fail_led_byte();
     }
 }
 
-fn retry_or_fail_led_byte(reason: u8) {
+fn retry_or_fail_led_byte() {
     let retries = TX_RETRIES.load(Ordering::Relaxed);
     if retries < 1 {
         TX_RETRIES.store(retries + 1, Ordering::Relaxed);
@@ -503,7 +503,7 @@ pub(crate) fn poll() {
                     TX_STATE.store(TX_WAIT_RESPONSE, Ordering::Release);
                     TX_STARTED.store(now, Ordering::Relaxed);
                 } else {
-                    retry_or_fail_led_byte(1);
+                    retry_or_fail_led_byte();
                 }
             } else if rx_state == TX_IDLE || rx_state == TX_WAIT_RESPONSE {
                 process_data_bit(LAST_DATA.load(Ordering::Relaxed));
@@ -515,7 +515,7 @@ pub(crate) fn poll() {
     if (tx_state == TX_BITS || tx_state == TX_WAIT_ACK || tx_state == TX_WAIT_RESPONSE)
         && now.wrapping_sub(TX_STARTED.load(Ordering::Relaxed)) >= TX_TIMEOUT_CYCLES
     {
-        retry_or_fail_led_byte(2);
+        retry_or_fail_led_byte();
     }
     service_led_transmitter(now, levels);
 }
