@@ -191,25 +191,24 @@ impl Qbus {
         if (DL11_RCSR..=DL11_RCSR + 3).contains(&address) {
             return match ((address - DL11_RCSR) >> 1) & 1 {
                 0 => {
-                    // SIMH tti_rd(): reading RCSR only observes DONE and IE.
+                    // Match the working RT-11/15IE emulator's polled FIFO:
+                    // DONE remains set while at least one key is queued.
+                    self.rti_done = self.input_head != self.input_tail;
                     Some((if self.rti_done { DL11_RCSR_DONE } else { 0 })
                         | if self.rti_interrupt_enable { DL11_RCSR_IE } else { 0 })
                 },
                 _ => {
-                    // Reading RBUF acknowledges the receiver. The character
-                    // remains in the holding register until the next arrival.
-                    let value = self.rti_data;
-                    self.rti_done = false;
-                    self.rti_overrun = false;
-                    self.rti_data &= !(DL11_RBUF_OVR | DL11_RBUF_ERR);
-                    self.rti_interrupt_pending = false;
-                    // The guest has consumed the holding register. Let the
-                    // foreground scheduler deliver the next queued character
-                    // immediately instead of waiting for the next 60-Hz poll.
-                    self.rti_poll_requested = true;
+                    // RBUF consumes exactly one queued key. If more keys remain,
+                    // RCSR.DONE stays asserted for the next polling iteration.
+                    if self.input_tail != self.input_head {
+                        self.rti_data = u16::from(self.input_queue[self.input_tail]);
+                        self.input_tail = (self.input_tail + 1) & INPUT_QUEUE_MASK;
+                    }
+                    self.rti_done = self.input_tail != self.input_head;
+                    self.rti_interrupt_pending = self.rti_interrupt_enable && self.rti_done;
                     self.rti_read_count = self.rti_read_count.wrapping_add(1);
-                    self.rti_last_read = value as u8;
-                    Some(value)
+                    self.rti_last_read = self.rti_data as u8;
+                    Some(self.rti_data)
                 }
             };
         }
@@ -264,13 +263,7 @@ impl Qbus {
                     }
                 }
                 _ => {
-                    // RBUF writes do not load data; they acknowledge the
-                    // receiver and clear DONE/overrun just like an RBUF read.
-                    self.rti_done = false;
-                    self.rti_overrun = false;
-                    self.rti_data &= !(DL11_RBUF_OVR | DL11_RBUF_ERR);
-                    self.rti_interrupt_pending = false;
-                    self.rti_poll_requested = true;
+                    // RBUF is read-only; writes do not consume queued input.
                 }
             }
             return true;
@@ -407,33 +400,23 @@ impl Qbus {
         if next != self.input_tail {
             self.input_queue[self.input_head] = byte;
             self.input_head = next;
+            self.rti_done = true;
+            if self.rti_interrupt_enable {
+                self.rti_interrupt_pending = true;
+            }
         }
     }
 
-    /// Consume the immediate-service request set by a guest RBUF read.
+    /// The reference XONIX-capable emulator exposes the keyboard FIFO directly
+    /// through RCSR/RBUF; no 60-Hz staging poll is required.
     pub(crate) fn take_tti_poll_request(&mut self) -> bool {
-        core::mem::replace(&mut self.rti_poll_requested, false)
+        self.rti_poll_requested = false;
+        false
     }
 
-    /// Transfer one queued host character into the one-byte receiver.
-    /// A new arrival replaces unread data and records receiver overrun.
+    /// Retained as a no-op for the existing foreground scheduler interface.
     pub(crate) fn poll_console_input(&mut self, _now: u32) {
-        if self.input_tail == self.input_head {
-            return;
-        }
-
-        if self.rti_done {
-            self.rti_overrun = true;
-        }
-        self.rti_data = u16::from(self.input_queue[self.input_tail]);
-        if self.rti_overrun {
-            self.rti_data |= DL11_RBUF_OVR | DL11_RBUF_ERR;
-        }
-        self.input_tail = (self.input_tail + 1) & INPUT_QUEUE_MASK;
-        self.rti_done = true;
-        if self.rti_interrupt_enable {
-            self.rti_interrupt_pending = true;
-        }
+        self.rti_done = self.input_head != self.input_tail;
     }
 
     /// Transfer queued guest console characters to the display terminal.
