@@ -102,6 +102,52 @@ pub(crate) fn load_boot_sector<D: crate::dvk_kmd::KmdDisk>(disks: &D, unit: u8) 
 
 /// Queue one translated byte and retain it for the on-screen keyboard diagnostic.
 #[inline]
+/// Translate the host's US-QWERTY key symbol to the DVK's KOI-7 N1
+/// Russian keyboard layout. The terminal converts these bytes to CP1251
+/// glyphs on output, so input must be encoded in the same KOI-7 alphabet.
+#[inline]
+fn qwerty_to_koi7_russian(byte: u8) -> u8 {
+    let uppercase = byte.is_ascii_uppercase()
+        || matches!(byte, b':' | b'"' | b'{' | b'}' | b'<' | b'>');
+    let lower = byte.to_ascii_lowercase();
+    let code = match lower {
+        b'a' => 0x46, // ф
+        b'b' => 0x49, // и
+        b'c' => 0x53, // с
+        b'd' => 0x57, // в
+        b'e' => 0x55, // у
+        b'f' => 0x41, // а
+        b'g' => 0x50, // п
+        b'h' => 0x52, // р
+        b'i' => 0x5B, // ш
+        b'j' => 0x4F, // о
+        b'k' => 0x4C, // л
+        b'l' => 0x44, // д
+        b'm' => 0x58, // ь
+        b'n' => 0x54, // т
+        b'o' => 0x5D, // щ
+        b'p' => 0x5A, // з
+        b'q' => 0x4A, // й
+        b'r' => 0x4B, // к
+        b's' => 0x59, // ы
+        b't' => 0x45, // е
+        b'u' => 0x47, // г
+        b'v' => 0x4D, // м
+        b'w' => 0x43, // ц
+        b'x' => 0x5E, // ч
+        b'y' => 0x4E, // н
+        b'z' => 0x51, // я
+        b'[' | b'{' => 0x48, // х
+        b']' | b'}' => 0x5F, // ъ
+        b';' | b':' => 0x56, // ж
+        b'\'' | b'"' => 0x5C, // э
+        b',' | b'<' => 0x42, // б
+        b'.' | b'>' => 0x40, // ю
+        _ => return byte,
+    };
+    if uppercase { code + 0x20 } else { code }
+}
+
 fn queue_console_byte(byte: u8) {
     LAST_CONSOLE_BYTE.store(byte, core::sync::atomic::Ordering::Relaxed);
     if byte == 0x03 {
@@ -191,14 +237,7 @@ fn service_keyboard_input(terminal: &crate::dvk_terminal::Terminal) {
             byte if byte <= 0xFF => {
                 let mut byte = byte as u8;
                 if RUSSIAN_MODE.load(core::sync::atomic::Ordering::Relaxed) != 0 {
-                    // KOI-7 N1 puts lowercase Cyrillic at 0x40..0x5F and
-                    // uppercase Cyrillic at 0x60..0x7E: invert Latin case
-                    // so ordinary unshifted/shifted typing keeps its case.
-                    byte = match byte {
-                        b'a'..=b'z' => byte - 0x20,
-                        b'A'..=b'Z' => byte + 0x20,
-                        _ => byte,
-                    };
+                    byte = qwerty_to_koi7_russian(byte);
                 }
                 if crate::ps2_keyboard::is_ctrl_down() {
                     // СУ clears bits 6 and 5 of the seven-bit character code.
