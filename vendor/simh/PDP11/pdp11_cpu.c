@@ -304,14 +304,14 @@ int32 stop_spabort = 1;                                 /* stop on SP abort */
 int32 wait_enable = 0;                                  /* wait state enable */
 int32 autcon_enb = 1;                                   /* autoconfig enable */
 #if defined (PDP11_EMBEDDED)
-uint32 cpu_model = MOD_DVK2;                             /* fixed embedded model */
-uint32 cpu_type = 1u << MOD_DVK2;                        /* model as bit mask */
+uint32 cpu_model = MOD_DVK3;                             /* fixed embedded model */
+uint32 cpu_type = 1u << MOD_DVK3;                        /* model as bit mask */
 #else
 uint32 cpu_model = INIMODEL;                            /* CPU model */
 uint32 cpu_type = 1u << INIMODEL;                       /* model as bit mask */
 #endif
 #if defined (PDP11_EMBEDDED)
-uint32 cpu_opt = SOP_DVK2;
+uint32 cpu_opt = SOP_DVK3;
 #else
 uint32 cpu_opt = INIOPTNS;
 #endif                              /* CPU options */
@@ -380,8 +380,8 @@ int pdp11_embedded_prepare_boot (uint16_t unit)
 int32 CPUERR = 0;
 int32 MAINT = 0;
 static CPUTAB cpu_tab[MOD_MAX] = {
-    [MOD_DVK2] = {
-        "DVK-2", SOP_DVK2, OPT_DVK2, MAXMEMSIZE, PSW_DVK2,
+    [MOD_DVK3] = {
+        "DVK-3", SOP_DVK3, OPT_DVK3, MAXMEMSIZE, PSW_DVK3,
         0, PAR_22B, 0, 0, 0
     }
 };
@@ -432,7 +432,7 @@ void put_PSW (int32 val, t_bool prot);
 void put_PIRQ (int32 val);
 
 #if defined (PDP11_EMBEDDED)
-/* DVK-2 has no FPP, CIS or FIS option. These decode arms are unreachable. */
+/* DVK-3 has no FPP, CIS or FIS option. These decode arms are unreachable. */
 void fp11 (int32 IR) { (void) IR; }
 t_stat cis11 (int32 IR) { (void) IR; return SCPE_OK; }
 t_stat fis11 (int32 IR) { (void) IR; return SCPE_OK; }
@@ -471,7 +471,7 @@ void pdp11_embedded_clear_interrupt (void)
     embedded_irq_vector = 0;
 }
 
-/* DVK-2 uses the 1801VM1: unlike eCat3's VM2 console CPU, it does not
+/* DVK-3 uses the 1801VM1: unlike eCat3's VM2 console CPU, it does not
    require VIRQ to be present at two consecutive instruction polls. */
 static int32 embedded_tti_irq_poll (int32 nipl)
 {
@@ -757,7 +757,7 @@ MTAB cpu_mod[] = {
     { MTAB_XTD|MTAB_VDV, MOD_1184, NULL, "URH11", &cpu_set_model },
     { MTAB_XTD|MTAB_VDV, MOD_1170, NULL, "URH70", &cpu_set_model },
     { MTAB_XTD|MTAB_VDV, MOD_1145, NULL, "U18", &cpu_set_model },
-    { MTAB_XTD|MTAB_VDV, MOD_DVK2, NULL, "DVK2", &cpu_set_model },
+    { MTAB_XTD|MTAB_VDV, MOD_DVK3, NULL, "DVK3", &cpu_set_model },
     { MTAB_XTD|MTAB_VDV, OPT_EIS, NULL, "EIS", &cpu_set_opt },
     { MTAB_XTD|MTAB_VDV, OPT_EIS, NULL, "NOEIS", &cpu_clr_opt },
     { MTAB_XTD|MTAB_VDV, OPT_FIS, NULL, "FIS", &cpu_set_opt },
