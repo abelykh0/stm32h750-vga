@@ -1,4 +1,4 @@
-//! Preconverted 12x24 A4 glyphs derived from Terminus Font 4.49.1 (normal).
+//! Preconverted 12x24 A4 glyphs derived from Terminus Font 4.49.1 (dv1 patch).
 //! Original font copyright: (C) 2020 Dimitar Toshkov Zhekov; SIL Open Font License 1.1.
 //! Source BDF: ter-u24n.bdf, Unicode encoding, 12x24 pixels.
 //!
