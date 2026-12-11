@@ -195,7 +195,8 @@ fn service_keyboard_input(terminal: &crate::dvk_terminal::Terminal) {
             }
             crate::ps2_keyboard::KEY_DOWN => {
                 if terminal.is_native_15ie() {
-                    queue_console_byte(0x0A);
+                    // 15ИЭ-00-013 cursor-down key code (15vvv.map).
+                    queue_console_byte(0x1D);
                 } else {
                     for byte in [0x1B, b'B'] { queue_console_byte(byte); }
                 }
@@ -209,7 +210,8 @@ fn service_keyboard_input(terminal: &crate::dvk_terminal::Terminal) {
             }
             crate::ps2_keyboard::KEY_LEFT => {
                 if terminal.is_native_15ie() {
-                    queue_console_byte(0x08);
+                    // 15ИЭ-00-013 cursor-left key code (15vvv.map).
+                    queue_console_byte(0x1A);
                 } else {
                     for byte in [0x1B, b'D'] { queue_console_byte(byte); }
                 }
