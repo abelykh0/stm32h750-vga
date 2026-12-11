@@ -32,6 +32,8 @@ pub(crate) const TERMINAL_BAUD_RATE: u32 = 9_600;
 /// 10 bits per asynchronous character (start + 8 data + stop) at 480 MHz DWT.
 const DL11_TX_CHARACTER_CYCLES: u32 =
     ((480_000_000u64 * 10) / TERMINAL_BAUD_RATE as u64) as u32;
+/// SIMH schedules a follow-up TTI service one serial character time after RBUF is read.
+pub(crate) const TTI_RBUF_REPOLL_CYCLES: u32 = DL11_TX_CHARACTER_CYCLES;
 const DL11_RCSR_DONE: u16 = 0o000200;
 const DL11_RCSR_IE: u16 = 0o000100;
 const DL11_TTO_PRIORITY: u8 = 4;
