@@ -57,7 +57,6 @@ pub(crate) struct Qbus {
     console_queue: [u8; 256],
     console_head: usize,
     console_tail: usize,
-    console_writes: u32,
     tx_deadline: u32,
     tx_deadline_active: bool,
     tto_interrupt_enable: bool,
@@ -66,22 +65,10 @@ pub(crate) struct Qbus {
     rti_done: bool,
     rti_interrupt_pending: bool,
     rti_data: u16,
-    tti_poll_requested: bool,
-    rti_read_count: u32,
-    rti_last_read: u8,
-    // Most recent DL11 RBUF reads: (byte, guest PC sampled at bus access).
-    rti_read_trace: [(u8, u16); 4],
-    rti_csr_read_count: u32,
-    rti_csr_last_read: u16,
-    rti_csr_last_pc: u16,
-    // Most recent DL11 RCSR reads: (status, guest PC sampled at bus access).
-    rti_csr_read_trace: [(u16, u16); 4],
+    tti_poll_reschedule_requested: bool,
     input_queue: [u8; 64],
     input_head: usize,
     input_tail: usize,
-    io_write_count: u32,
-    last_io_address: u32,
-    last_io_value: u16,
     clock_done: bool,
     clock_interrupt_enable: bool,
     clock_interrupt_pending: bool,
@@ -99,7 +86,6 @@ impl Qbus {
             console_queue: [0; 256],
             console_head: 0,
             console_tail: 0,
-            console_writes: 0,
             tx_deadline: 0,
             tx_deadline_active: false,
             tto_interrupt_enable: false,
@@ -108,20 +94,10 @@ impl Qbus {
             rti_done: false,
             rti_interrupt_pending: false,
             rti_data: 0,
-            tti_poll_requested: false,
-            rti_read_count: 0,
-            rti_last_read: 0,
-            rti_read_trace: [(0, 0); 4],
-            rti_csr_read_count: 0,
-            rti_csr_last_read: 0,
-            rti_csr_last_pc: 0,
-            rti_csr_read_trace: [(0, 0); 4],
+            tti_poll_reschedule_requested: false,
             input_queue: [0; 64],
             input_head: 0,
             input_tail: 0,
-            io_write_count: 0,
-            last_io_address: 0,
-            last_io_value: 0,
             clock_done: false,
             clock_interrupt_enable: false,
             clock_interrupt_pending: false,
@@ -142,7 +118,6 @@ impl Qbus {
             console_queue: [0; 256],
             console_head: 0,
             console_tail: 0,
-            console_writes: 0,
             tx_deadline: 0,
             tx_deadline_active: false,
             tto_interrupt_enable: false,
@@ -151,20 +126,10 @@ impl Qbus {
             rti_done: false,
             rti_interrupt_pending: false,
             rti_data: 0,
-            tti_poll_requested: false,
-            rti_read_count: 0,
-            rti_last_read: 0,
-            rti_read_trace: [(0, 0); 4],
-            rti_csr_read_count: 0,
-            rti_csr_last_read: 0,
-            rti_csr_last_pc: 0,
-            rti_csr_read_trace: [(0, 0); 4],
+            tti_poll_reschedule_requested: false,
             input_queue: [0; 64],
             input_head: 0,
             input_tail: 0,
-            io_write_count: 0,
-            last_io_address: 0,
-            last_io_value: 0,
             clock_done: false,
             clock_interrupt_enable: false,
             clock_interrupt_pending: false,
@@ -193,13 +158,11 @@ impl Qbus {
                 },
                 _ => {
                     // SIMH TTI: reading RBUF clears DONE and the interrupt
-                    // request, returns the last byte, and schedules another
+                    // request, returns the last byte, and schedules the next
                     // input-service poll. An empty read retains the last byte.
                     self.rti_done = false;
                     self.rti_interrupt_pending = false;
-                    self.tti_poll_requested = true;
-                    self.rti_read_count = self.rti_read_count.wrapping_add(1);
-                    self.rti_last_read = self.rti_data as u8;
+                    self.tti_poll_reschedule_requested = true;
                     Some(self.rti_data)
                 }
             };
@@ -272,7 +235,6 @@ impl Qbus {
                 let was_empty = self.console_head == self.console_tail;
                 self.console_queue[self.console_head] = value as u8;
                 self.console_head = next;
-                self.console_writes = self.console_writes.wrapping_add(1);
                 self.tto_done = false;
                 if was_empty {
                     self.tx_deadline = now.wrapping_add(DL11_TX_CHARACTER_CYCLES);
@@ -304,7 +266,6 @@ impl Qbus {
         self.kmd.reset();
         self.console_head = 0;
         self.console_tail = 0;
-        self.console_writes = 0;
         self.tx_deadline = 0;
         self.tx_deadline_active = false;
         self.tto_interrupt_enable = false;
@@ -313,75 +274,12 @@ impl Qbus {
         self.rti_done = false;
         self.rti_interrupt_pending = false;
         self.rti_data = 0;
-        self.tti_poll_requested = false;
-        self.rti_read_count = 0;
-        self.rti_last_read = 0;
-        self.rti_read_trace = [(0, 0); 4];
-        self.rti_csr_read_count = 0;
-        self.rti_csr_last_read = 0;
-        self.rti_csr_last_pc = 0;
+        self.tti_poll_reschedule_requested = false;
         self.clock_done = false;
         self.clock_interrupt_enable = false;
         self.clock_interrupt_pending = false;
         self.input_head = 0;
         self.input_tail = 0;
-        self.reset_io_trace();
-    }
-
-    fn record_io_write(&mut self, address: u32, value: u16) {
-        self.io_write_count = self.io_write_count.wrapping_add(1);
-        self.last_io_address = address;
-        self.last_io_value = value;
-    }
-
-    fn reset_io_trace(&mut self) {
-        self.io_write_count = 0;
-        self.last_io_address = 0;
-        self.last_io_value = 0;
-    }
-
-    pub(crate) const fn io_write_trace(&self) -> (u32, u32, u16) {
-        (self.io_write_count, self.last_io_address, self.last_io_value)
-    }
-
-    pub(crate) const fn console_write_count(&self) -> u32 {
-        self.console_writes
-    }
-
-    /// Snapshot the DL11 receiver and input-queue state for the on-screen diagnostic.
-    pub(crate) const fn input_trace(&self) -> (u8, bool, bool, usize, u32, u8, [(u8, u16); 4], u32, u16, u16, [(u16, u16); 4]) {
-        (
-            self.rti_data as u8,
-            self.rti_done,
-            self.rti_interrupt_enable,
-            self.input_head.wrapping_sub(self.input_tail) & INPUT_QUEUE_MASK,
-            self.rti_read_count,
-            self.rti_last_read,
-            self.rti_read_trace,
-            self.rti_csr_read_count,
-            self.rti_csr_last_read,
-            self.rti_csr_last_pc,
-            self.rti_csr_read_trace,
-        )
-    }
-
-    /// Record the last DL11 RCSR read and the guest PC that issued it.
-    pub(crate) fn record_rcsr_pc(&mut self, value: u16, pc: u16) {
-        self.rti_csr_read_count = self.rti_csr_read_count.wrapping_add(1);
-        self.rti_csr_last_read = value;
-        self.rti_csr_last_pc = pc;
-        self.rti_csr_read_trace[3] = self.rti_csr_read_trace[2];
-        self.rti_csr_read_trace[2] = self.rti_csr_read_trace[1];
-        self.rti_csr_read_trace[1] = self.rti_csr_read_trace[0];
-        self.rti_csr_read_trace[0] = (value, pc);
-    }
-
-    /// Attach the guest PC to the RBUF read just completed by the CPU core.
-    pub(crate) fn record_rbuf_pc(&mut self, pc: u16) {
-        self.rti_read_trace[3] = self.rti_read_trace[2];
-        self.rti_read_trace[2] = self.rti_read_trace[1];
-        self.rti_read_trace[1] = self.rti_read_trace[0];
-        self.rti_read_trace[0] = (self.rti_last_read, pc);
     }
 
     /// Queue host keyboard input. The bytes become visible to the emulated
@@ -394,9 +292,9 @@ impl Qbus {
         }
     }
 
-    /// RBUF reads schedule the next SIMH-style TTI input service.
-    pub(crate) fn take_tti_poll_request(&mut self) -> bool {
-        core::mem::replace(&mut self.tti_poll_requested, false)
+    /// RBUF reads reschedule the next SIMH-style TTI input service.
+    pub(crate) fn take_tti_poll_reschedule(&mut self) -> bool {
+        core::mem::replace(&mut self.tti_poll_reschedule_requested, false)
     }
 
     /// Run one terminal-input service poll. Like SIMH TTI, a new character
@@ -630,7 +528,10 @@ mod tests {
         assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'4' as u16));
         assert_eq!(bus.pending_interrupt(), None);
         assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_IE));
-        assert!(bus.take_tti_poll_request());
+        assert!(bus.take_tti_poll_reschedule());
+        // The next byte is not exposed synchronously with the RBUF read.
+        assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_IE));
+        assert_eq!(bus.pending_interrupt(), None);
 
         // CPU acceptance clears the interrupt request, not receiver DONE.
         bus.poll_console_input(1);
@@ -721,30 +622,6 @@ pub(crate) fn drain_console_output(
     bus.drain_console(terminal, now);
 }
 
-/// Number of guest writes to the DL11 transmitter since device reset.
-pub(crate) fn console_write_count() -> u32 {
-    let bus = unsafe { &*core::ptr::addr_of!(EMBEDDED_QBUS) };
-    bus.console_write_count()
-}
-
-/// Reset only the diagnostic I/O-write trace, preserving device and console state.
-pub(crate) fn reset_io_trace() {
-    let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
-    bus.reset_io_trace();
-}
-
-/// Return (write count, last physical address, last value) for guest I/O writes.
-pub(crate) fn io_write_trace() -> (u32, u32, u16) {
-    let bus = unsafe { &*core::ptr::addr_of!(EMBEDDED_QBUS) };
-    bus.io_write_trace()
-}
-
-/// Return receiver data/status, staged input depth, and the diagnostic read trace.
-pub(crate) fn input_trace() -> (u8, bool, bool, usize, u32, u8, [(u8, u16); 4], u32, u16, u16, [(u16, u16); 4]) {
-    let bus = unsafe { &*core::ptr::addr_of!(EMBEDDED_QBUS) };
-    bus.input_trace()
-}
-
 /// Sample the KMD interrupt request after a CPU slice and device service.
 ///
 /// The platform republishes this level/vector to the CPU bridge after each
@@ -760,10 +637,10 @@ pub(crate) fn clock_tick() {
     bus.clock_tick();
 }
 
-/// Consume a request to service TTI immediately after the guest reads RBUF.
-pub(crate) fn take_tti_poll_request() -> bool {
+/// Consume the request to reschedule TTI after the guest reads RBUF.
+pub(crate) fn take_tti_poll_reschedule() -> bool {
     let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
-    bus.take_tti_poll_request()
+    bus.take_tti_poll_reschedule()
 }
 
 /// Run one 60-Hz DL11 terminal-input service poll.
@@ -814,17 +691,9 @@ pub extern "C" fn iopageR(data: *mut i32, address: u32, access: i32) -> i32 {
     }
 
     let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
-    let is_dl11_rx = (DL11_RCSR..=DL11_RCSR + 3).contains(&address);
-    let is_rbuf = is_dl11_rx && (((address - DL11_RCSR) >> 1) & 1) != 0;
-    let pc = if is_dl11_rx { crate::dvk_cpu::program_counter() } else { 0 };
     let Some(value) = bus.read(address, access) else {
         return SCPE_NXM;
     };
-    if is_rbuf {
-        bus.record_rbuf_pc(pc);
-    } else if is_dl11_rx {
-        bus.record_rcsr_pc(value, pc);
-    }
 
     unsafe { core::ptr::write(data, i32::from(value)) };
     SCPE_OK
@@ -836,7 +705,6 @@ pub extern "C" fn iopageR(data: *mut i32, address: u32, access: i32) -> i32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn iopageW(data: i32, address: u32, access: i32) -> i32 {
     let bus = unsafe { &mut *core::ptr::addr_of_mut!(EMBEDDED_QBUS) };
-    bus.record_io_write(address, data as u16);
     let now = if address == DL11_XBUF {
         cortex_m::peripheral::DWT::cycle_count()
     } else {
