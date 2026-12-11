@@ -155,7 +155,7 @@ impl Qbus {
             rti_done: false,
             rti_interrupt_pending: false,
             rti_data: 0,
-            rti_buffer_cycles: 0,
+            rti_overrun: false,
             rti_poll_requested: false,
             rti_read_count: 0,
             rti_last_read: 0,
@@ -201,6 +201,7 @@ impl Qbus {
                     let value = self.rti_data;
                     self.rti_done = false;
                     self.rti_overrun = false;
+                    self.rti_data &= !(DL11_RBUF_OVR | DL11_RBUF_ERR);
                     self.rti_interrupt_pending = false;
                     // The guest has consumed the holding register. Let the
                     // foreground scheduler deliver the next queued character
@@ -267,6 +268,7 @@ impl Qbus {
                     // receiver and clear DONE/overrun just like an RBUF read.
                     self.rti_done = false;
                     self.rti_overrun = false;
+                    self.rti_data &= !(DL11_RBUF_OVR | DL11_RBUF_ERR);
                     self.rti_interrupt_pending = false;
                     self.rti_poll_requested = true;
                 }
