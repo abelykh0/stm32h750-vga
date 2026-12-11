@@ -79,7 +79,7 @@ or hosted OS facilities.
   explicit embedded feature. Merely keeping `hst_lnt == 0` is insufficient:
   the history block still introduces compile/link dependencies.
 - CPU configuration and model-setting command tables. The embedded target is
-  fixed to DVK-2 with 56 KiB RAM.
+  fixed to DVK-3 with 56 KiB RAM.
 
 The current embedded `sim_instr()` still assigns
 `sim_vm_pc_value = &pdp11_pc_value` unconditionally, and the source still
@@ -96,8 +96,8 @@ translation unit:
 | --- | --- | --- |
 | `sim_interval` | Instruction/event countdown | Define as embedded CPU state; set by the budget API |
 | `CPUERR`, `MAINT` | CPU error and maintenance registers | Define in the embedded CPU object or a small embedded state unit |
-| `cpu_tab[]` | Model limits and feature metadata | Retain only the DVK-2 model entry, or replace the few accesses with fixed DVK-2 constants after verifying every use |
-| `fp11()`, `cis11()`, `fis11()` | Optional FPP/CIS/FIS opcode helpers | DVK-2's configured options exclude these features; guard unreachable decode arms for this fixed build or provide explicit unsupported-operation stubs |
+| `cpu_tab[]` | Model limits and feature metadata | Retain only the DVK-3 model entry, or replace the few accesses with fixed DVK-3 constants after verifying every use |
+| `fp11()`, `cis11()`, `fis11()` | Optional FPP/CIS/FIS opcode helpers | DVK-3's configured options exclude these features; guard unreachable decode arms for this fixed build or provide explicit unsupported-operation stubs |
 | `iopageR()`, `iopageW()` | Physical Qbus dispatch | Already supplied by the Rust ABI shim in `src/dvk_qbus.rs`; do not link hosted `pdp11_io_lib.c` |
 | `calc_ints()`, `get_vector()` | Interrupt request selection | Already replaced under `PDP11_EMBEDDED` by the single-source platform bridge |
 
@@ -108,8 +108,8 @@ accidentally compile a hosted implementation of `calc_ints` or
 
 ## Important fixed-model details
 
-- `MOD_DVK2` is model index 21 in the vendored CPU model enumeration.
-- `SOP_DVK2` enables Qbus and EIS; `OPT_DVK2` is zero. Thus FPP, CIS, and
+- `MOD_DVK3` is model index 21 in the vendored CPU model enumeration.
+- `SOP_DVK3` enables Qbus and EIS; `OPT_DVK3` is zero. Thus FPP, CIS, and
   FIS are not configured for this target.
 - Physical RAM is 56 KiB and the I/O page is the top 8 KiB of the 22-bit
   physical address space. The memory bridge and KMD DMA must continue to use
@@ -123,7 +123,7 @@ accidentally compile a hosted implementation of `calc_ints` or
    include unchanged.
 2. Put the SCP descriptor/callback regions and instruction-history code
    behind embedded guards; guard the remaining VM callback assignment.
-3. Provide only the DVK-2 model metadata and CPU-local globals required by
+3. Provide only the DVK-3 model metadata and CPU-local globals required by
    retained interpreter code. Avoid importing `pdp11_sys.c` wholesale.
 4. Add the `cc` build dependency and compile only `pdp11_cpu.c` with
    `PDP11_EMBEDDED`, explicit include paths, and no hosted I/O library.
@@ -148,9 +148,9 @@ The CPU source now excludes the hosted CPU register/modifier/device descriptor
 tables and the SCP examine/deposit, history-display, virtual-display, and
 subroutine-step callbacks. It also excludes hosted history capture and
 breakpoint reporting from the interpreter path. The embedded translation unit
-owns its instruction interval, CPUERR/MAINT state, and a fixed DVK-2 model
+owns its instruction interval, CPUERR/MAINT state, and a fixed DVK-3 model
 metadata entry. Optional FPP/CIS/FIS entry points are local stubs because the
-DVK-2 option set does not enable those units. The instruction decode and
+DVK-3 option set does not enable those units. The instruction decode and
 execution switch remains shared with the hosted source.
 
 This is not yet a compiler-validated boundary. The C file is still not in the
@@ -163,8 +163,8 @@ successful CPU build.
 
 ## Fixed-model source work in progress
 
-The current source now supplies the fixed DVK-2 `CPUTAB` entry and CPUERR /
-MAINT state locally, sets the default option mask to `SOP_DVK2`, and provides
+The current source now supplies the fixed DVK-3 `CPUTAB` entry and CPUERR /
+MAINT state locally, sets the default option mask to `SOP_DVK3`, and provides
 unreachable optional FPP/CIS/FIS decode stubs. The embedded compatibility
 header also provides the opaque `FILE` type needed by declarations in the
 shared CPU-model header without including stdio. Hosted CPU callback
