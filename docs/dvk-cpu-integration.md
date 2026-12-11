@@ -92,15 +92,20 @@ copy the complete host-side device table just to get the interpreter building.
 First isolate the event-yield, physical-memory, Qbus I/O, and interrupt seams;
 then add the C build and resolve remaining compile-time dependencies.
 
-## Bounded embedded instruction slices
+## Bounded embedded CPU-cycle slices
 
-`pdp11_cpu.c` now has an embedded-only bounded-slice path. The firmware calls
-`pdp11_embedded_set_instruction_budget(n)` before `sim_instr()`. The CPU
-executes at most `n` instructions, commits `PSW`, the active register bank,
-stack pointer, and `saved_PC`, then returns `SCPE_OK` when the interval expires.
-This makes it possible for the outer Rust foreground loop to service PS/2,
-KMD/FatFs, and terminal output between CPU slices. The hosted path still uses
-SIMH's normal event processing.
+`pdp11_cpu.c` has an embedded-only bounded-slice path. The firmware calls
+`pdp11_embedded_set_cycle_budget(n)` before `sim_instr()`. Each fetched
+instruction subtracts its estimated К1801ВМ2 guest-cycle cost; the CPU commits
+`PSW`, the active register bank, stack pointer, and `saved_PC`, then returns
+`SCPE_OK` when the cycle budget expires. The hosted SIMH path still decrements
+its normal instruction interval once per instruction.
+
+The Rust scheduler budgets 512 guest cycles per slice and paces them against
+the DVK-3's 8-MHz clock using DWT at 480 MHz (60 DWT cycles per guest cycle).
+The short slices allow PS/2, KMD/FatFs, and terminal service between CPU runs.
+An instruction can carry the slice slightly past its budget; it is never split
+mid-instruction.
 
 For the embedded build, `sim_instr()` also skips `build_dib_tab()`, asynchronous
 host event polling, breakpoint checks, and the hosted PC-queue/register-display
@@ -263,6 +268,30 @@ do not add the hosted SIMH runtime or I/O library as a shortcut.
 
 
 The embedded C compatibility header and initial fixed-model source guards are documented in [dvk-cpu-build-boundary.md](dvk-cpu-build-boundary.md). `build.rs` compiles `vendor/simh/PDP11/pdp11_cpu.c` into the firmware through the `cc` crate; the hosted SIMH SCP and device runtime remain excluded.
+
+## DVK-3 К1801ВМ2 cycle accounting
+
+The embedded timing estimator follows eCat3's legacy К1801ВМ2 bus model with
+`reply_delay=2`: DATI = 9 cycles, DATO = 12, and DATIO = 17. Addressing-mode
+overheads are 0, 0, 0, 9, 1, 10, 9, and 18 cycles for modes 0 through 7.
+Register ALU work adds one cycle. The EIS internal costs are 85 cycles for MUL
+and 117 for DIV, in addition to instruction fetch and operand access.
+
+The SPEED.SAV register benchmarks therefore receive these estimated costs:
+
+| Instruction | Guest cycles | Ideal rate at 8 MHz |
+|---|---:|---:|
+| MOV register,register | 10 | 800 kops/s |
+| MOV register,memory | 22 | 364 kops/s |
+| MUL register,register | 94 | 85 kops/s |
+| DIV register,register | 126 | 63.5 kops/s |
+
+These are close to eCat3's recorded DVK-3 measurements (786, 361, 85, and
+63 kops/s respectively), without assigning a separate throttle to each opcode.
+The common double-operand, single-operand, branch, SOB, and EIS paths are
+classified explicitly. Less common instructions and variable-count shifts
+still use approximate costs; validate those with additional guest benchmarks
+before treating the estimator as cycle-accurate.
 
 ## Original DVK SIMH timing model
 
