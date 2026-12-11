@@ -34,6 +34,8 @@ const DL11_TX_CHARACTER_CYCLES: u32 =
     ((480_000_000u64 * 10) / TERMINAL_BAUD_RATE as u64) as u32;
 const DL11_RCSR_DONE: u16 = 0o000200;
 const DL11_RCSR_IE: u16 = 0o000100;
+const DL11_RBUF_OVR: u16 = 0o040000;
+const DL11_RBUF_ERR: u16 = 0o100000;
 const DL11_TTO_PRIORITY: u8 = 4;
 const DL11_TTO_VECTOR: u16 = 0o000064;
 const DL11_TTI_PRIORITY: u8 = 4;
@@ -66,7 +68,7 @@ pub(crate) struct Qbus {
     rti_done: bool,
     rti_interrupt_pending: bool,
     rti_data: u16,
-    rti_buffer_cycles: u32,
+    rti_overrun: bool,
     rti_poll_requested: bool,
     rti_read_count: u32,
     rti_last_read: u8,
@@ -109,7 +111,7 @@ impl Qbus {
             rti_done: false,
             rti_interrupt_pending: false,
             rti_data: 0,
-            rti_buffer_cycles: 0,
+            rti_overrun: false,
             rti_poll_requested: false,
             rti_read_count: 0,
             rti_last_read: 0,
@@ -194,10 +196,11 @@ impl Qbus {
                         | if self.rti_interrupt_enable { DL11_RCSR_IE } else { 0 })
                 },
                 _ => {
-                    // SIMH tti_rd(): RBUF read returns the holding byte, clears
-                    // DONE and the interrupt request, and leaves BUF unchanged.
+                    // Reading RBUF acknowledges the receiver. The character
+                    // remains in the holding register until the next arrival.
                     let value = self.rti_data;
                     self.rti_done = false;
+                    self.rti_overrun = false;
                     self.rti_interrupt_pending = false;
                     // The guest has consumed the holding register. Let the
                     // foreground scheduler deliver the next queued character
@@ -230,9 +233,8 @@ impl Qbus {
         Some(self.kmd.read_register(offset))
     }
 
-    /// Dispatch a physical Qbus write. The original SIMH TTI callback
-    /// decodes with address bit 1 and ignores access width. CSR writes through
-    /// the odd byte address are no-ops; writes to RBUF are accepted and ignored.
+    /// Dispatch a physical Qbus write. The receiver decodes with address bit 1;
+    /// a write to RBUF acknowledges the holding register just like a read.
     pub(crate) fn write(&mut self, address: u32, value: u16, access: i32) -> bool {
         self.write_at(address, value, access, 0)
     }
@@ -260,7 +262,14 @@ impl Qbus {
                         self.rti_interrupt_enable = (value & DL11_RCSR_IE) != 0;
                     }
                 }
-                _ => {} // tti_wr() accepts RBUF writes as no-ops.
+                _ => {
+                    // RBUF writes do not load data; they acknowledge the
+                    // receiver and clear DONE/overrun just like an RBUF read.
+                    self.rti_done = false;
+                    self.rti_overrun = false;
+                    self.rti_interrupt_pending = false;
+                    self.rti_poll_requested = true;
+                }
             }
             return true;
         }
@@ -317,7 +326,7 @@ impl Qbus {
         self.rti_done = false;
         self.rti_interrupt_pending = false;
         self.rti_data = 0;
-        self.rti_buffer_cycles = 0;
+        self.rti_overrun = false;
         self.rti_poll_requested = false;
         self.rti_read_count = 0;
         self.rti_last_read = 0;
@@ -404,19 +413,21 @@ impl Qbus {
         core::mem::replace(&mut self.rti_poll_requested, false)
     }
 
-    /// SIMH tti_svc(): poll one host key, update BUF/DONE, and request TTI.
-    /// An unread character is retained for 500 ms before a later poll may replace it.
-    pub(crate) fn poll_console_input(&mut self, now: u32) {
-        if self.rti_done && now.wrapping_sub(self.rti_buffer_cycles) < 240_000_000 {
-            return;
-        }
+    /// Transfer one queued host character into the one-byte receiver.
+    /// A new arrival replaces unread data and records receiver overrun.
+    pub(crate) fn poll_console_input(&mut self, _now: u32) {
         if self.input_tail == self.input_head {
             return;
         }
 
-        self.rti_data = u16::from(self.input_queue[self.input_tail] & 0x7F);
+        if self.rti_done {
+            self.rti_overrun = true;
+        }
+        self.rti_data = u16::from(self.input_queue[self.input_tail]);
+        if self.rti_overrun {
+            self.rti_data |= DL11_RBUF_OVR | DL11_RBUF_ERR;
+        }
         self.input_tail = (self.input_tail + 1) & INPUT_QUEUE_MASK;
-        self.rti_buffer_cycles = now;
         self.rti_done = true;
         if self.rti_interrupt_enable {
             self.rti_interrupt_pending = true;
@@ -676,9 +687,12 @@ mod tests {
         // An empty RBUF read retains the previous holding-register value.
         assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'Y' as u16));
 
-        // RBUF writes are accepted as no-ops.
+        // RBUF writes acknowledge the receiver but do not change its data.
+        bus.queue_console_input(b'Z');
+        bus.poll_console_input(4_000);
         assert!(bus.write(DL11_RBUF, 0x1234, ACCESS_WRITE));
-        assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'Y' as u16));
+        assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_IE));
+        assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'Z' as u16));
     }
 
     #[test]
@@ -707,21 +721,28 @@ mod tests {
         assert_eq!(bus.pending_interrupt(), Some((4, 0o060)));
         assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'C' as u16));
 
-        // An unread byte is retained for 500 ms; the next service poll may replace it.
+        // A new arrival overwrites unread data immediately and sets OVR/ERR.
         bus.queue_console_input(b'D');
         bus.poll_console_input(10);
         bus.queue_console_input(b'E');
-        bus.poll_console_input(240_000_009);
-        assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'D' as u16));
-        bus.poll_console_input(240_000_010);
-        assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'E' as u16));
+        bus.poll_console_input(11);
+        assert_eq!(
+            bus.read(DL11_RBUF, ACCESS_READ),
+            Some((b'E' as u16) | DL11_RBUF_OVR | DL11_RBUF_ERR)
+        );
+        assert!(!bus.rti_overrun);
 
-        // If software leaves DONE set for 500 ms, the service can overwrite BUF.
+        // Eight-bit input is preserved, including bit 7.
+        bus.queue_console_input(0xC1);
+        bus.poll_console_input(12);
+        assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(0xC1));
+
+        // A write to RBUF acknowledges DONE without changing its data.
         bus.queue_console_input(b'F');
-        bus.poll_console_input(240_000_020);
-        bus.queue_console_input(b'G');
-        bus.poll_console_input(480_000_020);
-        assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'G' as u16));
+        bus.poll_console_input(13);
+        assert!(bus.write(DL11_RBUF, 0x1234, ACCESS_WRITE));
+        assert_eq!(bus.read(DL11_RCSR, ACCESS_READ), Some(DL11_RCSR_IE));
+        assert_eq!(bus.read(DL11_RBUF, ACCESS_READ), Some(b'F' as u16));
     }
 
     #[test]
