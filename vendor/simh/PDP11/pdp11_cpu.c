@@ -336,14 +336,16 @@ volatile int32 pdp11_embedded_halt_pending = 0;
 t_stat reason;                                          /* stop reason */
 
 #if defined (PDP11_EMBEDDED)
-/* Set the remaining guest-cycle budget for one foreground slice. */
+/* Add guest cycles for the next foreground slice.  Keep the negative
+   remainder from the previous slice: SIMH exits only after a whole
+   instruction, so the final instruction can cross the slice boundary. */
 void pdp11_embedded_set_cycle_budget (uint32_t cycles)
 {
     if (cycles == 0)
         cycles = 1;
     if (cycles > 0x7FFFFFFFu)
         cycles = 0x7FFFFFFFu;
-    sim_interval = (int32) cycles;
+    sim_interval += (int32) cycles;
 }
 
 /* К1801ВМ2 legacy bus timing used by eCat3 for the DVK-3:
