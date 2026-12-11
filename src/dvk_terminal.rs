@@ -616,14 +616,13 @@ impl Terminal {
             mhz %= divisor;
             divisor /= 10;
         }
-        for byte in b" MHz".iter().copied() {
+        for (suffix_offset, byte) in b" MHz".iter().copied().enumerate() {
             text::set_cell(
-                cpu_row * TEXT_COLUMNS + column + offset,
+                cpu_row * TEXT_COLUMNS + column + offset + suffix_offset,
                 byte,
                 GREEN_NORMAL,
                 BG,
             );
-            offset += 1;
         }
     }
 
