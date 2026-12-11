@@ -61,11 +61,6 @@ pub struct Terminal {
     // KOI-7 SO/SI selects the Russian N1 or Latin N0 output set.
     koi7_russian: bool,
     foreground: u16,
-    unknown_escape: [u8; 4],
-    unknown_escape_len: usize,
-    first_row_bytes: [u8; 80],
-    first_row_len: usize,
-    first_row_complete: bool,
 }
 
 impl Terminal {
@@ -84,11 +79,6 @@ impl Terminal {
                 .wrapping_sub(CURSOR_HOLDOFF_FRAMES),
             koi7_russian: false,
             foreground: DEFAULT_FG,
-            unknown_escape: [0; 4],
-            unknown_escape_len: 0,
-            first_row_bytes: [0; 80],
-            first_row_len: 0,
-            first_row_complete: false,
         };
         terminal.draw_frame();
         terminal.clear_and_home();
@@ -141,7 +131,6 @@ impl Terminal {
     /// Feed a byte from the emulated console output register.
     #[inline]
     pub fn write_byte(&mut self, byte: u8) {
-        self.capture_first_row_byte(byte);
         // Any received byte restarts the approximate terminal cursor holdoff.
         self.cursor_activity_frame = crate::renderer::display_frame_count();
         self.cursor_phase_visible = false;
@@ -172,7 +161,7 @@ impl Terminal {
                     b'f' => self.cursor_visible = false, // Legacy compatibility
                     b'[' => self.parser = ParserState::Csi { private: false, parameters: [0; 4], count: 0 },
                     b'^' => self.parser = ParserState::StringIgnore, // PM: ignore string through ST
-                    _ => self.capture_unknown_escape(byte),
+                    _ => {},
                 }
             }
             ParserState::StringIgnore => {
@@ -236,20 +225,6 @@ impl Terminal {
         }
     }
 
-    /// Feed a sequence of bytes without resetting parser state between calls.
-    #[inline]
-    pub fn write(&mut self, bytes: &[u8]) {
-        for &byte in bytes {
-            self.write_byte(byte);
-        }
-    }
-
-    /// Return the current zero-based cursor position.
-    #[inline]
-    pub fn cursor(&self) -> (usize, usize) {
-        (self.row, self.col)
-    }
-
     /// Report whether guest output has selected native 15IE compatibility.
     #[inline]
     pub fn is_native_15ie(&self) -> bool {
@@ -262,18 +237,6 @@ impl Terminal {
     pub fn is_koi7_russian(&self) -> bool {
         self.koi7_russian
     }
-
-    pub fn diagnostic_unknown_escape_byte(&self, index: usize) -> u8 {
-        if index < self.unknown_escape_len { self.unknown_escape[index] } else { 0 }
-    }
-    pub fn diagnostic_unknown_escape_len(&self) -> usize { self.unknown_escape_len }
-
-    /// Return a byte from the first guest-output line, captured before parsing.
-    pub fn diagnostic_first_row_byte(&self, index: usize) -> u8 {
-        if index < self.first_row_len { self.first_row_bytes[index] } else { 0 }
-    }
-
-    pub fn diagnostic_first_row_len(&self) -> usize { self.first_row_len }
 
     /// Apply ANSI Select Graphic Rendition attributes using three
     /// phosphor-green intensity levels.
@@ -305,32 +268,6 @@ impl Terminal {
             }
         }
         self.foreground = level;
-    }
-
-    fn capture_first_row_byte(&mut self, byte: u8) {
-        if self.first_row_complete { return; }
-
-        // Ignore only the boot banner's leading CR/LF. After the first
-        // non-newline byte, retain the next 80 raw bytes, including any
-        // embedded control codes such as SO/SI.
-        if self.first_row_len == 0 && (byte == 0x0D || byte == 0x0A) {
-            return;
-        }
-
-        if self.first_row_len < self.first_row_bytes.len() {
-            self.first_row_bytes[self.first_row_len] = byte;
-            self.first_row_len += 1;
-        }
-        if self.first_row_len == self.first_row_bytes.len() {
-            self.first_row_complete = true;
-        }
-    }
-
-    fn capture_unknown_escape(&mut self, command: u8) {
-        self.unknown_escape = [0; 4];
-        self.unknown_escape[0] = 0x1B;
-        self.unknown_escape[1] = command;
-        self.unknown_escape_len = 2;
     }
 
     fn update_cursor_overlay(&self) {
@@ -426,7 +363,7 @@ impl Terminal {
             b'^' => self.parser = ParserState::StringIgnore, // PM: ignore string through ST
             b'e' => self.cursor_visible = true,  // VT52 compatibility
             b'f' => self.cursor_visible = false, // VT52 compatibility
-            _ => self.capture_unknown_escape(byte),
+            _ => {},
         }
     }
 
