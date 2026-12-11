@@ -162,7 +162,7 @@
 #define CPUT_93         (1u << MOD_1193)                /* 11/93 */
 #define CPUT_94         (1u << MOD_1194)                /* 11/94 */
 #define CPUT_T          (1u << MOD_T)                   /* T-11 */
-#define CPUT_DVK3       (1u << MOD_DVK3)                /* DVK-2 */
+#define CPUT_DVK3       (1u << MOD_DVK3)                /* DVK-3 */
 
 #define CPUT_F          (CPUT_23|CPUT_23P|CPUT_24)      /* all F11's */
 #define CPUT_J          (CPUT_53|CPUT_73|CPUT_73B| \
