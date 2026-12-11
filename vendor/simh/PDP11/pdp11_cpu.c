@@ -490,7 +490,6 @@ extern int32 get_vector (int32 nipl);
    device request after each CPU slice; get_vector acknowledges this sample. */
 static volatile uint8_t embedded_irq_level;
 static volatile uint16_t embedded_irq_vector;
-static uint8_t embedded_irq_seen;
 extern void pdp11_embedded_interrupt_ack (uint16_t vector);
 
 void pdp11_embedded_set_interrupt (uint8_t priority_level, uint16_t vector)
@@ -502,17 +501,14 @@ void pdp11_embedded_set_interrupt (uint8_t priority_level, uint16_t vector)
 void pdp11_embedded_clear_interrupt (void)
 {
     embedded_irq_level = 0;
-    embedded_irq_seen = 0;
 }
 
-/* Qualify only the DL11 receiver vector, matching eCat3's console VIRQ
-   behavior without changing clock, KMD, or transmitter interrupt timing. */
+/* DVK-2 uses the 1801VM1: unlike eCat3's VM2 console CPU, it does not
+   require VIRQ to be present at two consecutive instruction polls. */
 static int32 embedded_tti_irq_poll (int32 nipl)
 {
-    uint8_t present = (embedded_irq_level != 0);
-    uint8_t ready = present && embedded_irq_seen;
-    embedded_irq_seen = present;
-    return ready && ((int32) embedded_irq_level > nipl);
+    return (embedded_irq_level != 0) &&
+           ((int32) embedded_irq_level > nipl);
 }
 
 /* Other embedded interrupt sources retain their existing slice-entry timing. */
@@ -533,7 +529,6 @@ int32 get_vector (int32 nipl)
         return 0;
     vector = embedded_irq_vector;
     embedded_irq_level = 0;
-    embedded_irq_seen = 0;
     pdp11_embedded_interrupt_ack (vector);
     return (int32) vector;
 }
