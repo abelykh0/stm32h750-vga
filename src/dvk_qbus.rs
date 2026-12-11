@@ -226,7 +226,7 @@ impl Qbus {
     }
 
     /// Dispatch a physical Qbus write. The receiver decodes with address bit 1;
-    /// a write to RBUF acknowledges the holding register just like a read.
+    /// RBUF writes are ignored and do not consume queued keyboard input.
     pub(crate) fn write(&mut self, address: u32, value: u16, access: i32) -> bool {
         self.write_at(address, value, access, 0)
     }
