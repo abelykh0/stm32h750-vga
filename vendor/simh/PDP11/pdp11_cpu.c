@@ -353,16 +353,6 @@ void pdp11_embedded_request_halt (void)
     pdp11_embedded_halt_pending = 1;
 }
 
-/* Set the next instruction-fetch address without starting the interpreter. */
-int pdp11_embedded_set_pc (uint16_t address)
-{
-    if ((address & 1u) != 0 ||
-        address > (PDP11_EMBEDDED_MEMORY_BYTES - sizeof (uint16)))
-        return 0;
-    saved_PC = address;
-    return 1;
-}
-
 
 /* Match SIMH's kmd_boot(): load sector zero at address zero, set R0 to the
    selected unit, and begin execution at PC zero with IPL 7. */
