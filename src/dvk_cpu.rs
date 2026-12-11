@@ -176,13 +176,15 @@ fn service_keyboard_input(terminal: &crate::dvk_terminal::Terminal) {
                 write_stop_vector_diagnostic(5);
                 unsafe { pdp11_embedded_request_halt() };
             },
+            // RUS/LAT are local keyboard-layout selectors on the 15IE.
+            // They change how subsequent physical keypresses are encoded;
+            // they are not characters sent to the PDP-11. SO/SI are handled
+            // separately on the terminal output path to select display charset.
             crate::ps2_keyboard::KEY_RUS => {
                 RUSSIAN_MODE.store(1, core::sync::atomic::Ordering::Relaxed);
-                queue_console_byte(0x0E); // SO: select Cyrillic N1.
             }
             crate::ps2_keyboard::KEY_LAT => {
                 RUSSIAN_MODE.store(0, core::sync::atomic::Ordering::Relaxed);
-                queue_console_byte(0x0F); // SI: select Latin N0.
             }
             crate::ps2_keyboard::KEY_PS => queue_console_byte(0x0A), // LF, not normalized to CR.
             crate::ps2_keyboard::KEY_C1 => queue_console_byte(0x01), // С1: SOH.
