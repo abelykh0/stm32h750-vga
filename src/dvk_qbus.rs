@@ -199,7 +199,10 @@ impl Qbus {
                     let value = self.rti_data;
                     self.rti_done = false;
                     self.rti_interrupt_pending = false;
-                    // The next character is delivered by the regular 60-Hz TTI poll.
+                    // The guest has consumed the holding register. Let the
+                    // foreground scheduler deliver the next queued character
+                    // immediately instead of waiting for the next 60-Hz poll.
+                    self.rti_poll_requested = true;
                     self.rti_read_count = self.rti_read_count.wrapping_add(1);
                     self.rti_last_read = value as u8;
                     Some(value)
