@@ -233,6 +233,7 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
     // DWT runs at 480 MHz.
     const CLOCK_PERIOD_CYCLES: u32 = 480_000_000 / 50;
     const TTI_POLL_PERIOD_CYCLES: u32 = 480_000_000 / 60;
+    const TTI_RBUF_REPOLL_CYCLES: u32 = crate::dvk_qbus::TTI_RBUF_REPOLL_CYCLES;
     let start_cycles = cortex_m::peripheral::DWT::cycle_count();
     let mut next_cpu_deadline = start_cycles;
     let mut next_clock_tick = start_cycles.wrapping_add(CLOCK_PERIOD_CYCLES);
@@ -274,7 +275,9 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
         // A guest RBUF read reschedules the next service interval; it does not
         // trigger an immediate poll. This matches SIMH's delayed activation.
         if crate::dvk_qbus::take_tti_poll_reschedule() {
-            next_tti_poll = now.wrapping_add(TTI_POLL_PERIOD_CYCLES);
+            // SIMH's RBUF read activates TTI after one serial character time;
+            // tti_svc then restores its regular 60-Hz poll cadence.
+            next_tti_poll = now.wrapping_add(TTI_RBUF_REPOLL_CYCLES);
         } else if now.wrapping_sub(next_tti_poll) as i32 >= 0 {
             crate::dvk_qbus::poll_console_input(now);
             next_tti_poll = next_tti_poll.wrapping_add(TTI_POLL_PERIOD_CYCLES);
