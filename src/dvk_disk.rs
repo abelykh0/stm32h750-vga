@@ -297,11 +297,6 @@ impl DiskImages {
         self.validate_unit(0)
     }
 
-    /// Verify that the root directory contains the expected second 800 KB image.
-    pub(crate) fn validate_kmd1(&self) -> Result<(), ()> {
-        self.validate_unit(1)
-    }
-
     fn validate_unit(&self, unit: u8) -> Result<(), ()> {
         let image_length = self.file_mut(unit)?.seek(SeekFrom::End(0)).map_err(|_| ())?;
         if image_length == IMAGE_SIZE { Ok(()) } else { Err(()) }
