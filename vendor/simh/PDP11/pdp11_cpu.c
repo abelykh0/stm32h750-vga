@@ -518,6 +518,7 @@ static int32 embedded_irq_poll (int32 nipl)
 /* External interrupts are sampled explicitly in the instruction loop. */
 int32 calc_ints (int32 nipl, int32 trq)
 {
+    (void) nipl;
     return trq & ~TRAP_INT;
 }
 
