@@ -336,14 +336,101 @@ volatile int32 pdp11_embedded_halt_pending = 0;
 t_stat reason;                                          /* stop reason */
 
 #if defined (PDP11_EMBEDDED)
-/* Set before each sim_instr() call; return after a bounded instruction slice. */
-void pdp11_embedded_set_instruction_budget (uint32_t instructions)
+/* Set the remaining guest-cycle budget for one foreground slice. */
+void pdp11_embedded_set_cycle_budget (uint32_t cycles)
 {
-    if (instructions == 0)
-        instructions = 1;
-    if (instructions > 0x7FFFFFFFu)
-        instructions = 0x7FFFFFFFu;
-    sim_interval = (int32) instructions;
+    if (cycles == 0)
+        cycles = 1;
+    if (cycles > 0x7FFFFFFFu)
+        cycles = 0x7FFFFFFFu;
+    sim_interval = (int32) cycles;
+}
+
+/* К1801ВМ2 legacy bus timing used by eCat3 for the DVK-3:
+   DATI=9, DATO=12, DATIO=17 at reply_delay=2. */
+static int32 pdp11_embedded_instruction_cycles (int32 ir)
+{
+    static const int8 mode_cycles[8] = { 0, 0, 0, 9, 1, 10, 9, 18 };
+    int32 top = (ir >> 12) & 017;
+    int32 src = (ir >> 6) & 077;
+    int32 dst = ir & 077;
+    int32 src_mode = (src >> 3) & 7;
+    int32 dst_mode = (dst >> 3) & 7;
+    int32 cycles = 9;                 /* instruction DATI */
+
+    /* Double operand instructions, including byte forms. */
+    if (((top >= 1) && (top <= 6)) || ((top >= 011) && (top <= 016))) {
+        int32 is_mov = (top == 1) || (top == 011);
+        int32 is_read_only = (top == 2) || (top == 3);
+        int32 is_byte = (top >= 011);
+        cycles += mode_cycles[src_mode] + mode_cycles[dst_mode];
+        if (src_mode != 0)
+            cycles += 9;              /* source DATI */
+        if (dst_mode != 0) {
+            if (is_read_only)
+                cycles += 9;          /* destination DATI */
+            else if (is_mov && !is_byte)
+                cycles += 12;         /* destination DATO */
+            else
+                cycles += 17;         /* destination DATIO (VM2) */
+        }
+        cycles += 1;                  /* register ALU */
+        return cycles;
+    }
+
+    /* Extended arithmetic. The VM2 MUL/DIV internal times exclude fetch. */
+    if ((ir & 0177000) == 0077000)  /* SOB */
+        return 18;
+    if (top == 7) {
+        int32 group = (ir >> 9) & 3;
+        cycles += mode_cycles[dst_mode];
+        if (dst_mode != 0)
+            cycles += 9;              /* EIS source DATI */
+        if (group == 0)
+            cycles += 85;             /* MUL */
+        else if (group == 1)
+            cycles += 117;            /* DIV */
+        else if (group == 2)
+            cycles += 30;             /* ASH, base internal work */
+        else
+            cycles += 46;             /* ASHC, base internal work */
+        return cycles;
+    }
+
+    /* Conditional branches have a fixed VM2 microcode cost. */
+    if ((top == 0) && ((ir & 0177400) >= 0000400) &&
+                       ((ir & 0177400) <= 0003400))
+        return 14;
+    if ((top == 010) && ((ir & 0177400) <= 0103400))
+        return 14;
+
+    /* Single-operand memory operations. TST reads; other operations modify.
+       Register forms consume one ALU period. */
+    if (((ir >= 0000100) && (ir <= 0000177)) ||
+        ((ir >= 0000300) && (ir <= 0000377)) ||
+        ((ir >= 0005000) && (ir <= 0007777)) ||
+        ((ir >= 0105000) && (ir <= 0107777))) {
+        int32 spec = ir & 077;
+        int32 mode = (spec >> 3) & 7;
+        int32 sop = (ir >> 6) & 077;
+        cycles += mode_cycles[mode];
+        if (mode == 0)
+            cycles += 1;
+        else if (sop == 057)
+            cycles += 9;              /* TST */
+        else
+            cycles += 17;             /* DATIO */
+        return cycles;
+    }
+
+    /* JMP, RTS, RTI, traps and miscellaneous register operations. */
+    if ((ir & 0177700) == 0000100) {
+        cycles += mode_cycles[dst_mode] + 5;
+        return cycles;
+    }
+    if ((ir == 0000002) || (ir == 0000006))
+        return 9 + 2 * 9 + 1;          /* RTI/RTT stack reads */
+    return cycles + 1;
 }
 
 /* Request the hardware STOP input. It is delivered as a vector-4 trap at
@@ -1139,7 +1226,7 @@ while (reason == 0)  {
         MMR2 = PC;
         }
     IR = ReadE (PC | isenable);                         /* fetch instruction */
-    sim_interval = sim_interval - 1;
+    sim_interval = sim_interval - pdp11_embedded_instruction_cycles (IR);
     srcspec = (IR >> 6) & 077;                          /* src, dst specs */
     dstspec = IR & 077;
     srcreg = (srcspec <= 07);                           /* src, dst = rmode? */
