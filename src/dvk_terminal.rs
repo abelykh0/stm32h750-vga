@@ -256,6 +256,13 @@ impl Terminal {
         self.mode == TerminalMode::Native15Ie
     }
 
+    /// Report the active KOI-7 alphabet selected by received SO/SI bytes.
+    /// The 15IE keyboard uses this same echoed terminal state for input.
+    #[inline]
+    pub fn is_koi7_russian(&self) -> bool {
+        self.koi7_russian
+    }
+
     pub fn diagnostic_unknown_escape_byte(&self, index: usize) -> u8 {
         if index < self.unknown_escape_len { self.unknown_escape[index] } else { 0 }
     }
