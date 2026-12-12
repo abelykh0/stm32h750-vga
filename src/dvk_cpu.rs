@@ -325,6 +325,7 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
         }
         crate::dvk_qbus::service_foreground(&mut memory, disks);
         crate::dvk_qbus::drain_console_output(terminal, cortex_m::peripheral::DWT::cycle_count());
+        crate::dvk_shell::set_keyboard_layout(terminal.is_keyboard_russian());
         terminal.poll();
 
         // SAFETY: these scalar-only calls update the embedded CPU's
