@@ -150,6 +150,7 @@ impl Terminal {
             foreground: DEFAULT_FG,
         };
         terminal.draw_shell_background();
+        terminal.draw_outer_frame();
         terminal.draw_shell_header();
         terminal.draw_frame();
         terminal.clear_and_home();
@@ -208,6 +209,26 @@ impl Terminal {
             let cell = text::cell_at(index);
             text::set_cell(index, cell.character, cell.foreground, SHELL_BG);
         }
+    }
+
+    /// Draw a high-contrast perimeter around the complete text grid.
+    fn draw_outer_frame(&self) {
+        let right = text::TEXT_COLUMNS - 1;
+        let bottom = text::TEXT_ROWS - 1;
+
+        for col in 1..right {
+            text::set_cell(col, HORIZONTAL, ACCENT, SHELL_BG);
+            text::set_cell(bottom * TEXT_COLUMNS + col, HORIZONTAL, ACCENT, SHELL_BG);
+        }
+        for row in 1..bottom {
+            text::set_cell(row * TEXT_COLUMNS, VERTICAL, ACCENT, SHELL_BG);
+            text::set_cell(row * TEXT_COLUMNS + right, VERTICAL, ACCENT, SHELL_BG);
+        }
+
+        text::set_cell(0, TOP_LEFT, ACCENT, SHELL_BG);
+        text::set_cell(right, TOP_RIGHT, ACCENT, SHELL_BG);
+        text::set_cell(bottom * TEXT_COLUMNS, BOTTOM_LEFT, ACCENT, SHELL_BG);
+        text::set_cell(bottom * TEXT_COLUMNS + right, BOTTOM_RIGHT, ACCENT, SHELL_BG);
     }
 
     fn draw_shell_header(&self) {
