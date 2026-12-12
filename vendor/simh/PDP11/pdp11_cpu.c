@@ -2802,33 +2802,41 @@ switch (spec >> 3) {                                    /* decode spec<5:3> */
 
     case 2:                                             /* (R)+ */
         R[reg] = ((adr = R[reg]) + 2) & 0177777;
-        reg_mods = calc_MMR1 (020 | reg);
-        if (update_MM && (reg != 7))
-            MMR1 = reg_mods;
+        if (update_MM) {
+            reg_mods = calc_MMR1 (020 | reg);
+            if (reg != 7)
+                MMR1 = reg_mods;
+            }
         return (adr | ds);
 
     case 3:                                             /* @(R)+ */
         R[reg] = ((adr = R[reg]) + 2) & 0177777;
-        reg_mods = calc_MMR1 (020 | reg);
-        if (update_MM && (reg != 7))
-            MMR1 = reg_mods;
+        if (update_MM) {
+            reg_mods = calc_MMR1 (020 | reg);
+            if (reg != 7)
+                MMR1 = reg_mods;
+            }
         adr = ReadW (adr | ds);
         return (adr | dsenable);
 
     case 4:                                             /* -(R) */
         adr = R[reg] = (R[reg] - 2) & 0177777;
-        reg_mods = calc_MMR1 (0360 | reg);
-        if (update_MM && (reg != 7))
-            MMR1 = reg_mods;
+        if (update_MM) {
+            reg_mods = calc_MMR1 (0360 | reg);
+            if (reg != 7)
+                MMR1 = reg_mods;
+            }
         if ((reg == 6) && (cm == MD_KER) && (adr < (STKLIM + STKL_Y)))
             set_stack_trap (adr);
         return (adr | ds);
 
     case 5:                                             /* @-(R) */
         adr = R[reg] = (R[reg] - 2) & 0177777;
-        reg_mods = calc_MMR1 (0360 | reg);
-        if (update_MM && (reg != 7))
-            MMR1 = reg_mods;
+        if (update_MM) {
+            reg_mods = calc_MMR1 (0360 | reg);
+            if (reg != 7)
+                MMR1 = reg_mods;
+            }
         if ((reg == 6) && (cm == MD_KER) && (adr < (STKLIM + STKL_Y)))
             set_stack_trap (adr);
         adr = ReadW (adr | ds);
