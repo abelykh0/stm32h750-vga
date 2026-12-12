@@ -159,6 +159,7 @@ impl Terminal {
         terminal.clear_and_home();
         terminal.draw_storage_panel(None);
         terminal.draw_keyboard_legend();
+        terminal.draw_host_footer();
         terminal.update_cursor_overlay();
         terminal
     }
@@ -246,6 +247,22 @@ impl Terminal {
         self.draw_panel_frame(right_left, TOP + 1, right_width, 14, PANEL_FG);
         self.draw_panel_frame(right_left, TOP + 16, right_width, 9, PANEL_FG);
         self.draw_text(TOP + 17, right_left + 3, b"SYSTEM", ACCENT, PANEL_BG);
+    }
+
+    /// Draw the host hardware summary in a framed footer below the panels.
+    fn draw_host_footer(&self) {
+        const FOOTER_LEFT: usize = 22;
+        const FOOTER_TOP: usize = 40;
+        const FOOTER_WIDTH: usize = 116;
+        self.draw_panel_frame(FOOTER_LEFT, FOOTER_TOP, FOOTER_WIDTH, 3, ACCENT);
+        self.fill_block(FOOTER_LEFT + 1, FOOTER_TOP + 1, FOOTER_WIDTH - 2, 1, PANEL_BG);
+        self.draw_text(
+            FOOTER_TOP + 1,
+            52,
+            b"STM32H750  |  480 MHz  |  1 MB RAM  |  1920x1080 @ 60 Hz",
+            FILE_NAME_FG,
+            PANEL_BG,
+        );
     }
 
     /// Draw a rectangular panel outline using the terminal's box-drawing glyphs.
