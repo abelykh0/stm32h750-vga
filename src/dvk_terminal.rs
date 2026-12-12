@@ -173,10 +173,10 @@ impl Terminal {
     }
 
     fn draw_storage_panel(&self, images: Option<&crate::dvk_disk::DiskImages>) {
-        const COLUMN: usize = 3;
+        const COLUMN: usize = 4;
         // Give the complete storage panel one continuous surface; otherwise
         // the shell background shows through between text rows.
-        self.fill_block(COLUMN, TOP + 2, 32, 12, PANEL_BG);
+        self.fill_block(3, TOP + 2, 32, 12, PANEL_BG);
         self.draw_text(TOP + 2, COLUMN, b"STORAGE / KMD", ACCENT, PANEL_BG);
         self.draw_text(TOP + 3, COLUMN, b"IMAGE            MODE", TEXT_MUTED, PANEL_BG);
 
