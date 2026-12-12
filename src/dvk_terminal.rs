@@ -77,6 +77,7 @@ const ROWS: usize = 24;
 const LEFT: usize = (text::TEXT_COLUMNS - (COLS + 2)) / 2;
 const TOP: usize = (text::TEXT_ROWS - (ROWS + 2)) / 2;
 const SHELL_BG: u16 = 0x0862; // Deep blue-charcoal
+const OUTER_BG: u16 = 0x0017; // Blue perimeter, matching the clock field
 const PANEL_BG: u16 = 0x10A3; // Slightly raised panel surface
 const DEFAULT_FG: u16 = 0x06C0; // Original bright phosphor green
 const GREEN_DIM: u16 = 0x03C0; // Original dim phosphor green
@@ -211,24 +212,20 @@ impl Terminal {
         }
     }
 
-    /// Draw a high-contrast perimeter around the complete text grid.
+    /// Fill the outermost cells with blue spaces to give AUTO monitor
+    /// detection a stable color reference, matching the clock field.
     fn draw_outer_frame(&self) {
         let right = text::TEXT_COLUMNS - 1;
         let bottom = text::TEXT_ROWS - 1;
 
-        for col in 1..right {
-            text::set_cell(col, HORIZONTAL, ACCENT, SHELL_BG);
-            text::set_cell(bottom * TEXT_COLUMNS + col, HORIZONTAL, ACCENT, SHELL_BG);
+        for col in 0..text::TEXT_COLUMNS {
+            text::set_cell(col, b' ', 0xFFFF, OUTER_BG);
+            text::set_cell(bottom * TEXT_COLUMNS + col, b' ', 0xFFFF, OUTER_BG);
         }
         for row in 1..bottom {
-            text::set_cell(row * TEXT_COLUMNS, VERTICAL, ACCENT, SHELL_BG);
-            text::set_cell(row * TEXT_COLUMNS + right, VERTICAL, ACCENT, SHELL_BG);
+            text::set_cell(row * TEXT_COLUMNS, b' ', 0xFFFF, OUTER_BG);
+            text::set_cell(row * TEXT_COLUMNS + right, b' ', 0xFFFF, OUTER_BG);
         }
-
-        text::set_cell(0, TOP_LEFT, ACCENT, SHELL_BG);
-        text::set_cell(right, TOP_RIGHT, ACCENT, SHELL_BG);
-        text::set_cell(bottom * TEXT_COLUMNS, BOTTOM_LEFT, ACCENT, SHELL_BG);
-        text::set_cell(bottom * TEXT_COLUMNS + right, BOTTOM_RIGHT, ACCENT, SHELL_BG);
     }
 
     fn draw_shell_header(&self) {
