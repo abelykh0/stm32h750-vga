@@ -1,7 +1,6 @@
 //! Unit tests for the KMD implementation.
 
-#[cfg(test)]
-mod tests {
+
     use super::*;
 
     #[test]
@@ -115,4 +114,4 @@ mod tests {
         assert_eq!(controller.status & STATUS_WRITE_PROTECTED, STATUS_WRITE_PROTECTED);
         assert!(disk.sector.borrow().iter().all(|byte| *byte == 0xA5));
     }
-}
+
