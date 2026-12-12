@@ -595,14 +595,6 @@ void pdp11_embedded_clear_interrupt (void)
     embedded_irq_vector = 0;
 }
 
-/* DVK-3 uses the 1801VM1: unlike eCat3's VM2 console CPU, it does not
-   require VIRQ to be present at two consecutive instruction polls. */
-static int32 embedded_tti_irq_poll (int32 nipl)
-{
-    return (embedded_irq_level != 0) &&
-           ((int32) embedded_irq_level > nipl);
-}
-
 /* Other embedded interrupt sources retain their existing slice-entry timing. */
 int32 calc_ints (int32 nipl, int32 trq)
 {
