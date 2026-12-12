@@ -177,7 +177,7 @@ impl Terminal {
         // Give the complete storage panel one continuous surface; otherwise
         // the shell background shows through between text rows.
         self.fill_block(3, TOP + 2, 32, 12, PANEL_BG);
-        self.draw_text(TOP + 2, COLUMN, b"STORAGE / KMD", ACCENT, PANEL_BG);
+        self.draw_text(TOP + 1, COLUMN - 1, b" STORAGE / KMD ", ACCENT, SHELL_BG);
         self.draw_text(TOP + 4, COLUMN, b"IMAGE", TEXT_MUTED, PANEL_BG);
         self.draw_text(TOP + 4, COLUMN + 25, b"MODE", TEXT_MUTED, PANEL_BG);
 
@@ -713,7 +713,7 @@ impl Terminal {
 
         let column = LEFT + COLS + 8;
         let first_row = TOP + 1;
-        self.draw_text(first_row, column, b"KEYBOARD", ACCENT, PANEL_BG);
+        self.draw_text(first_row, column - 1, b" KEYBOARD  ", ACCENT, SHELL_BG);
         const LINES: [&[u8]; 10] = [
             win1251!("РУС   Left Win"),
             win1251!("ЛАТ   Menu"),
@@ -731,7 +731,7 @@ impl Terminal {
         }
 
         let status_row = first_row + 16;
-        self.draw_text(status_row, column, b"SYSTEM", ACCENT, PANEL_BG);
+        self.draw_text(status_row - 1, column - 1, b" SYSTEM  ", ACCENT, SHELL_BG);
         self.draw_text(status_row + 2, column, b"BAUD:", TEXT_MUTED, PANEL_BG);
         let mut baud = [b' '; 5];
         let mut value = crate::dvk_qbus::TERMINAL_BAUD_RATE;
