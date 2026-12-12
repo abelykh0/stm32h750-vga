@@ -223,8 +223,8 @@ fn draw_keyboard_panel() {
     ];
 
     // Keep physical PS/2 key names and their guest functions visually distinct.
-    draw_string_column(TOP + 12, column, &KEYS, 0x7DFF, PANEL_BG);
-    draw_string_column(TOP + 12, meaning_column, &MEANINGS, 0xBFFF, PANEL_BG);
+    draw_string_column(TOP + 11, meaning_column, &KEYS, 0x7DFF, PANEL_BG);
+    draw_string_column(TOP + 11, column, &MEANINGS, 0xBFFF, PANEL_BG);
 }
 
 /// Draw a string slice as a vertical column, one entry per text row.
