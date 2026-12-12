@@ -7,8 +7,10 @@
 /// Configured guest CPU clock; used by the execution pacer and status display.
 pub(crate) const CPU_FREQUENCY_HZ: u32 = 8_000_000;
 
-// KOI-7 N0/N1 character-set selection, controlled by the RUS/LAT key.
-// Alt/AR2 is a prefix key: apply it to the next translated terminal key.
+// The physical keyboard layout is local state; guest SO/SI controls only
+// the terminal's output character set. Alt/AR2 prefixes the next key.
+static KEYBOARD_RUSSIAN: core::sync::atomic::AtomicU8 =
+    core::sync::atomic::AtomicU8::new(0);
 static AR2_PENDING: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
 
 unsafe extern "C" {
@@ -180,16 +182,19 @@ fn service_keyboard_input(terminal: &crate::dvk_terminal::Terminal) {
             crate::ps2_keyboard::KEY_STOP => {
                 unsafe { pdp11_embedded_request_halt() };
             },
-            // The 15IE keyboard sends SO/SI to the host. Its active input
-            // alphabet follows the mode echoed back by the host, just as the
-            // original terminal firmware does.
-            crate::ps2_keyboard::KEY_RUS => queue_console_byte(0x0E), // SO: RUS / KOI-7 N1
-            crate::ps2_keyboard::KEY_LAT => queue_console_byte(0x0F), // SI: LAT / KOI-7 N0
+            // RUS/LAT changes the local keyboard layout (the original
+            // firmware updates its P1 shadow bit); it sends no guest byte.
+            crate::ps2_keyboard::KEY_RUS => {
+                KEYBOARD_RUSSIAN.store(1, core::sync::atomic::Ordering::Relaxed);
+            }
+            crate::ps2_keyboard::KEY_LAT => {
+                KEYBOARD_RUSSIAN.store(0, core::sync::atomic::Ordering::Relaxed);
+            }
             crate::ps2_keyboard::KEY_PS => queue_console_byte(0x0A), // LF, not normalized to CR.
             crate::ps2_keyboard::KEY_C1 => queue_console_byte(0x01), // С1: SOH.
             byte if byte <= 0xFF => {
                 let mut byte = byte as u8;
-                if terminal.is_koi7_russian() {
+                if KEYBOARD_RUSSIAN.load(core::sync::atomic::Ordering::Relaxed) != 0 {
                     byte = qwerty_to_koi7_russian(byte);
                 }
                 if crate::ps2_keyboard::is_ctrl_down() {
