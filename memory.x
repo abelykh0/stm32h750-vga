@@ -28,6 +28,13 @@ SECTIONS
     . = ALIGN(32);
   } > AXISRAM
 
+  /* MDMA command images and linked-list nodes. */
+  .sram2 (NOLOAD) : ALIGN(32)
+  {
+    *(.sram2 .sram2.*);
+    . = ALIGN(32);
+  } > SRAM2
+
   /* Fixed 56 KiB guest RAM for the embedded PDP-11 CPU. */
   .sram1 (NOLOAD) : ALIGN(4)
   {
