@@ -202,6 +202,13 @@ impl Terminal {
         self.koi7_russian = russian;
     }
 
+    /// Clear the guest display and restore LAT after a host-requested restart.
+    pub(crate) fn reset_for_guest_restart(&mut self) {
+        self.set_keyboard_layout(false);
+        self.clear_and_home();
+        self.update_cursor_overlay();
+    }
+
     /// Apply ANSI Select Graphic Rendition attributes using three
     /// phosphor-green intensity levels.
     fn process_sgr(&mut self, parameters: &[u16]) {
