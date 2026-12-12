@@ -704,6 +704,12 @@ impl Terminal {
 
     /// Draw host controls and runtime information in the right-side panel.
     fn draw_keyboard_legend(&self) {
+        let right_left = LEFT + COLS + 5;
+        let right_width = text::TEXT_COLUMNS - 2 - right_left;
+        // Paint the complete keyboard panel before drawing text to prevent
+        // shell-background stripes between rows.
+        self.fill_block(right_left + 1, TOP + 2, right_width - 2, 12, PANEL_BG);
+
         let column = LEFT + COLS + 8;
         let first_row = TOP + 2;
         self.draw_text(first_row, column, b"KEYBOARD", ACCENT, PANEL_BG);
@@ -720,7 +726,7 @@ impl Terminal {
             win1251!("СУ    Ctrl"),
         ];
         for (line, bytes) in LINES.iter().enumerate() {
-            self.draw_text(first_row + 2 + line, column, bytes, GREEN_DIM, PANEL_BG);
+            self.draw_text(first_row + 2 + line, column, bytes, FILE_NAME_FG, PANEL_BG);
         }
 
         let status_row = first_row + 14;
