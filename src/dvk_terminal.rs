@@ -242,12 +242,12 @@ impl Terminal {
         let left = 2;
         let panel_width = 34;
         self.draw_panel_frame(left, TOP + 1, panel_width, 14, PANEL_FG);
-        self.draw_panel_frame(left, TOP + 16, panel_width, 14, PANEL_FG);
-        self.draw_text(TOP + 17, left + 3, b"SYSTEM", ACCENT, PANEL_BG);
+        self.draw_panel_frame(left, TOP + 15, panel_width, 14, PANEL_FG);
+        self.draw_text(TOP + 16, left + 3, b"SYSTEM", ACCENT, PANEL_BG);
 
         let right_left = LEFT + COLS + 5;
         let right_width = text::TEXT_COLUMNS - 2 - right_left;
-        self.draw_panel_frame(right_left, TOP + 1, right_width, 29, PANEL_FG);
+        self.draw_panel_frame(right_left, TOP + 1, right_width, 28, PANEL_FG);
     }
 
     /// Draw the host hardware summary in a framed footer below the panels.
@@ -762,7 +762,7 @@ impl Terminal {
     /// Draw host runtime configuration in the SYSTEM panel below STORAGE.
     fn draw_system_panel(&self) {
         const COLUMN: usize = 4;
-        let top = TOP + 16;
+        let top = TOP + 15;
         self.fill_block(3, top + 2, 32, 11, PANEL_BG);
         self.draw_text(top + 1, COLUMN - 1, b" SYSTEM ", ACCENT, SHELL_BG);
 
@@ -792,7 +792,7 @@ impl Terminal {
     /// Show the active keyboard/display alphabet in the SYSTEM panel.
     fn draw_keyboard_layout_indicator(&self) {
         let column = 4 + 8;
-        let row = TOP + 16 + 7;
+        let row = TOP + 15 + 7;
         self.draw_text(row, column, b"LAYOUT:", TEXT_MUTED, PANEL_BG);
         let layout = if self.koi7_russian { win1251!("РУС") } else { win1251!("ЛАТ") };
         self.draw_text(row, column + 8, layout, GREEN_BRIGHT, PANEL_BG);
