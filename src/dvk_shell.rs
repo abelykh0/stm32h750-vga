@@ -175,16 +175,6 @@ fn draw_system_panel(russian: bool) {
     set_keyboard_layout(russian);
 }
 
-fn draw_number(row: usize, column: usize, value: u32) {
-    let shown = value.min(999);
-    let digits = [
-        b'0' + ((shown / 100) % 10) as u8,
-        b'0' + ((shown / 10) % 10) as u8,
-        b'0' + (shown % 10) as u8,
-    ];
-    draw_text(row, column, &digits, GREEN_BRIGHT, PANEL_BG);
-}
-
 fn draw_keyboard_panel() {
     let right_left = LEFT + COLS + 5;
     let right_width = text::TEXT_COLUMNS - 2 - right_left;
@@ -287,7 +277,6 @@ fn draw_host_footer() {
 fn draw_header() {
     draw_text(1, 2, win1251!("ДВК-3  /  PDP-11 WORKSTATION"), GREEN_BRIGHT, SHELL_BG);
     draw_text(1, 114, win1251!("КМ1801ВМ2 CPU 8 MHz 56 KB RAM"), TEXT_MUTED, SHELL_BG);
-    draw_text(40, 2, b"----------------------------------------------------------------", ACCENT, SHELL_BG);
     draw_text(42, 119, b"DVK TERMINAL", TEXT_MUTED, SHELL_BG);
     for row in (TOP + 1)..=(TOP + ROWS) {
         text::set_cell(row * TEXT_COLUMNS + LEFT - 2, b'|', ACCENT, SHELL_BG);
