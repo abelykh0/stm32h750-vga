@@ -15,8 +15,8 @@ const NODE_WORDS: usize = 10;
 const MDMA_TCR_HARDWARE: u32 =
     (0b01 << 28)
     | (1 << 25) // PKE: unpack 64-bit source words into 32-bit DMA2D register writes
-    | (55 << 18) // TLEN: 56-byte buffer transfers (seven 64-bit source words)
-    | (2 << 12) // SBURST: 4-beat source bursts (32 bytes)
+    | (71 << 18) // TLEN: 72-byte buffer transfers (nine 64-bit source words)
+    | (3 << 12) // SBURST: 8-beat source bursts (64 bytes)
     | (0b10 << 10) // DINCOS: 32-bit destination register stride
     | (0b11 << 8) // SINCOS: 64-bit source stride
     | (0b10 << 6) // DSIZE: 32-bit DMA2D register writes
@@ -61,9 +61,9 @@ fn write_transfer_configuration() {
             .pke()
             .set_bit()
             .tlen()
-            .bits(55)
+            .bits(71)
             .sburst()
-            .bits(2)
+            .bits(3)
             .dincos()
             .bits(0b10)
             .sincos()
