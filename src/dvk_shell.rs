@@ -102,11 +102,6 @@ pub(crate) fn draw(images: Option<&crate::dvk_disk::DiskImages>) {
     draw_host_footer();
 }
 
-/// Refresh the four KMD slots after storage state changes.
-pub(crate) fn draw_disk_status(images: Option<&crate::dvk_disk::DiskImages>) {
-    draw_storage_panel(images);
-}
-
 /// Refresh the host's RUS/LAT indicator from the guest terminal's current mode.
 pub(crate) fn set_keyboard_layout(russian: bool) {
     let row = TOP + 15 + 7;
