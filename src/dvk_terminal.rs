@@ -95,7 +95,7 @@ const BOTTOM_LEFT: u8 = 0x05;
 const BOTTOM_RIGHT: u8 = 0x06;
 // Private text-cell token; renderer expands it to a ROM-style solid block.
 // It is not a Windows-1251 code point and never changes font encoding.
-const SOLID_BLOCK_CELL: u8 = 0x00;
+const SOLID_BLOCK_CELL: u8 = 0x7F;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum TerminalMode {
