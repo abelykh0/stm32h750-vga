@@ -184,16 +184,15 @@ fn draw_keyboard_panel() {
     let meaning_column = right_left + 17;
     draw_text(TOP, right_left + 2, b" KEYBOARD ", ACCENT, SHELL_BG);
     draw_text(TOP + 2, column, b"HOST", GREEN_BRIGHT, PANEL_BG);
-    draw_text(TOP + 4, column, win1251!("СБРОС  BOX"), FILE_NAME_FG, PANEL_BG);
-    draw_text(TOP + 5, column, b"SETTINGS  F2", FILE_NAME_FG, PANEL_BG);
+    const HOST_KEYS: [&[u8]; 2] = [b"F2", b"F5"];
+    const HOST_FUNCTIONS: [&[u8]; 2] = [b"Settings", b"Restart"];
+    draw_string_column(TOP + 4, column, &HOST_KEYS, 0x7DFF, PANEL_BG);
+    draw_string_column(TOP + 4, meaning_column, &HOST_FUNCTIONS, 0xBFFF, PANEL_BG);
 
     for col in (right_left + 2)..(right_left + right_width - 1) {
         draw_text(TOP + 7, col, &[HORIZONTAL], ACCENT, PANEL_BG);
     }
     draw_text(TOP + 9, column, b"GUEST", GREEN_BRIGHT, PANEL_BG);
-    draw_text(TOP + 10, column, b"PS/2 KEY", TEXT_MUTED, PANEL_BG);
-    draw_text(TOP + 10, meaning_column, b"FUNCTION", TEXT_MUTED, PANEL_BG);
-
     const KEYS: [&[u8]; 12] = [
         win1251!("РУС"),
         win1251!("ЛАТ"),
