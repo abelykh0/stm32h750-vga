@@ -1078,11 +1078,13 @@ while (reason == 0)  {
     int32 src, src2, dst, ea;
     int32 i, t, sign, oldrs, trapnum;
 
+#if !defined (PDP11_EMBEDDED)
     if (cpu_astop) {
         cpu_astop = 0;
         reason = SCPE_STOP;
         break;
         }
+#endif
 
 #if !defined (PDP11_EMBEDDED)
     AIO_CHECK_EVENT;
