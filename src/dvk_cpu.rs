@@ -288,7 +288,6 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
             }
         }
 
-        let foreground_end = cortex_m::peripheral::DWT::cycle_count();
         // Pace guest cycles against the configured clock. Foreground
         // device/storage work consumes the same wall-clock budget.
         next_cpu_deadline = next_cpu_deadline.wrapping_add(CPU_SLICE_DWT_CYCLES);
