@@ -197,7 +197,9 @@ impl Terminal {
                 b"RW" => STATUS_RW,
                 _ => TEXT_MUTED,
             };
-            self.draw_text(row, COLUMN + 25, mode, mode_color, PANEL_BG);
+            let mut mode_field = [b' '; 5];
+            mode_field[..mode.len()].copy_from_slice(mode);
+            self.draw_text(row, COLUMN + 25, &mode_field, mode_color, PANEL_BG);
         }
     }
 
