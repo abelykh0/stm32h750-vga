@@ -5,7 +5,7 @@
 //! after guest PC/PSW and device-service ordering have been established.
 
 /// Configured guest CPU clock; used by the execution pacer and status display.
-pub(crate) const CPU_FREQUENCY_HZ: u32 = 8_000_000;
+pub(crate) const CPU_FREQUENCY_HZ: u32 = 10_000_000;
 
 // Alt/AR2 prefixes the next translated terminal key.
 static AR2_PENDING: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
@@ -288,7 +288,7 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
             }
         }
 
-        // Pace guest cycles against the 8-MHz DVK-3 clock. Foreground
+        // Diagnostic: pace guest cycles against a 10-MHz clock. Foreground
         // device/storage work consumes the same wall-clock budget; if it falls
         // behind, rebase rather than running catch-up bursts.
         next_cpu_deadline = next_cpu_deadline.wrapping_add(CPU_SLICE_DWT_CYCLES);
