@@ -84,6 +84,7 @@ const GREEN_DIM: u16 = 0x03C0; // Original dim phosphor green
 const GREEN_NORMAL: u16 = 0x0560; // Original normal phosphor green
 const GREEN_BRIGHT: u16 = 0x06C0; // Original bright phosphor green
 const TEXT_MUTED: u16 = 0xAD55; // Cool grey-blue shell labels
+const FILE_NAME_FG: u16 = 0xBFFF; // Pale cool cyan for disk image names
 const ACCENT: u16 = 0x5DDF; // Teal shell separators and headings
 const STATUS_RO: u16 = 0xFDC0; // Amber: read-only image
 const STATUS_RW: u16 = 0x7FDF; // Green: read-write image
@@ -172,8 +173,11 @@ impl Terminal {
     }
 
     fn draw_storage_panel(&self, images: Option<&crate::dvk_disk::DiskImages>) {
-        const COLUMN: usize = 2;
-        self.draw_text( TOP + 2, COLUMN, b"STORAGE / KMD", ACCENT, PANEL_BG);
+        const COLUMN: usize = 3;
+        // Give the complete storage panel one continuous surface; otherwise
+        // the shell background shows through between text rows.
+        self.fill_block(COLUMN, TOP + 2, 32, 12, PANEL_BG);
+        self.draw_text(TOP + 2, COLUMN, b"STORAGE / KMD", ACCENT, PANEL_BG);
         self.draw_text(TOP + 3, COLUMN, b"IMAGE            MODE", TEXT_MUTED, PANEL_BG);
 
         for unit in 0..4u8 {
@@ -186,15 +190,15 @@ impl Terminal {
                 name_buffer[..count].copy_from_slice(&bytes[..count]);
                 mode = if read_only { b"RO" } else { b"RW" };
             }
-            let mut line = [b' '; 31];
-            line[..5].copy_from_slice(match unit {
+            let prefix: &[u8] = match unit {
                 0 => b"MY0: ",
                 1 => b"MY1: ",
                 2 => b"MY2: ",
                 _ => b"MY3: ",
-            });
-            line[5..23].copy_from_slice(&name_buffer);
-            self.draw_text(row, COLUMN, &line[..23], GREEN_DIM, PANEL_BG);
+            };
+            self.draw_text(row, COLUMN, prefix, ACCENT, PANEL_BG);
+            let name_color = if mode == b"EMPTY" { TEXT_MUTED } else { FILE_NAME_FG };
+            self.draw_text(row, COLUMN + 5, &name_buffer, name_color, PANEL_BG);
             let mode_color = match mode {
                 b"RO" => STATUS_RO,
                 b"RW" => STATUS_RW,
@@ -232,9 +236,9 @@ impl Terminal {
     /// Separate the storage, keyboard, and system areas with subtle panel frames.
     fn draw_panel_frames(&self) {
         const PANEL_FG: u16 = ACCENT;
-        let storage_left = 1;
+        let storage_left = 2;
         let storage_top = TOP + 1;
-        self.draw_panel_frame(storage_left, storage_top, 33, 14, PANEL_FG);
+        self.draw_panel_frame(storage_left, storage_top, 34, 14, PANEL_FG);
 
         let right_left = LEFT + COLS + 5;
         let right_width = text::TEXT_COLUMNS - 2 - right_left;
@@ -271,6 +275,20 @@ impl Terminal {
         for row in (TOP + 1)..=(TOP + ROWS) {
             text::set_cell(row * TEXT_COLUMNS + LEFT - 2, b'|', ACCENT, SHELL_BG);
             text::set_cell(row * TEXT_COLUMNS + LEFT + COLS + 3, b'|', ACCENT, SHELL_BG);
+        }
+    }
+
+    /// Fill a rectangular text-cell area with spaces and one uniform background.
+    fn fill_block(&self, left: usize, top: usize, width: usize, height: usize, background: u16) {
+        for row in top..top + height {
+            for column in left..left + width {
+                text::set_cell(
+                    row * TEXT_COLUMNS + column,
+                    b' ',
+                    TEXT_MUTED,
+                    background,
+                );
+            }
         }
     }
 
