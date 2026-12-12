@@ -14,7 +14,6 @@ pub(crate) const KEY_DOWN: u16 = 0x101;
 pub(crate) const KEY_LEFT: u16 = 0x102;
 pub(crate) const KEY_RIGHT: u16 = 0x103;
 pub(crate) const KEY_ENTER: u16 = 0x104;
-pub(crate) const KEY_ESCAPE: u16 = 0x105;
 pub(crate) const KEY_STOP: u16 = 0x107;
 pub(crate) const KEY_AR2: u16 = 0x108;
 pub(crate) const KEY_AR1: u16 = 0x109;
@@ -25,6 +24,8 @@ pub(crate) const KEY_C1: u16 = 0x10D;
 pub(crate) const KEY_RESET: u16 = 0x10E;
 pub(crate) const KEY_PAGE_UP: u16 = 0x10F;
 pub(crate) const KEY_PAGE_DOWN: u16 = 0x110;
+pub(crate) const KEY_INSERT: u16 = 0x111;
+pub(crate) const KEY_DELETE: u16 = 0x112;
 const QUEUE_MASK: u8 = QUEUE_CAPACITY - 1;
 
 // APB1 timer clock is 240 MHz (PCLK1=120 MHz, timer clock doubled).
@@ -198,6 +199,8 @@ fn handle_scan_code(code: u8) {
             0x74 => Some(KEY_RIGHT),
             0x7D => Some(KEY_PAGE_UP),   // Page Up
             0x7A => Some(KEY_PAGE_DOWN), // Page Down
+            0x70 => Some(KEY_INSERT),    // Insert
+            0x71 => Some(KEY_DELETE),    // Delete
             0x1F => Some(KEY_RUS), // Left GUI / Left Windows
             0x2F => Some(KEY_LAT), // Right-side Application / Menu key (ЛАТ)
             _ => None,
@@ -216,7 +219,6 @@ fn handle_scan_code(code: u8) {
         if !released { queue_key(KEY_AR2); }
         return;
     }
-    if code == 0x76 { if !released { queue_key(KEY_ESCAPE); } return; } // PC Esc -> DVK СБР
     if code == 0x5A { if !released { queue_key(KEY_ENTER); } return; }
     if code == 0x0D { if !released { queue_key(0x09); } return; } // Tab -> HT
     {
