@@ -115,10 +115,12 @@ fn queue_console_byte(byte: u8) {
 }
 
 /// Poll PS/2 and enqueue translated characters for the guest DL11 receiver.
-fn service_keyboard_input(terminal: &mut crate::dvk_terminal::Terminal) {
+fn service_keyboard_input(terminal: &mut crate::dvk_terminal::Terminal) -> bool {
+    let mut received = false;
     // TIM3 performs the time-critical bit sampling. This foreground consumer
     // translates completed key events and forwards bytes to the guest DL11.
     while let Some(key) = crate::ps2_keyboard::take_key_event() {
+        received = true;
         if key == crate::ps2_keyboard::KEY_AR2 {
             AR2_PENDING.store(1, core::sync::atomic::Ordering::Relaxed);
             continue;
@@ -208,6 +210,7 @@ fn service_keyboard_input(terminal: &mut crate::dvk_terminal::Terminal) {
             _ => {}
         }
     }
+    received
 }
 
 /// Run bounded PDP-11 slices, then service storage and republish the KMD IRQ.
@@ -267,11 +270,16 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
                 next_clock_tick = now.wrapping_add(CLOCK_PERIOD_CYCLES);
             }
         }
-        // Stage newly received PS/2 characters before the regular TTI poll.
-        service_keyboard_input(terminal);
-        // A guest RBUF read reschedules the next service interval; it does not
-        // trigger an immediate poll. This matches SIMH's delayed activation.
-        if crate::dvk_qbus::take_tti_poll_reschedule() {
+        // Consume PS/2 events as soon as the CPU yields at an instruction
+        // boundary. A new host key is offered to the empty DL11 receiver now,
+        // rather than waiting for the next 50-Hz polling deadline.
+        let keyboard_input = service_keyboard_input(terminal);
+        // A guest RBUF read reschedules the next service interval. New host
+        // input takes precedence when the receiver is currently empty.
+        if keyboard_input {
+            crate::dvk_qbus::poll_console_input(now);
+            next_tti_poll = now.wrapping_add(TTI_POLL_PERIOD_CYCLES);
+        } else if crate::dvk_qbus::take_tti_poll_reschedule() {
             // SIMH's RBUF read activates TTI after one serial character time;
             // tti_svc then restores its regular 50-Hz poll cadence.
             next_tti_poll = now.wrapping_add(TTI_RBUF_REPOLL_CYCLES);
