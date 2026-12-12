@@ -181,6 +181,7 @@ fn draw_keyboard_panel() {
     draw_block(right_left, TOP, right_width, 26, ACCENT, PANEL_BG);
 
     let column = right_left + 3;
+    let meaning_column = right_left + 17;
     draw_text(TOP, right_left + 2, b" KEYBOARD ", ACCENT, SHELL_BG);
     draw_text(TOP + 2, column, b"HOST", GREEN_BRIGHT, PANEL_BG);
     draw_text(TOP + 4, column, win1251!("СБРОС  BOX"), FILE_NAME_FG, PANEL_BG);
@@ -190,23 +191,53 @@ fn draw_keyboard_panel() {
         draw_text(TOP + 7, col, &[HORIZONTAL], ACCENT, PANEL_BG);
     }
     draw_text(TOP + 9, column, b"GUEST", GREEN_BRIGHT, PANEL_BG);
+    draw_text(TOP + 10, column, b"PS/2 KEY", TEXT_MUTED, PANEL_BG);
+    draw_text(TOP + 10, meaning_column, b"FUNCTION", TEXT_MUTED, PANEL_BG);
 
-    const LINES: [&[u8]; 12] = [
-        win1251!("РУС   Left Win"),
-        win1251!("ЛАТ   Menu"),
-        win1251!("ПС    F10"),
-        win1251!("АР1   F3"),
-        win1251!("АР2   Alt"),
-        win1251!("ESC   Esc"),
-        win1251!("СТОП  F12"),
-        win1251!("ГТ    Tab"),
-        win1251!("С1    F4"),
-        win1251!("СУ    Ctrl"),
-        win1251!("ПРЕД КАДР  PgUp"),
-        win1251!("СЛЕД КАДР  PgDn"),
+    const KEYS: [&[u8]; 12] = [
+        win1251!("РУС"),
+        win1251!("ЛАТ"),
+        win1251!("ПС"),
+        win1251!("АР1"),
+        win1251!("АР2"),
+        b"ESC",
+        win1251!("СТОП"),
+        win1251!("ГТ"),
+        win1251!("С1"),
+        win1251!("СУ"),
+        win1251!("ПРЕД КАДР"),
+        win1251!("СЛЕД КАДР"),
     ];
-    for (line, bytes) in LINES.iter().enumerate() {
-        draw_text(TOP + 11 + line, column, bytes, FILE_NAME_FG, PANEL_BG);
+    const MEANINGS: [&[u8]; 12] = [
+        b"Left Win",
+        b"Menu",
+        b"F10",
+        b"F3",
+        b"Alt",
+        b"Esc",
+        b"F12",
+        b"Tab",
+        b"F4",
+        b"Ctrl",
+        b"PgUp",
+        b"PgDn",
+    ];
+
+    // Keep physical PS/2 key names and their guest functions visually distinct.
+    draw_string_column(TOP + 12, column, &KEYS, 0x7DFF, PANEL_BG);
+    draw_string_column(TOP + 12, meaning_column, &MEANINGS, 0xBFFF, PANEL_BG);
+}
+
+/// Draw a string slice as a vertical column, one entry per text row.
+fn draw_string_column(
+    top: usize,
+    column: usize,
+    strings: &[&[u8]],
+    foreground: u16,
+    background: u16,
+) {
+    for (row, string) in strings.iter().enumerate() {
+        draw_text(top + row, column, string, foreground, background);
     }
 }
 
