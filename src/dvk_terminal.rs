@@ -288,7 +288,8 @@ impl Terminal {
         self.draw_text(1, 114, win1251!("КМ1801ВМ2 CPU 8 MHz 56 KB RAM"), TEXT_MUTED, SHELL_BG);
         self.draw_text(40, 2, b"----------------------------------------------------------------", ACCENT, SHELL_BG);
         self.draw_text(40, 2, b"STM32H750  /  LOCAL CONSOLE", TEXT_MUTED, SHELL_BG);
-        self.draw_text(42, 2, b"F10  SETTINGS", ACCENT, SHELL_BG);
+        self.draw_text(42, 2, b"F2  SETTINGS", ACCENT, SHELL_BG);
+        self.draw_text(42, 25, b"F5  RESET", ACCENT, SHELL_BG);
         self.draw_text(42, 119, b"DVK TERMINAL", TEXT_MUTED, SHELL_BG);
         for row in (TOP + 1)..=(TOP + ROWS) {
             text::set_cell(row * TEXT_COLUMNS + LEFT - 2, b'|', ACCENT, SHELL_BG);
@@ -731,7 +732,7 @@ impl Terminal {
         let column = LEFT + COLS + 8;
         let first_row = TOP + 1;
         self.draw_text(first_row, column - 1, b" KEYBOARD  ", ACCENT, SHELL_BG);
-        const LINES: [&[u8]; 10] = [
+        const LINES: [&[u8]; 12] = [
             win1251!("РУС   Left Win"),
             win1251!("ЛАТ   Menu"),
             win1251!("ПС    F10"),
@@ -739,6 +740,8 @@ impl Terminal {
             win1251!("АР2   Alt"),
             win1251!("ESC   Esc"),
             win1251!("СТОП  F12"),
+            win1251!("СБР   F5"),
+            win1251!("SET   F2"),
             win1251!("ГТ    Tab"),
             win1251!("С1    F4"),
             win1251!("СУ    Ctrl"),
