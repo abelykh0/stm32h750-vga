@@ -514,12 +514,16 @@ unsafe impl Sync for SharedQbus {}
 
 static EMBEDDED_QBUS: SharedQbus = SharedQbus(core::cell::RefCell::new(Qbus::dvk2()));
 
-/// Reset the emulated devices before loading the boot image.
-#[cfg(test)]
-pub(crate) fn reset_devices() {
+/// Reset all emulated devices before loading the guest boot image.
+pub(crate) fn reset_for_boot() {
     CLOCK_RESTART_PENDING.store(true, Ordering::Release);
     EMBEDDED_QBUS.0.borrow_mut().reset_devices();
     sync_interrupt_bridge();
+}
+
+#[cfg(test)]
+pub(crate) fn reset_devices() {
+    reset_for_boot();
 }
 
 /// SIMH-compatible Qbus read entry point.
