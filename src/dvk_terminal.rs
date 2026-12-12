@@ -121,8 +121,7 @@ pub struct Terminal {
     cursor_visible: bool,
     cursor_phase_visible: bool,
     cursor_activity_frame: u32,
-    // Guest SO/SI controls display encoding; the host keyboard layout is
-    // independent so guest output commands cannot change physical key input.
+    // Keyboard layout and display encoding always use the same alphabet.
     koi7_russian: bool,
     keyboard_russian: bool,
     foreground: u16,
@@ -323,8 +322,7 @@ impl Terminal {
         self.keyboard_russian
     }
 
-    /// Select the local keyboard layout and synchronize the display alphabet.
-    /// Later guest SO/SI bytes continue to control display encoding independently.
+    /// Select the active alphabet for both keyboard input and display output.
     pub(crate) fn set_keyboard_layout(&mut self, russian: bool) {
         self.keyboard_russian = russian;
         self.koi7_russian = russian;
@@ -386,8 +384,8 @@ impl Terminal {
             0x0A => self.move_down(), // LF
             0x0C => self.clear_and_home(), // FF
             0x0D => self.col = 0, // CR
-            0x0E => self.koi7_russian = true,  // SO: select KOI-7 N1
-            0x0F => self.koi7_russian = false, // SI: select KOI-7 N0
+            0x0E => self.set_keyboard_layout(true),  // SO: select KOI-7 N1
+            0x0F => self.set_keyboard_layout(false), // SI: select KOI-7 N0
             _ => return false,
         }
         true
@@ -705,8 +703,7 @@ impl Terminal {
         self.draw_keyboard_layout_indicator();
     }
 
-    /// Show the host keyboard layout beside the configured guest CPU clock.
-    /// This tracks the physical keyboard, not guest SO/SI display commands.
+    /// Show the active keyboard/display alphabet beside the configured CPU clock.
     fn draw_keyboard_layout_indicator(&self) {
         let column = LEFT + COLS + 8;
         let row = TOP + 3 + 12 + 2;
