@@ -154,6 +154,7 @@ impl Terminal {
         terminal.draw_outer_frame();
         terminal.draw_shell_header();
         terminal.draw_frame();
+        terminal.draw_panel_frames();
         terminal.clear_and_home();
         terminal.draw_storage_panel(None);
         terminal.draw_keyboard_legend();
@@ -225,6 +226,38 @@ impl Terminal {
         for row in 1..bottom {
             text::set_cell(row * TEXT_COLUMNS, b' ', 0xFFFF, OUTER_BG);
             text::set_cell(row * TEXT_COLUMNS + right, b' ', 0xFFFF, OUTER_BG);
+        }
+    }
+
+    /// Separate the storage, keyboard, and system areas with subtle panel frames.
+    fn draw_panel_frames(&self) {
+        const PANEL_FG: u16 = ACCENT;
+        let storage_left = 1;
+        let storage_top = TOP + 1;
+        self.draw_panel_frame(storage_left, storage_top, 33, 14, PANEL_FG);
+
+        let right_left = LEFT + COLS + 5;
+        let right_width = text::TEXT_COLUMNS - 2 - right_left;
+        self.draw_panel_frame(right_left, TOP + 1, right_width, 14, PANEL_FG);
+        self.draw_panel_frame(right_left, TOP + 15, right_width, 9, PANEL_FG);
+        self.draw_text(TOP + 16, right_left + 3, b"SYSTEM", ACCENT, PANEL_BG);
+    }
+
+    /// Draw a rectangular panel outline using the terminal's box-drawing glyphs.
+    fn draw_panel_frame(&self, left: usize, top: usize, width: usize, height: usize, color: u16) {
+        let right = left + width - 1;
+        let bottom = top + height - 1;
+        self.draw_text(top, left, &[TOP_LEFT], color, SHELL_BG);
+        self.draw_text(top, right, &[TOP_RIGHT], color, SHELL_BG);
+        self.draw_text(bottom, left, &[BOTTOM_LEFT], color, SHELL_BG);
+        self.draw_text(bottom, right, &[BOTTOM_RIGHT], color, SHELL_BG);
+        for col in (left + 1)..right {
+            self.draw_text(top, col, &[HORIZONTAL], color, SHELL_BG);
+            self.draw_text(bottom, col, &[HORIZONTAL], color, SHELL_BG);
+        }
+        for row in (top + 1)..bottom {
+            self.draw_text(row, left, &[VERTICAL], color, SHELL_BG);
+            self.draw_text(row, right, &[VERTICAL], color, SHELL_BG);
         }
     }
 
