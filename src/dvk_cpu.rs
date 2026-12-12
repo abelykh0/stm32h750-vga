@@ -229,8 +229,20 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
     let mut next_clock_tick = start_cycles.wrapping_add(CLOCK_PERIOD_CYCLES);
     let mut next_tti_poll = start_cycles.wrapping_add(TTI_POLL_PERIOD_CYCLES);
 
+    // One-second DWT accounting separates interpreter execution, foreground
+    // device work, and time spent waiting for the configured CPU deadline.
+    let mut diag_window_start = start_cycles;
+    let mut diag_cpu_cycles = 0u32;
+    let mut diag_foreground_cycles = 0u32;
+    let mut diag_wait_cycles = 0u32;
+    let mut diag_slices = 0u32;
+
     loop {
+        let cpu_start = cortex_m::peripheral::DWT::cycle_count();
         let result = run_slice(SLICE_GUEST_CYCLES);
+        let cpu_end = cortex_m::peripheral::DWT::cycle_count();
+        diag_cpu_cycles = diag_cpu_cycles.wrapping_add(cpu_end.wrapping_sub(cpu_start));
+        diag_slices = diag_slices.saturating_add(1);
         if result != 0 {
             // A SIMH stop reason indicates an unhandled guest trap or CPU stop.
             let message = b"PDP BOOT STOP";
@@ -247,7 +259,7 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
             }
         }
 
-        let now = cortex_m::peripheral::DWT::cycle_count();
+        let now = cpu_end;
         if crate::dvk_qbus::take_clock_restart() {
             next_clock_tick = now.wrapping_add(CLOCK_PERIOD_CYCLES);
         }
@@ -288,9 +300,12 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
             }
         }
 
-        // Diagnostic: pace guest cycles against a 10-MHz clock. Foreground
-        // device/storage work consumes the same wall-clock budget; if it falls
-        // behind, rebase rather than running catch-up bursts.
+        let foreground_end = cortex_m::peripheral::DWT::cycle_count();
+        diag_foreground_cycles = diag_foreground_cycles
+            .wrapping_add(foreground_end.wrapping_sub(now));
+
+        // Pace guest cycles against the configured clock. Foreground
+        // device/storage work consumes the same wall-clock budget.
         next_cpu_deadline = next_cpu_deadline.wrapping_add(CPU_SLICE_DWT_CYCLES);
         let mut pace_now = cortex_m::peripheral::DWT::cycle_count();
         while (pace_now.wrapping_sub(next_cpu_deadline) as i32) < 0 {
@@ -299,6 +314,29 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
         }
         if (pace_now.wrapping_sub(next_cpu_deadline) as i32) >= CPU_SLICE_DWT_CYCLES as i32 {
             next_cpu_deadline = pace_now;
+        }
+
+        diag_wait_cycles = diag_wait_cycles.wrapping_add(pace_now.wrapping_sub(foreground_end));
+        let window_cycles = pace_now.wrapping_sub(diag_window_start);
+        if window_cycles >= 480_000_000 {
+            // Each slice consumes 512 guest cycles on average; the C core
+            // carries instruction-boundary overrun into the following slice.
+            let guest_cycles = u64::from(diag_slices) * u64::from(SLICE_GUEST_CYCLES);
+            let rate_tenths_mhz = (guest_cycles * 4_800 / u64::from(window_cycles)) as u32;
+            let percent = |cycles: u32| -> u32 {
+                (u64::from(cycles) * 100 / u64::from(window_cycles)) as u32
+            };
+            terminal.draw_cpu_diagnostics(
+                rate_tenths_mhz,
+                percent(diag_cpu_cycles),
+                percent(diag_foreground_cycles),
+                percent(diag_wait_cycles),
+            );
+            diag_window_start = pace_now;
+            diag_cpu_cycles = 0;
+            diag_foreground_cycles = 0;
+            diag_wait_cycles = 0;
+            diag_slices = 0;
         }
     }
 }
