@@ -2926,6 +2926,18 @@ if ((va & 1) && CPUT (HAS_ODD)) {                       /* odd address? */
     setCPUERR (CPUE_ODD);
     ABORT (TRAP_ODD);
     }
+#if defined (PDP11_EMBEDDED)
+/* The normal DVK configuration runs with MMU disabled. Instruction fetches
+   from the fixed physical RAM can bypass generic SIMH relocation and I/O tests. */
+pa = va & 0177777;
+if (((MMR0 & MMR0_MME) == 0) && (pa < (int32)PDP11_EMBEDDED_MEMORY_BYTES)) {
+    if (BPT_SUMM_RD &&
+        (sim_brk_test (va & 0177777, BPT_RDVIR) ||
+         sim_brk_test (pa, BPT_RDPHY)))
+        ABORT (ABRT_BKPT);
+    return RdMemW (pa);
+    }
+#endif
 pa = relocR (va);                                       /* relocate */
 if (BPT_SUMM_RD &&
     (sim_brk_test (va & 0177777, BPT_RDVIR) ||
