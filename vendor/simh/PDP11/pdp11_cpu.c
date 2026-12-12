@@ -332,6 +332,7 @@ int32 saved_sim_interval;                               /* saved at inst start *
 int32 sim_interval = 0;                                 /* bounded CPU slice */
 volatile int32 pdp11_embedded_abort_reason = 0;
 volatile int32 pdp11_embedded_halt_pending = 0;
+extern int32 pdp11_embedded_keyboard_pending (void);
 #endif
 t_stat reason;                                          /* stop reason */
 
@@ -1089,7 +1090,7 @@ while (reason == 0)  {
 #if !defined (PDP11_EMBEDDED)
     AIO_CHECK_EVENT;
 #endif
-    if (sim_interval <= 0) {                            /* intv cnt expired? */
+    if (sim_interval <= 0 || pdp11_embedded_keyboard_pending ()) { /* slice or keyboard event */
         /* Make sure all intermediate state is visible in simh registers */
         PSW = get_PSW ();
         for (i = 0; i < 6; i++)
