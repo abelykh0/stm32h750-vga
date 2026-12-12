@@ -3,9 +3,9 @@
 //! Source BDF: ter-u24n.bdf, Unicode encoding, 12x24 pixels.
 //!
 //! Byte mapping: Windows-1251 for all defined printable bytes. The 26 box-drawing
-//! glyphs occupy unused C0 control positions 0x01..0x06 and 0x0E..0x1F, DEL
-//! (0x7F), and the undefined CP1251 byte 0x98. NUL and control bytes 0x07..0x0D
-//! render blank. Glyphs are pre-expanded to A4: 144 bytes per glyph, no 1-bpp
+//! glyphs occupy unused C0 control positions 0x01..0x06 and 0x0E..0x1F, and the
+//! undefined CP1251 byte 0x98. NUL, DEL (0x7F), and control bytes 0x07..0x0D
+//! render blank; DEL is reserved by the terminal renderer for a solid block. Glyphs are pre-expanded to A4: 144 bytes per glyph, no 1-bpp
 //! font table or runtime conversion is retained.
 
 pub const A4_GLYPH_BYTES: usize = 12 * 24 / 2;
