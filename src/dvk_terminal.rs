@@ -285,7 +285,7 @@ impl Terminal {
 
     fn draw_shell_header(&self) {
         self.draw_text(1, 2, win1251!("ДВК-3  /  PDP-11 WORKSTATION"), GREEN_BRIGHT, SHELL_BG);
-        self.draw_text(1, 119, b"56K  |  EMBEDDED", TEXT_MUTED, SHELL_BG);
+        self.draw_text(1, 119, win1251!("КМ1801ВМ2 CPU 8 MHz 56 KB RAM"), TEXT_MUTED, SHELL_BG);
         self.draw_text(40, 2, b"----------------------------------------------------------------", ACCENT, SHELL_BG);
         self.draw_text(40, 2, b"STM32H750  /  LOCAL CONSOLE", TEXT_MUTED, SHELL_BG);
         self.draw_text(42, 2, b"F10  SETTINGS", ACCENT, SHELL_BG);
