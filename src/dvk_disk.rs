@@ -209,7 +209,6 @@ impl FatSeek for SdCardStream {
     }
 }
 
-
 /// Read the FAT READ_ONLY attribute from the root-directory LFN entry.
 /// Both configured KMD image names require long-filename entries.
 fn image_is_read_only(
@@ -363,7 +362,6 @@ impl DiskImages {
         Ok(())
     }
 }
-
 
 impl crate::dvk_kmd::KmdDisk for DiskImages {
     fn is_read_only(&self, unit: u8) -> bool {

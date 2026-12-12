@@ -61,7 +61,6 @@ static RTC_READY: AtomicU32 = AtomicU32::new(0);
 static LAST_RTC_POLL_CYCLE: AtomicU32 = AtomicU32::new(0);
 const RTC_POLL_INTERVAL_CYCLES: u32 = 48_000_000; // 100 ms at 480 MHz
 
-
 fn configure_timer2() {
     let rcc = unsafe { &*pac::RCC::ptr() };
     rcc.apb1lenr.modify(|_, w| w.tim2en().set_bit());
@@ -103,8 +102,6 @@ fn prepare_framebuffers() -> (u32, u32) {
     (blue as u32, red as u32)
 }
 
-
-
 /// Refill the buffer that the LTDC has just stopped displaying.
 pub fn service_buffer_updates() {
     // Advance the asynchronous DMA2D/MDMA renderer for an active stripe.
@@ -141,6 +138,7 @@ pub fn service_buffer_updates() {
     // Every text row uses the same single-channel MDMA + DMA2D renderer.
     let _ = crate::renderer::begin_mdma_stripe(buffer, stripe_index);
 }
+
 fn reload_immediately(display: &hal_ltdc::Ltdc) {
     display.inner().srcr.write(|w| w.imr().set_bit());
 
@@ -330,7 +328,6 @@ pub fn init(
 
     (led, sdmmc)
 }
-
 
 /// Commit the staged framebuffer address at the timer compare.
 #[allow(non_snake_case)]
