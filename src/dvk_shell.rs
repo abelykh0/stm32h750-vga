@@ -200,13 +200,14 @@ fn draw_keyboard_panel() {
         draw_text(TOP + 7, col, &[HORIZONTAL], ACCENT, PANEL_BG);
     }
     draw_text(TOP + 9, column, b"GUEST", INFO_AMBER, PANEL_BG);
-    const KEYS: [&[u8]; 12] = [
+    const KEYS: [&[u8]; 13] = [
         win1251!("РУС"),
         win1251!("ЛАТ"),
         win1251!("ПС"),
         win1251!("АР1"),
         win1251!("АР2"),
-        b"ESC",
+        win1251!("ВСТ"),
+        win1251!("УДАЛ"),
         win1251!("СТОП"),
         win1251!("ГТ"),
         win1251!("С1"),
@@ -214,13 +215,14 @@ fn draw_keyboard_panel() {
         win1251!("ПРЕД КАДР"),
         win1251!("СЛЕД КАДР"),
     ];
-    const MEANINGS: [&[u8]; 12] = [
+    const MEANINGS: [&[u8]; 13] = [
         b"Left Win",
         b"Menu",
         b"F10",
         b"F3",
         b"Alt",
-        b"Esc",
+        b"Insert",
+        b"Delete",
         b"F12",
         b"Tab",
         b"F4",
