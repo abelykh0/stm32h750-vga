@@ -231,6 +231,7 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
 
     loop {
         let result = run_slice(SLICE_GUEST_CYCLES);
+        let now = cortex_m::peripheral::DWT::cycle_count();
         if result != 0 {
             // A SIMH stop reason indicates an unhandled guest trap or CPU stop.
             let message = b"PDP BOOT STOP";
@@ -247,7 +248,6 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
             }
         }
 
-        let now = cpu_end;
         if crate::dvk_qbus::take_clock_restart() {
             next_clock_tick = now.wrapping_add(CLOCK_PERIOD_CYCLES);
         }
