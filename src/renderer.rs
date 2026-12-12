@@ -4,7 +4,7 @@ use crate::{font_data::GLYPHS_A4, text::{self, CELL_HEIGHT, CELL_WIDTH, TEXT_COL
 
 // A4 glyph for the КГД ROM solid block: 8 pixels wide by 20 physical
 // rows (10 logical rows doubled vertically), with a 2-pixel margin on
-// every side of the 12x24 cell. Uses private cell token 0x07, not CP1251.
+// every side of the 12x24 cell. Uses private cell token NUL (0x00).
 const fn make_solid_block_glyph() -> [u8; 144] {
     let mut glyph = [0u8; 144];
     let mut y = 2usize;
@@ -97,7 +97,7 @@ pub fn begin_mdma_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
     if !crate::mdma::prepare_glyphs(|column| {
         let cell = text::cell_at(row * TEXT_COLUMNS + column);
         crate::mdma::GlyphCommand {
-            source: if cell.character == 0x07 {
+            source: if cell.character == 0x00 {
                 SOLID_BLOCK_GLYPH.as_ptr()
             } else {
                 GLYPHS_A4[cell.character as usize].as_ptr()
