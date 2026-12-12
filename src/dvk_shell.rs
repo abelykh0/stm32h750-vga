@@ -104,20 +104,20 @@ pub(crate) fn draw(images: Option<&crate::dvk_disk::DiskImages>) {
 
 /// Refresh the host's RUS/LAT indicator from the guest terminal's current mode.
 pub(crate) fn set_keyboard_layout(russian: bool) {
-    let row = TOP + 15 + 7;
+    let row = TOP + 14 + 7;
     let layout = if russian { win1251!("РУС") } else { win1251!("ЛАТ") };
     draw_text(row, 12, layout, GREEN_BRIGHT, PANEL_BG);
 }
 
 fn draw_storage_panel(images: Option<&crate::dvk_disk::DiskImages>) {
     const COLUMN: usize = 4;
-    draw_block(2, TOP + 1, 34, 14, ACCENT, PANEL_BG);
-    draw_text(TOP + 1, COLUMN - 1, b" STORAGE / KMD ", ACCENT, SHELL_BG);
-    draw_text(TOP + 4, COLUMN, b"IMAGE", TEXT_MUTED, PANEL_BG);
-    draw_text(TOP + 4, COLUMN + 25, b"MODE", TEXT_MUTED, PANEL_BG);
+    draw_block(2, TOP, 34, 14, ACCENT, PANEL_BG);
+    draw_text(TOP, COLUMN - 1, b" STORAGE / KMD ", ACCENT, SHELL_BG);
+    draw_text(TOP + 2, COLUMN + 5, b"IMAGE", TEXT_MUTED, PANEL_BG);
+    draw_text(TOP + 2, COLUMN + 25, b"MODE", TEXT_MUTED, PANEL_BG);
 
     for unit in 0..4u8 {
-        let row = TOP + 6 + unit as usize * 2;
+        let row = TOP + 4 + unit as usize * 2;
         let mut name_buffer = [b' '; 18];
         let mut mode: &[u8] = b"EMPTY";
         if let Some((name, read_only)) = images.and_then(|disk| disk.image_status(unit)) {
@@ -148,9 +148,9 @@ fn draw_storage_panel(images: Option<&crate::dvk_disk::DiskImages>) {
 
 fn draw_system_panel(russian: bool) {
     const COLUMN: usize = 4;
-    let top = TOP + 15;
-    draw_block(2, top, 34, 14, ACCENT, PANEL_BG);
-    draw_text(top + 1, COLUMN - 1, b" SYSTEM ", ACCENT, SHELL_BG);
+    let top = TOP + 14;
+    draw_block(2, top, 34, 12, ACCENT, PANEL_BG);
+    draw_text(top, COLUMN - 1, b" SYSTEM ", ACCENT, SHELL_BG);
 
     draw_text(top + 3, COLUMN, b"BAUD:", TEXT_MUTED, PANEL_BG);
     let mut baud = [b' '; 5];
@@ -159,7 +159,7 @@ fn draw_system_panel(russian: bool) {
         baud[index] = b'0' + (value % 10) as u8;
         value /= 10;
     }
-    draw_text(top + 3, COLUMN + 6, &baud, GREEN_BRIGHT, PANEL_BG);
+    draw_text(top + 3, COLUMN + 8, &baud, GREEN_BRIGHT, PANEL_BG);
 
     draw_text(top + 5, COLUMN, b"CPU:", TEXT_MUTED, PANEL_BG);
     let mhz = crate::dvk_cpu::CPU_FREQUENCY_HZ / 1_000_000;
@@ -169,8 +169,8 @@ fn draw_system_panel(russian: bool) {
         digits[index] = b'0' + (value % 10) as u8;
         value /= 10;
     }
-    draw_text(top + 5, COLUMN + 6, &digits, GREEN_BRIGHT, PANEL_BG);
-    draw_text(top + 5, COLUMN + 10, b"MHz", TEXT_MUTED, PANEL_BG);
+    draw_text(top + 5, COLUMN + 8, &digits, GREEN_BRIGHT, PANEL_BG);
+    draw_text(top + 5, COLUMN + 12, b"MHz", TEXT_MUTED, PANEL_BG);
     draw_text(top + 7, COLUMN, b"LAYOUT:", TEXT_MUTED, PANEL_BG);
     set_keyboard_layout(russian);
 }
@@ -178,16 +178,16 @@ fn draw_system_panel(russian: bool) {
 fn draw_keyboard_panel() {
     let right_left = LEFT + COLS + 5;
     let right_width = text::TEXT_COLUMNS - 2 - right_left;
-    draw_block(right_left, TOP + 1, right_width, 28, ACCENT, PANEL_BG);
+    draw_block(right_left, TOP, right_width, 26, ACCENT, PANEL_BG);
 
     let column = right_left + 3;
-    draw_text(TOP + 1, right_left + 2, b" KEYBOARD ", ACCENT, SHELL_BG);
-    draw_text(TOP + 3, column, b"HOST", GREEN_BRIGHT, PANEL_BG);
-    draw_text(TOP + 5, column, win1251!("СБРОС  BOX"), FILE_NAME_FG, PANEL_BG);
-    draw_text(TOP + 6, column, b"SETTINGS  F2", FILE_NAME_FG, PANEL_BG);
+    draw_text(TOP, right_left + 2, b" KEYBOARD ", ACCENT, SHELL_BG);
+    draw_text(TOP + 2, column, b"HOST", GREEN_BRIGHT, PANEL_BG);
+    draw_text(TOP + 4, column, win1251!("СБРОС  BOX"), FILE_NAME_FG, PANEL_BG);
+    draw_text(TOP + 5, column, b"SETTINGS  F2", FILE_NAME_FG, PANEL_BG);
 
     for col in (right_left + 2)..(right_left + right_width - 1) {
-        draw_text(TOP + 8, col, &[HORIZONTAL], ACCENT, PANEL_BG);
+        draw_text(TOP + 7, col, &[HORIZONTAL], ACCENT, PANEL_BG);
     }
     draw_text(TOP + 9, column, b"GUEST", GREEN_BRIGHT, PANEL_BG);
 
