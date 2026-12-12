@@ -214,7 +214,7 @@ impl Terminal {
     fn draw_shell_background(&self) {
         for index in 0..(text::TEXT_COLUMNS * text::TEXT_ROWS) {
             let cell = text::cell_at(index);
-            text::set_cell(index, cell.character, cell.foreground, SHELL_BG);
+            text::set_cell(index, cell.character as u8, cell.foreground, SHELL_BG);
         }
     }
 
@@ -649,7 +649,7 @@ impl Terminal {
                 let source = text::cell_at((TOP + 1 + row) * TEXT_COLUMNS + LEFT + 1 + col);
                 text::set_cell(
                     (TOP + row) * TEXT_COLUMNS + LEFT + 1 + col,
-                    source.character,
+                    source.character as u8,
                     source.foreground,
                     source.background,
                 );
@@ -665,7 +665,7 @@ impl Terminal {
                 let source = text::cell_at((TOP + 1 + row) * TEXT_COLUMNS + LEFT + 1 + col);
                 text::set_cell(
                     (TOP + 2 + row) * TEXT_COLUMNS + LEFT + 1 + col,
-                    source.character,
+                    source.character as u8,
                     source.foreground,
                     source.background,
                 );
