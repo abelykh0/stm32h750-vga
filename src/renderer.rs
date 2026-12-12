@@ -21,15 +21,13 @@ static ASYNC_STRIPE_BUFFER: core::sync::atomic::AtomicUsize =
 static ASYNC_STRIPE_INDEX: core::sync::atomic::AtomicU32 =
     core::sync::atomic::AtomicU32::new(0);
 
-// One-second diagnostic window. Values are accumulated in DWT cycles.
-static DIAG_SUM: [core::sync::atomic::AtomicU32; 4] = [
+// Exponentially smoothed DWT-cycle averages; updated once per completed stripe.
+static DIAG_AVG: [core::sync::atomic::AtomicU32; 4] = [
     core::sync::atomic::AtomicU32::new(0),
     core::sync::atomic::AtomicU32::new(0),
     core::sync::atomic::AtomicU32::new(0),
     core::sync::atomic::AtomicU32::new(0),
 ];
-static DIAG_COUNT: core::sync::atomic::AtomicU32 =
-    core::sync::atomic::AtomicU32::new(0);
 static ASYNC_PREP_START: core::sync::atomic::AtomicU32 =
     core::sync::atomic::AtomicU32::new(0);
 static ASYNC_PREP_CYCLES: core::sync::atomic::AtomicU32 =
@@ -70,34 +68,42 @@ pub fn configure_async_renderer() -> bool {
     )
 }
 
-/// Return and reset the current diagnostic window as average microseconds:
+/// Return smoothed average microseconds:
 /// [CPU preparation, MDMA completion observation, DMA2D completion observation,
 /// total stripe completion]. DWT runs at 480 MHz.
 pub(crate) fn take_diagnostics_us() -> [u32; 4] {
     use core::sync::atomic::Ordering;
-    let count = DIAG_COUNT.swap(0, Ordering::AcqRel);
-    let mut averages = [0; 4];
-    if count != 0 {
-        for (index, average) in averages.iter_mut().enumerate() {
-            let cycles = DIAG_SUM[index].swap(0, Ordering::AcqRel) / count;
-            *average = cycles / 480;
-        }
-    } else {
-        for sum in &DIAG_SUM {
-            sum.store(0, Ordering::Relaxed);
+    core::array::from_fn(|index| {
+        DIAG_AVG[index].load(Ordering::Acquire) / 480
+    })
+}
+
+#[inline]
+fn update_diagnostic_average(index: usize, sample: u32) {
+    use core::sync::atomic::Ordering;
+    let average = &DIAG_AVG[index];
+    let mut old = average.load(Ordering::Relaxed);
+    loop {
+        let next = if old == 0 {
+            sample
+        } else if sample >= old {
+            old + (sample - old) / 16
+        } else {
+            old - (old - sample) / 16
+        };
+        match average.compare_exchange_weak(old, next, Ordering::Relaxed, Ordering::Relaxed) {
+            Ok(_) => break,
+            Err(actual) => old = actual,
         }
     }
-    averages
 }
 
 #[inline]
 fn record_diagnostic_sample(prep: u32, mdma: u32, dma2d: u32, total: u32) {
-    use core::sync::atomic::Ordering;
-    DIAG_SUM[0].fetch_add(prep, Ordering::Relaxed);
-    DIAG_SUM[1].fetch_add(mdma, Ordering::Relaxed);
-    DIAG_SUM[2].fetch_add(dma2d, Ordering::Relaxed);
-    DIAG_SUM[3].fetch_add(total, Ordering::Relaxed);
-    DIAG_COUNT.fetch_add(1, Ordering::Release);
+    update_diagnostic_average(0, prep);
+    update_diagnostic_average(1, mdma);
+    update_diagnostic_average(2, dma2d);
+    update_diagnostic_average(3, total);
 }
 
 /// Prepare and launch all 160 glyphs through one MDMA channel.
