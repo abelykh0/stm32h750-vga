@@ -110,9 +110,8 @@ pub(crate) fn draw_disk_status(images: Option<&crate::dvk_disk::DiskImages>) {
 /// Refresh the host's RUS/LAT indicator from the guest terminal's current mode.
 pub(crate) fn set_keyboard_layout(russian: bool) {
     let row = TOP + 15 + 7;
-    draw_text(row, 12, b"LAYOUT:", TEXT_MUTED, PANEL_BG);
     let layout = if russian { win1251!("РУС") } else { win1251!("ЛАТ") };
-    draw_text(row, 20, layout, GREEN_BRIGHT, PANEL_BG);
+    draw_text(row, 12, layout, GREEN_BRIGHT, PANEL_BG);
 }
 
 fn draw_storage_panel(images: Option<&crate::dvk_disk::DiskImages>) {
