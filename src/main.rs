@@ -16,6 +16,7 @@ mod dvk_kmd;
 mod dvk_qbus;
 mod dvk_disk;
 mod dvk_terminal;
+mod dvk_shell;
 mod ps2_keyboard;
 #[cfg(feature = "cpu-measurement")]
 mod cpu;
@@ -117,10 +118,9 @@ fn main() -> ! {
         );
     }
 
-    // Draw the centered 80x24 DVK terminal and its pseudo-graphic border.
-    // Keep the terminal state alive while the PDP-11 runs.
+    // Draw host shell first, then place the independent guest terminal viewport over it.
+    dvk_shell::draw(disk_images.as_ref());
     let mut terminal = dvk_terminal::Terminal::new();
-    terminal.draw_disk_status(disk_images.as_ref());
 
     // Start the guest only after the boot sector has been copied successfully.
     // The foreground loop executes bounded CPU slices and services KMD requests.

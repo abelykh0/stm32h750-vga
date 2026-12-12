@@ -9,6 +9,8 @@ pub(crate) const CPU_FREQUENCY_HZ: u32 = 8_000_000;
 
 // Alt/AR2 prefixes the next translated terminal key.
 static AR2_PENDING: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
+static GUEST_RESET_PENDING: core::sync::atomic::AtomicBool =
+    core::sync::atomic::AtomicBool::new(false);
 
 unsafe extern "C" {
     fn cpu_reset(device: *mut core::ffi::c_void) -> i32;
@@ -144,6 +146,18 @@ fn service_keyboard_input(terminal: &mut crate::dvk_terminal::Terminal) {
             }
         }
         match key {
+            crate::ps2_keyboard::KEY_PAGE_UP => {
+                for byte in [0x1B, b'[', b'5', b'~'] { queue_console_byte(byte); }
+            }
+            crate::ps2_keyboard::KEY_PAGE_DOWN => {
+                for byte in [0x1B, b'[', b'6', b'~'] { queue_console_byte(byte); }
+            }
+            crate::ps2_keyboard::KEY_INSERT => {
+                for byte in [0x1B, b'[', b'2', b'~'] { queue_console_byte(byte); }
+            }
+            crate::ps2_keyboard::KEY_DELETE => {
+                for byte in [0x1B, b'[', b'3', b'~'] { queue_console_byte(byte); }
+            }
             crate::ps2_keyboard::KEY_UP => {
                 if terminal.is_native_15ie() {
                     queue_console_byte(0x1C);
@@ -175,14 +189,23 @@ fn service_keyboard_input(terminal: &mut crate::dvk_terminal::Terminal) {
                 }
             }
             crate::ps2_keyboard::KEY_ENTER => queue_console_byte(0x0D),
-            crate::ps2_keyboard::KEY_ESCAPE => queue_console_byte(0x1B),
             crate::ps2_keyboard::KEY_STOP => {
                 unsafe { pdp11_embedded_request_halt() };
+            }
+            crate::ps2_keyboard::KEY_RESET => {
+                GUEST_RESET_PENDING.store(true, core::sync::atomic::Ordering::Release);
             },
-            // RUS/LAT changes the local keyboard layout (the original
-            // firmware updates its P1 shadow bit); it sends no guest byte.
-            crate::ps2_keyboard::KEY_RUS => terminal.set_keyboard_layout(true),
-            crate::ps2_keyboard::KEY_LAT => terminal.set_keyboard_layout(false),
+            // Keep the host keyboard mapping, local display alphabet, and
+            // guest KOI-7 mode synchronized. The guest receives SO for RUS
+            // and SI for LAT, matching the original DVK keyboard behavior.
+            crate::ps2_keyboard::KEY_RUS => {
+                terminal.set_keyboard_layout(true);
+                queue_console_byte(0x0E);
+            }
+            crate::ps2_keyboard::KEY_LAT => {
+                terminal.set_keyboard_layout(false);
+                queue_console_byte(0x0F);
+            }
             crate::ps2_keyboard::KEY_PS => queue_console_byte(0x0A), // LF, not normalized to CR.
             crate::ps2_keyboard::KEY_C1 => queue_console_byte(0x01), // С1: SOH.
             byte if byte <= 0xFF => {
@@ -200,6 +223,18 @@ fn service_keyboard_input(terminal: &mut crate::dvk_terminal::Terminal) {
             }
             _ => {}
         }
+    }
+}
+
+#[inline]
+fn show_reset_error(message: &[u8]) {
+    for (column, character) in message.iter().copied().enumerate() {
+        crate::text::set_cell(
+            3 * crate::text::TEXT_COLUMNS + column,
+            character,
+            0xF800,
+            0x0017,
+        );
     }
 }
 
@@ -262,6 +297,27 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
         }
         // Stage newly received PS/2 characters before the regular TTI poll.
         service_keyboard_input(terminal);
+        if GUEST_RESET_PENDING.swap(false, core::sync::atomic::Ordering::AcqRel) {
+            // Reset the guest display and keyboard alphabet before booting again.
+            terminal.reset_for_guest_restart();
+
+            // Reset the CPU and Qbus in foreground context, then reload the
+            // boot sector so F5 restarts the guest from its disk bootstrap.
+            if !initialize() {
+                show_reset_error(b"PDP RESET: CPU FAIL");
+                loop { core::hint::spin_loop(); }
+            }
+            crate::dvk_qbus::reset_for_boot();
+            if !load_boot_sector(disks, 0) {
+                show_reset_error(b"PDP RESET: DISK FAIL");
+                loop { core::hint::spin_loop(); }
+            }
+            AR2_PENDING.store(0, core::sync::atomic::Ordering::Relaxed);
+            next_clock_tick = now.wrapping_add(CLOCK_PERIOD_CYCLES);
+            next_tti_poll = now.wrapping_add(TTI_POLL_PERIOD_CYCLES);
+            next_cpu_deadline = now;
+            continue;
+        }
         // A guest RBUF read reschedules the next service interval; it does not
         // trigger an immediate poll. This matches SIMH's delayed activation.
         if crate::dvk_qbus::take_tti_poll_reschedule() {
@@ -277,6 +333,7 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
         }
         crate::dvk_qbus::service_foreground(&mut memory, disks);
         crate::dvk_qbus::drain_console_output(terminal, cortex_m::peripheral::DWT::cycle_count());
+        crate::dvk_shell::set_keyboard_layout(terminal.is_keyboard_russian());
         terminal.poll();
 
         // SAFETY: these scalar-only calls update the embedded CPU's

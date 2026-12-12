@@ -589,10 +589,18 @@ void pdp11_embedded_clear_interrupt (void)
     embedded_irq_vector = 0;
 }
 
-/* Apply every embedded IRQ through the common IPL-aware interrupt path. */
+/* The DL11 receiver is sampled at every instruction boundary. */
+static int32 embedded_tti_irq_poll (int32 nipl)
+{
+    return (embedded_irq_level != 0) &&
+           ((int32) embedded_irq_level > nipl);
+}
+
+/* Other embedded interrupt sources use the common IPL-aware path. */
 int32 calc_ints (int32 nipl, int32 trq)
 {
     if ((embedded_irq_level != 0) &&
+        (embedded_irq_vector != 000060) &&
         ((int32) embedded_irq_level > nipl))
         return trq | TRAP_INT;
     return trq & ~TRAP_INT;
@@ -1129,6 +1137,17 @@ while (reason == 0)  {
     if (pdp11_embedded_halt_pending) {
         pdp11_embedded_halt_pending = 0;
         trap_req |= TRAP_NXM;                            /* vector 000004 */
+    }
+#endif
+#if defined (PDP11_EMBEDDED)
+    /* DL11 TTI is asynchronous to the CPU slice. Sample its live request
+       at each instruction boundary so guest console input is not deferred
+       until the next foreground batch. */
+    if (embedded_irq_vector == 000060) {
+        if (embedded_tti_irq_poll (ipl))
+            trap_req |= TRAP_INT;
+        else
+            trap_req &= ~TRAP_INT;
     }
 #endif
     if (trap_req) {                                     /* check traps, ints */

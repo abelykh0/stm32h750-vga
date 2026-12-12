@@ -83,7 +83,7 @@ pub fn set_clock_time(hours: u8, minutes: u8, seconds: u8) {
     let text = unsafe { &mut *core::ptr::addr_of_mut!(TEXT) };
     let attributes = unsafe { &mut *core::ptr::addr_of_mut!(ATTRIBUTES) };
     for (offset, character) in time.into_iter().enumerate() {
-        let index = 1 * TEXT_COLUMNS + 148 + offset;
+        let index = 1 * TEXT_COLUMNS + 150 + offset;
         text[index] = character as u16;
         attributes[index] = 0xAD55_0862;
     }

@@ -6,101 +6,18 @@
 
 use crate::text::{self, TEXT_COLUMNS};
 
-/// Count Unicode scalar values in a UTF-8 string literal.
-const fn windows1251_len(value: &str) -> usize {
-    let bytes = value.as_bytes();
-    let mut index = 0;
-    let mut length = 0;
-    while index < bytes.len() {
-        let first = bytes[index];
-        index += if first < 0x80 { 1 } else if first & 0xE0 == 0xC0 { 2 } else if first & 0xF0 == 0xE0 { 3 } else { 4 };
-        length += 1;
-    }
-    length
-}
-
-const fn unicode_to_windows1251(codepoint: u32) -> u8 {
-    match codepoint {
-        0x0000..=0x007F => codepoint as u8,
-        0x0401 => 0xA8, // Ё
-        0x0451 => 0xB8, // ё
-        0x0410..=0x042F => (codepoint - 0x0410 + 0xC0) as u8, // А..Я
-        0x0430..=0x044F => (codepoint - 0x0430 + 0xE0) as u8, // а..я
-        _ => b'?',
-    }
-}
-
-const fn encode_windows1251<const N: usize>(value: &str) -> [u8; N] {
-    let bytes = value.as_bytes();
-    let mut output = [0; N];
-    let mut input_index = 0;
-    let mut output_index = 0;
-    while input_index < bytes.len() {
-        let first = bytes[input_index];
-        let (codepoint, width) = if first < 0x80 {
-            (first as u32, 1)
-        } else if first & 0xE0 == 0xC0 {
-            ((((first & 0x1F) as u32) << 6) | (bytes[input_index + 1] & 0x3F) as u32, 2)
-        } else if first & 0xF0 == 0xE0 {
-            (
-                (((first & 0x0F) as u32) << 12)
-                    | (((bytes[input_index + 1] & 0x3F) as u32) << 6)
-                    | (bytes[input_index + 2] & 0x3F) as u32,
-                3,
-            )
-        } else {
-            (
-                (((first & 0x07) as u32) << 18)
-                    | (((bytes[input_index + 1] & 0x3F) as u32) << 12)
-                    | (((bytes[input_index + 2] & 0x3F) as u32) << 6)
-                    | (bytes[input_index + 3] & 0x3F) as u32,
-                4,
-            )
-        };
-        output[output_index] = unicode_to_windows1251(codepoint);
-        input_index += width;
-        output_index += 1;
-    }
-    output
-}
-
-macro_rules! win1251 {
-    ($value:literal) => {{
-        const LENGTH: usize = windows1251_len($value);
-        const BYTES: [u8; LENGTH] = encode_windows1251::<LENGTH>($value);
-        &BYTES
-    }};
-}
-
 const COLS: usize = 80;
 const ROWS: usize = 24;
 const LEFT: usize = (text::TEXT_COLUMNS - (COLS + 2)) / 2;
 const TOP: usize = (text::TEXT_ROWS - (ROWS + 2)) / 2;
-const SHELL_BG: u16 = 0x0862; // Deep blue-charcoal
-const OUTER_BG: u16 = 0x0017; // Blue perimeter, matching the clock field
-const PANEL_BG: u16 = 0x10A3; // Slightly raised panel surface
 const DEFAULT_FG: u16 = 0x06C0; // Original bright phosphor green
 const GREEN_DIM: u16 = 0x03C0; // Original dim phosphor green
 const GREEN_NORMAL: u16 = 0x0560; // Original normal phosphor green
 const GREEN_BRIGHT: u16 = 0x06C0; // Original bright phosphor green
-const TEXT_MUTED: u16 = 0xAD55; // Cool grey-blue shell labels
-const FILE_NAME_FG: u16 = 0xBFFF; // Pale cool cyan for disk image names
-const ACCENT: u16 = 0x5DDF; // Teal shell separators and headings
-const STATUS_RO: u16 = 0xFDC0; // Amber: read-only image
-const STATUS_RW: u16 = 0x7FDF; // Green: read-write image
 const BG: u16 = 0x0000;
-const BORDER_FG: u16 = ACCENT;
 const CURSOR_HOLDOFF_FRAMES: u32 = 10; // 10 frames at 60 Hz ~= 167 ms
 const CURSOR_PHASE_FRAMES: u32 = 10; // 10 visible + 10 hidden frames ~= 333 ms per cycle
 // Read-only emulated terminal line-speed setting, displayed in the right margin.
-
-// The font's private box-drawing slots: horizontal, vertical, and four corners.
-const HORIZONTAL: u8 = 0x01;
-const VERTICAL: u8 = 0x02;
-const TOP_LEFT: u8 = 0x1E;
-const TOP_RIGHT: u8 = 0x1F;
-const BOTTOM_LEFT: u8 = 0x07;
-const BOTTOM_RIGHT: u8 = 0x08;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum TerminalMode {
@@ -151,169 +68,10 @@ impl Terminal {
             koi7_russian: false,
             foreground: DEFAULT_FG,
         };
-        terminal.draw_shell_background();
-        terminal.draw_outer_frame();
-        terminal.draw_shell_header();
         terminal.draw_frame();
-        terminal.draw_panel_frames();
         terminal.clear_and_home();
-        terminal.draw_storage_panel(None);
-        terminal.draw_keyboard_legend();
-        terminal.draw_host_footer();
         terminal.update_cursor_overlay();
         terminal
-    }
-
-    /// Redraw the four fixed KMD slots. Names are clipped in the status panel;
-    /// the future attachment selector will use the unabridged FAT filename.
-    pub(crate) fn draw_disk_status(
-        &self,
-        images: Option<&crate::dvk_disk::DiskImages>,
-    ) {
-        self.draw_storage_panel(images);
-    }
-
-    fn draw_storage_panel(&self, images: Option<&crate::dvk_disk::DiskImages>) {
-        const COLUMN: usize = 4;
-        // Give the complete storage panel one continuous surface; otherwise
-        // the shell background shows through between text rows.
-        self.fill_block(3, TOP + 2, 32, 12, PANEL_BG);
-        self.draw_text(TOP + 1, COLUMN - 1, b" STORAGE / KMD ", ACCENT, SHELL_BG);
-        self.draw_text(TOP + 4, COLUMN, b"IMAGE", TEXT_MUTED, PANEL_BG);
-        self.draw_text(TOP + 4, COLUMN + 25, b"MODE", TEXT_MUTED, PANEL_BG);
-
-        for unit in 0..4u8 {
-            let row = TOP + 6 + unit as usize * 2;
-            let mut name_buffer = [b' '; 18];
-            let mut mode: &[u8] = b"EMPTY";
-            if let Some((name, read_only)) = images.and_then(|disk| disk.image_status(unit)) {
-                let bytes = name.as_bytes();
-                let count = bytes.len().min(name_buffer.len());
-                name_buffer[..count].copy_from_slice(&bytes[..count]);
-                mode = if read_only { b"RO" } else { b"RW" };
-            }
-            let prefix: &[u8] = match unit {
-                0 => b"MY0: ",
-                1 => b"MY1: ",
-                2 => b"MY2: ",
-                _ => b"MY3: ",
-            };
-            self.draw_text(row, COLUMN, prefix, ACCENT, PANEL_BG);
-            let name_color = if mode == b"EMPTY" { TEXT_MUTED } else { FILE_NAME_FG };
-            self.draw_text(row, COLUMN + 5, &name_buffer, name_color, PANEL_BG);
-            let mode_color = match mode {
-                b"RO" => STATUS_RO,
-                b"RW" => STATUS_RW,
-                _ => TEXT_MUTED,
-            };
-            let mut mode_field = [b' '; 5];
-            mode_field[..mode.len()].copy_from_slice(mode);
-            self.draw_text(row, COLUMN + 25, &mode_field, mode_color, PANEL_BG);
-        }
-    }
-
-    fn draw_shell_background(&self) {
-        for index in 0..(text::TEXT_COLUMNS * text::TEXT_ROWS) {
-            let cell = text::cell_at(index);
-            text::set_cell(index, cell.character as u8, cell.foreground, SHELL_BG);
-        }
-    }
-
-    /// Fill the outermost cells with blue spaces to give AUTO monitor
-    /// detection a stable color reference, matching the clock field.
-    fn draw_outer_frame(&self) {
-        let right = text::TEXT_COLUMNS - 1;
-        let bottom = text::TEXT_ROWS - 1;
-
-        for col in 0..text::TEXT_COLUMNS {
-            text::set_cell(col, b' ', 0xFFFF, OUTER_BG);
-            text::set_cell(bottom * TEXT_COLUMNS + col, b' ', 0xFFFF, OUTER_BG);
-        }
-        for row in 1..bottom {
-            text::set_cell(row * TEXT_COLUMNS, b' ', 0xFFFF, OUTER_BG);
-            text::set_cell(row * TEXT_COLUMNS + right, b' ', 0xFFFF, OUTER_BG);
-        }
-    }
-
-    /// Separate the storage, keyboard, and system areas with subtle panel frames.
-    fn draw_panel_frames(&self) {
-        const PANEL_FG: u16 = ACCENT;
-        let storage_left = 2;
-        let storage_top = TOP + 1;
-        self.draw_panel_frame(storage_left, storage_top, 34, 14, PANEL_FG);
-
-        let right_left = LEFT + COLS + 5;
-        let right_width = text::TEXT_COLUMNS - 2 - right_left;
-        self.draw_panel_frame(right_left, TOP + 1, right_width, 14, PANEL_FG);
-        self.draw_panel_frame(right_left, TOP + 16, right_width, 9, PANEL_FG);
-        self.draw_text(TOP + 17, right_left + 3, b"SYSTEM", ACCENT, PANEL_BG);
-    }
-
-    /// Draw the host hardware summary in a framed footer below the panels.
-    fn draw_host_footer(&self) {
-        const FOOTER_LEFT: usize = 22;
-        const FOOTER_TOP: usize = 40;
-        const FOOTER_WIDTH: usize = 116;
-        self.draw_panel_frame(FOOTER_LEFT, FOOTER_TOP, FOOTER_WIDTH, 3, ACCENT);
-        self.fill_block(FOOTER_LEFT + 1, FOOTER_TOP + 1, FOOTER_WIDTH - 2, 1, PANEL_BG);
-        self.draw_text(
-            FOOTER_TOP + 1,
-            52,
-            b"STM32H750  |  480 MHz  |  1 MB RAM  |  1920x1080 @ 60 Hz",
-            FILE_NAME_FG,
-            PANEL_BG,
-        );
-    }
-
-    /// Draw a rectangular panel outline using the terminal's box-drawing glyphs.
-    fn draw_panel_frame(&self, left: usize, top: usize, width: usize, height: usize, color: u16) {
-        let right = left + width - 1;
-        let bottom = top + height - 1;
-        self.draw_text(top, left, &[TOP_LEFT], color, SHELL_BG);
-        self.draw_text(top, right, &[TOP_RIGHT], color, SHELL_BG);
-        self.draw_text(bottom, left, &[BOTTOM_LEFT], color, SHELL_BG);
-        self.draw_text(bottom, right, &[BOTTOM_RIGHT], color, SHELL_BG);
-        for col in (left + 1)..right {
-            self.draw_text(top, col, &[HORIZONTAL], color, SHELL_BG);
-            self.draw_text(bottom, col, &[HORIZONTAL], color, SHELL_BG);
-        }
-        for row in (top + 1)..bottom {
-            self.draw_text(row, left, &[VERTICAL], color, SHELL_BG);
-            self.draw_text(row, right, &[VERTICAL], color, SHELL_BG);
-        }
-    }
-
-    fn draw_shell_header(&self) {
-        self.draw_text(1, 2, win1251!("ДВК-3  /  PDP-11 WORKSTATION"), GREEN_BRIGHT, SHELL_BG);
-        self.draw_text(1, 114, win1251!("КМ1801ВМ2 CPU 8 MHz 56 KB RAM"), TEXT_MUTED, SHELL_BG);
-        self.draw_text(40, 2, b"----------------------------------------------------------------", ACCENT, SHELL_BG);
-        self.draw_text(40, 2, b"STM32H750  /  LOCAL CONSOLE", TEXT_MUTED, SHELL_BG);
-        self.draw_text(42, 2, b"F10  SETTINGS", ACCENT, SHELL_BG);
-        self.draw_text(42, 119, b"DVK TERMINAL", TEXT_MUTED, SHELL_BG);
-        for row in (TOP + 1)..=(TOP + ROWS) {
-            text::set_cell(row * TEXT_COLUMNS + LEFT - 2, b'|', ACCENT, SHELL_BG);
-            text::set_cell(row * TEXT_COLUMNS + LEFT + COLS + 3, b'|', ACCENT, SHELL_BG);
-        }
-    }
-
-    /// Fill a rectangular text-cell area with spaces and one uniform background.
-    fn fill_block(&self, left: usize, top: usize, width: usize, height: usize, background: u16) {
-        for row in top..top + height {
-            for column in left..left + width {
-                text::set_cell(
-                    row * TEXT_COLUMNS + column,
-                    b' ',
-                    TEXT_MUTED,
-                    background,
-                );
-            }
-        }
-    }
-
-    fn draw_text(&self, row: usize, column: usize, bytes: &[u8], foreground: u16, background: u16) {
-        for (offset, byte) in bytes.iter().copied().enumerate() {
-            text::set_cell(row * TEXT_COLUMNS + column + offset, byte, foreground, background);
-        }
     }
 
     /// Feed a byte from the emulated console output register.
@@ -442,7 +200,13 @@ impl Terminal {
     /// Select the active alphabet for both keyboard input and display output.
     pub(crate) fn set_keyboard_layout(&mut self, russian: bool) {
         self.koi7_russian = russian;
-        self.draw_keyboard_layout_indicator();
+    }
+
+    /// Clear the guest display and restore LAT after a host-requested restart.
+    pub(crate) fn reset_for_guest_restart(&mut self) {
+        self.set_keyboard_layout(false);
+        self.clear_and_home();
+        self.update_cursor_overlay();
     }
 
     /// Apply ANSI Select Graphic Rendition attributes using three
@@ -719,75 +483,19 @@ impl Terminal {
         self.set_cell(self.row, COLS - 1, b' ');
     }
 
-    /// Draw host controls and runtime information in the right-side panel.
-    fn draw_keyboard_legend(&self) {
-        let right_left = LEFT + COLS + 5;
-        let right_width = text::TEXT_COLUMNS - 2 - right_left;
-        // Paint the complete keyboard panel before drawing text to prevent
-        // shell-background stripes between rows.
-        self.fill_block(right_left + 1, TOP + 2, right_width - 2, 12, PANEL_BG);
-        self.fill_block(right_left + 1, TOP + 17, right_width - 2, 7, PANEL_BG);
-
-        let column = LEFT + COLS + 8;
-        let first_row = TOP + 1;
-        self.draw_text(first_row, column - 1, b" KEYBOARD  ", ACCENT, SHELL_BG);
-        const LINES: [&[u8]; 10] = [
-            win1251!("РУС   Left Win"),
-            win1251!("ЛАТ   Menu"),
-            win1251!("ПС    F10"),
-            win1251!("АР1   F3"),
-            win1251!("АР2   Alt"),
-            win1251!("ESC   Esc"),
-            win1251!("СТОП  F12"),
-            win1251!("ГТ    Tab"),
-            win1251!("С1    F4"),
-            win1251!("СУ    Ctrl"),
-        ];
-        for (line, bytes) in LINES.iter().enumerate() {
-            self.draw_text(first_row + 2 + line, column, bytes, FILE_NAME_FG, PANEL_BG);
-        }
-
-        let status_row = first_row + 16;
-        self.draw_text(status_row - 1, column - 1, b" SYSTEM  ", ACCENT, SHELL_BG);
-        self.draw_text(status_row + 1, column, b"BAUD:", TEXT_MUTED, PANEL_BG);
-        let mut baud = [b' '; 5];
-        let mut value = crate::dvk_qbus::TERMINAL_BAUD_RATE;
-        for index in (0..5).rev() {
-            baud[index] = b'0' + (value % 10) as u8;
-            value /= 10;
-        }
-        self.draw_text(status_row + 1, column + 6, &baud, GREEN_BRIGHT, PANEL_BG);
-
-        self.draw_text(status_row + 3, column, b"CPU:", TEXT_MUTED, PANEL_BG);
-        let mhz = crate::dvk_cpu::CPU_FREQUENCY_HZ / 1_000_000;
-        let mut digits = [b' '; 3];
-        let mut value = mhz;
-        for index in (0..3).rev() {
-            digits[index] = b'0' + (value % 10) as u8;
-            value /= 10;
-        }
-        self.draw_text(status_row + 3, column + 6, &digits, GREEN_BRIGHT, PANEL_BG);
-        self.draw_text(status_row + 3, column + 10, b"MHz", TEXT_MUTED, PANEL_BG);
-        self.draw_keyboard_layout_indicator();
-    }
-
-    /// Show the active keyboard/display alphabet beside the configured CPU clock.
-    fn draw_keyboard_layout_indicator(&self) {
-        let column = LEFT + COLS + 8;
-        let row = TOP + 3 + 19;
-        self.draw_text(row, column, b"LAYOUT:", TEXT_MUTED, PANEL_BG);
-        let layout = if self.koi7_russian { win1251!("РУС") } else { win1251!("ЛАТ") };
-        self.draw_text(row, column + 8, layout, GREEN_BRIGHT, PANEL_BG);
-    }
-
     fn draw_frame(&self) {
+        const HORIZONTAL: u8 = 0x01;
+        const VERTICAL: u8 = 0x02;
+        const TOP_LEFT: u8 = 0x1E;
+        const TOP_RIGHT: u8 = 0x1F;
+        const BOTTOM_LEFT: u8 = 0x07;
+        const BOTTOM_RIGHT: u8 = 0x08;
         let right = LEFT + COLS + 1;
         let bottom = TOP + ROWS + 1;
         self.set_frame_cell(TOP, LEFT, TOP_LEFT);
         self.set_frame_cell(TOP, right, TOP_RIGHT);
         self.set_frame_cell(bottom, LEFT, BOTTOM_LEFT);
         self.set_frame_cell(bottom, right, BOTTOM_RIGHT);
-
         for col in (LEFT + 1)..right {
             self.set_frame_cell(TOP, col, HORIZONTAL);
             self.set_frame_cell(bottom, col, HORIZONTAL);
@@ -800,14 +508,8 @@ impl Terminal {
 
     #[inline]
     fn set_frame_cell(&self, row: usize, col: usize, character: u8) {
-        text::set_cell(
-            row * TEXT_COLUMNS + col,
-            character,
-            BORDER_FG,
-            BG,
-        );
+        text::set_cell(row * TEXT_COLUMNS + col, character, 0x5DDF, 0x0862);
     }
-
     fn clear_and_home(&mut self) {
         for row in 0..ROWS {
             self.clear_row(row);

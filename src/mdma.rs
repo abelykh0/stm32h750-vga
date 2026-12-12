@@ -33,10 +33,10 @@ struct LinkNode([u32; NODE_WORDS]);
 
 const EMPTY_NODE: LinkNode = LinkNode([0; NODE_WORDS]);
 
-#[unsafe(link_section = ".axisram")]
+#[unsafe(link_section = ".sram2")]
 static mut COMMANDS: CommandBuffer = CommandBuffer([[0; COMMAND_WORDS]; GLYPHS_PER_STRIPE]);
 
-#[unsafe(link_section = ".axisram")]
+#[unsafe(link_section = ".sram2")]
 static mut NODES: [LinkNode; GLYPHS_PER_STRIPE - 1] =
     [EMPTY_NODE; GLYPHS_PER_STRIPE - 1];
 
@@ -102,6 +102,7 @@ where
         return false;
     }
 
+
     let commands = unsafe { core::ptr::addr_of_mut!(COMMANDS.0).cast::<u32>() };
     for index in 0..GLYPHS_PER_STRIPE {
         let values = glyph(index);
@@ -121,6 +122,11 @@ where
 /// Node addresses and transfer settings do not change between stripes; only
 /// the per-glyph DMA2D command images are refreshed by the renderer.
 pub(crate) fn init() {
+    // SRAM2 is in the D2 domain and has an independent clock gate.
+    let rcc = unsafe { &*pac::RCC::ptr() };
+    rcc.ahb2enr.modify(|_, w| w.sram2en().set_bit());
+    let _ = rcc.ahb2enr.read();
+
     let commands = unsafe { core::ptr::addr_of_mut!(COMMANDS.0).cast::<u32>() };
     let nodes = core::ptr::addr_of_mut!(NODES).cast::<LinkNode>();
 
@@ -158,7 +164,7 @@ pub(crate) fn init() {
         unsafe { copy_nonoverlapping(words.as_ptr(), (*node).0.as_mut_ptr(), NODE_WORDS) };
     }
 
-    // Ensure the linked-list contents reach AXI SRAM before the first transfer.
+    // Ensure the linked-list contents reach SRAM2 before the first transfer.
     cortex_m::asm::dsb();
 }
 
