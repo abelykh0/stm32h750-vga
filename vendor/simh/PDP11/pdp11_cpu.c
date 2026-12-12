@@ -448,6 +448,27 @@ static int32 pdp11_embedded_instruction_cycles (int32 ir)
     return cycles + 1;
 }
 
+/* All 16-bit instruction words are possible lookup keys.  The largest
+   current VM2 timing value (DIV) fits in one byte.  This table is built once
+   during CPU initialization and then makes cycle accounting one SRAM read
+   in the instruction hot path. */
+static uint8_t pdp11_embedded_cycle_table[65536];
+static uint8_t pdp11_embedded_cycle_table_ready;
+
+static void pdp11_embedded_build_cycle_table (void)
+{
+    uint32_t ir;
+
+    if (pdp11_embedded_cycle_table_ready)
+        return;
+
+    for (ir = 0; ir < 65536u; ++ir)
+        pdp11_embedded_cycle_table[ir] =
+            (uint8_t)pdp11_embedded_instruction_cycles((int32)ir);
+
+    pdp11_embedded_cycle_table_ready = 1;
+}
+
 /* Request the hardware STOP input. It is delivered as a vector-4 trap at
    the next instruction boundary, independently of the console receiver. */
 void pdp11_embedded_request_halt (void)
@@ -1244,9 +1265,10 @@ while (reason == 0)  {
     IR = ReadE (PC | isenable);                         /* fetch instruction */
 #if defined (PDP11_EMBEDDED)
     {
-        int32 instruction_cycles = pdp11_embedded_instruction_cycles (IR);
-        sim_interval = sim_interval - instruction_cycles;
-        pdp11_embedded_executed_cycles += (uint32_t) instruction_cycles;
+        uint32_t instruction_cycles =
+            pdp11_embedded_cycle_table[(uint16)IR];
+        sim_interval = sim_interval - (int32)instruction_cycles;
+        pdp11_embedded_executed_cycles += instruction_cycles;
     }
 #else
     sim_interval = sim_interval - 1;
@@ -3679,6 +3701,9 @@ if (M == NULL) {                    /* First time init */
     auto_config(NULL, 0);           /* do an initial auto configure */
 #endif
     }
+#if defined (PDP11_EMBEDDED)
+pdp11_embedded_build_cycle_table ();
+#endif
 #if !defined (PDP11_EMBEDDED)
 pcq_r = find_reg ("PCQ", NULL, dptr);
 if (pcq_r)
