@@ -87,7 +87,6 @@ pub fn begin_mdma_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
         return false;
     }
 
-    ASYNC_ARM_START.store(cortex_m::peripheral::DWT::cycle_count(), Ordering::Relaxed);
     if !crate::mdma::arm_glyph_chain() {
         crate::dma2d::reset_async_glyph_state();
         ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
@@ -120,9 +119,6 @@ pub fn service_async_stripe() -> bool {
     }
 
     if crate::mdma::take_complete() {
-        let observed = cortex_m::peripheral::DWT::cycle_count();
-        let start = ASYNC_ARM_START.load(Ordering::Relaxed);
-        ASYNC_MDMA_CYCLES.store(observed.wrapping_sub(start), Ordering::Relaxed);
         ASYNC_MDMA_PHASE.store(2, Ordering::Release);
     }
 
@@ -160,10 +156,6 @@ pub fn service_async_stripe() -> bool {
                 }
             }
         }
-        let completed = cortex_m::peripheral::DWT::cycle_count();
-        let arm_start = ASYNC_ARM_START.load(Ordering::Relaxed);
-        let prep_start = ASYNC_PREP_START.load(Ordering::Relaxed);
-
         ASYNC_MDMA_PHASE.store(0, Ordering::Release);
         ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
         return false;
