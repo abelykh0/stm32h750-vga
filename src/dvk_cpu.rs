@@ -5,7 +5,7 @@
 //! after guest PC/PSW and device-service ordering have been established.
 
 /// Configured guest CPU clock; used by the execution pacer and status display.
-pub(crate) const CPU_FREQUENCY_HZ: u32 = 10_000_000;
+pub(crate) const CPU_FREQUENCY_HZ: u32 = 8_000_000;
 
 // Alt/AR2 prefixes the next translated terminal key.
 static AR2_PENDING: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
