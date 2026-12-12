@@ -175,21 +175,6 @@ fn draw_system_panel(russian: bool) {
     set_keyboard_layout(russian);
 }
 
-/// Display one-second average renderer timings in microseconds.
-pub(crate) fn set_renderer_diagnostics(values: [u32; 5]) {
-    let top = TOP + 14;
-    draw_text(top + 9, 4, b"P1:", TEXT_MUTED, PANEL_BG);
-    draw_number(top + 9, 8, values[0]);
-    draw_text(top + 9, 14, b"P2:", TEXT_MUTED, PANEL_BG);
-    draw_number(top + 9, 18, values[1]);
-    draw_text(top + 9, 24, b"M:", TEXT_MUTED, PANEL_BG);
-    draw_number(top + 9, 27, values[2]);
-    draw_text(top + 10, 4, b"D:", TEXT_MUTED, PANEL_BG);
-    draw_number(top + 8 + 2, 8, values[3]);
-    draw_text(top + 10, 14, b"T:", TEXT_MUTED, PANEL_BG);
-    draw_number(top + 10, 18, values[4]);
-}
-
 fn draw_number(row: usize, column: usize, value: u32) {
     let shown = value.min(999);
     let digits = [
