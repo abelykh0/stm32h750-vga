@@ -12,7 +12,6 @@ const TOP: usize = (text::TEXT_ROWS - (ROWS + 2)) / 2;
 const SHELL_BG: u16 = 0x0862;
 const OUTER_BG: u16 = 0x0017;
 const PANEL_BG: u16 = 0x10A3;
-const GREEN_BRIGHT: u16 = 0x06C0;
 const INFO_AMBER: u16 = 0xFBE0;
 const TEXT_MUTED: u16 = 0xAD55;
 const FILE_NAME_FG: u16 = 0xBFFF;
@@ -173,6 +172,13 @@ fn draw_system_panel(russian: bool) {
     draw_text(top + 5, COLUMN + 8, &digits, INFO_AMBER, PANEL_BG);
     draw_text(top + 5, COLUMN + 12, b"MHz", TEXT_MUTED, PANEL_BG);
     draw_text(top + 7, COLUMN, b"LAYOUT:", TEXT_MUTED, PANEL_BG);
+    draw_text(
+        top + 9,
+        COLUMN,
+        win1251!("КМ1801ВМ2  8 MHz  56 KB RAM"),
+        FILE_NAME_FG,
+        PANEL_BG,
+    );
     set_keyboard_layout(russian);
 }
 
@@ -277,7 +283,6 @@ fn draw_host_footer() {
 
 fn draw_header() {
     draw_text(1, 2, win1251!("ДВК-3  /  PDP-11 WORKSTATION"), TEXT_MUTED, SHELL_BG);
-    draw_text(1, 114, win1251!("КМ1801ВМ2  |  8 MHz  |  56 KB"), TEXT_MUTED, SHELL_BG);
     draw_text(42, 119, b"DVK TERMINAL", TEXT_MUTED, SHELL_BG);
     for row in (TOP + 1)..=(TOP + ROWS) {
         text::set_cell(row * TEXT_COLUMNS + LEFT - 2, b'|', ACCENT, SHELL_BG);
