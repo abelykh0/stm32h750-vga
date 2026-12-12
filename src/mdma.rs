@@ -33,10 +33,10 @@ struct LinkNode([u32; NODE_WORDS]);
 
 const EMPTY_NODE: LinkNode = LinkNode([0; NODE_WORDS]);
 
-#[unsafe(link_section = ".axisram")]
+#[unsafe(link_section = ".sram2")]
 static mut COMMANDS: CommandBuffer = CommandBuffer([[0; COMMAND_WORDS]; GLYPHS_PER_STRIPE]);
 
-#[unsafe(link_section = ".axisram")]
+#[unsafe(link_section = ".sram2")]
 static mut NODES: [LinkNode; GLYPHS_PER_STRIPE - 1] =
     [EMPTY_NODE; GLYPHS_PER_STRIPE - 1];
 
@@ -158,7 +158,7 @@ pub(crate) fn init() {
         unsafe { copy_nonoverlapping(words.as_ptr(), (*node).0.as_mut_ptr(), NODE_WORDS) };
     }
 
-    // Ensure the linked-list contents reach AXI SRAM before the first transfer.
+    // Ensure the linked-list contents reach SRAM2 before the first transfer.
     cortex_m::asm::dsb();
 }
 
