@@ -121,9 +121,8 @@ pub struct Terminal {
     cursor_visible: bool,
     cursor_phase_visible: bool,
     cursor_activity_frame: u32,
-    // Keyboard layout and display encoding always use the same alphabet.
+    // One shared alphabet state for keyboard input and display encoding.
     koi7_russian: bool,
-    keyboard_russian: bool,
     foreground: u16,
 }
 
@@ -142,7 +141,6 @@ impl Terminal {
             cursor_activity_frame: crate::renderer::display_frame_count()
                 .wrapping_sub(CURSOR_HOLDOFF_FRAMES),
             koi7_russian: false,
-            keyboard_russian: false,
             foreground: DEFAULT_FG,
         };
         terminal.draw_frame();
@@ -316,15 +314,14 @@ impl Terminal {
         self.koi7_russian
     }
 
-    /// Report the local physical-keyboard layout.
+    /// Report the shared keyboard and display alphabet.
     #[inline]
     pub fn is_keyboard_russian(&self) -> bool {
-        self.keyboard_russian
+        self.koi7_russian
     }
 
     /// Select the active alphabet for both keyboard input and display output.
     pub(crate) fn set_keyboard_layout(&mut self, russian: bool) {
-        self.keyboard_russian = russian;
         self.koi7_russian = russian;
         self.draw_keyboard_layout_indicator();
     }
@@ -716,7 +713,7 @@ impl Terminal {
                 BG,
             );
         }
-        let layout = if self.keyboard_russian { win1251!("РУС") } else { win1251!("ЛАТ") };
+        let layout = if self.koi7_russian { win1251!("РУС") } else { win1251!("ЛАТ") };
         for (i, byte) in layout.iter().copied().enumerate() {
             text::set_cell(
                 row * TEXT_COLUMNS + column + offset + 5 + i,
