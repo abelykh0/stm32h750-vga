@@ -736,17 +736,18 @@ impl Terminal {
         line[9..13].copy_from_slice(b"RUN ");
         line[18..21].copy_from_slice(b"FG ");
         line[26..29].copy_from_slice(b"WT ");
-        let mut put_percent = |offset: usize, value: u32| {
-            let value = value.min(100);
-            line[offset] = b'0' + (value / 100) as u8;
-            line[offset + 1] = b'0' + ((value / 10) % 10) as u8;
-            line[offset + 2] = b'0' + (value % 10) as u8;
-            line[offset + 3] = b'%';
-        };
-        put_percent(13, run_percent);
-        put_percent(21, foreground_percent);
-        put_percent(29, wait_percent);
-        drop(put_percent);
+        {
+            let mut put_percent = |offset: usize, value: u32| {
+                let value = value.min(100);
+                line[offset] = b'0' + (value / 100) as u8;
+                line[offset + 1] = b'0' + ((value / 10) % 10) as u8;
+                line[offset + 2] = b'0' + (value % 10) as u8;
+                line[offset + 3] = b'%';
+            };
+            put_percent(13, run_percent);
+            put_percent(21, foreground_percent);
+            put_percent(29, wait_percent);
+        }
 
         let column = LEFT + COLS + 8;
         let row = TOP + 3 + 12 + 3;
