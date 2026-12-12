@@ -146,6 +146,12 @@ fn service_keyboard_input(terminal: &mut crate::dvk_terminal::Terminal) {
             }
         }
         match key {
+            crate::ps2_keyboard::KEY_PAGE_UP => {
+                for byte in [0x1B, b'[', b'5', b'~'] { queue_console_byte(byte); }
+            }
+            crate::ps2_keyboard::KEY_PAGE_DOWN => {
+                for byte in [0x1B, b'[', b'6', b'~'] { queue_console_byte(byte); }
+            }
             crate::ps2_keyboard::KEY_UP => {
                 if terminal.is_native_15ie() {
                     queue_console_byte(0x1C);
