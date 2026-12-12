@@ -37,11 +37,4 @@ SECTIONS
     __pdp11_ram_end = .;
   } > SRAM1
 
-  /* MDMA command images and linked-list nodes; SRAM1 remains reserved for guest RAM. */
-  .sram2 (NOLOAD) : ALIGN(32)
-  {
-    *(.sram2 .sram2.*);
-    . = ALIGN(32);
-  } > SRAM2
-
 }
