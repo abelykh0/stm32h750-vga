@@ -152,6 +152,12 @@ fn service_keyboard_input(terminal: &mut crate::dvk_terminal::Terminal) {
             crate::ps2_keyboard::KEY_PAGE_DOWN => {
                 for byte in [0x1B, b'[', b'6', b'~'] { queue_console_byte(byte); }
             }
+            crate::ps2_keyboard::KEY_INSERT => {
+                for byte in [0x1B, b'[', b'2', b'~'] { queue_console_byte(byte); }
+            }
+            crate::ps2_keyboard::KEY_DELETE => {
+                for byte in [0x1B, b'[', b'3', b'~'] { queue_console_byte(byte); }
+            }
             crate::ps2_keyboard::KEY_UP => {
                 if terminal.is_native_15ie() {
                     queue_console_byte(0x1C);
@@ -183,7 +189,6 @@ fn service_keyboard_input(terminal: &mut crate::dvk_terminal::Terminal) {
                 }
             }
             crate::ps2_keyboard::KEY_ENTER => queue_console_byte(0x0D),
-            crate::ps2_keyboard::KEY_ESCAPE => queue_console_byte(0x1B),
             crate::ps2_keyboard::KEY_STOP => {
                 unsafe { pdp11_embedded_request_halt() };
             }
