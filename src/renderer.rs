@@ -21,6 +21,24 @@ static ASYNC_STRIPE_BUFFER: core::sync::atomic::AtomicUsize =
 static ASYNC_STRIPE_INDEX: core::sync::atomic::AtomicU32 =
     core::sync::atomic::AtomicU32::new(0);
 
+// One-second diagnostic window. Values are accumulated in DWT cycles.
+static DIAG_SUM: [core::sync::atomic::AtomicU32; 4] = [
+    core::sync::atomic::AtomicU32::new(0),
+    core::sync::atomic::AtomicU32::new(0),
+    core::sync::atomic::AtomicU32::new(0),
+    core::sync::atomic::AtomicU32::new(0),
+];
+static DIAG_COUNT: core::sync::atomic::AtomicU32 =
+    core::sync::atomic::AtomicU32::new(0);
+static ASYNC_PREP_START: core::sync::atomic::AtomicU32 =
+    core::sync::atomic::AtomicU32::new(0);
+static ASYNC_PREP_CYCLES: core::sync::atomic::AtomicU32 =
+    core::sync::atomic::AtomicU32::new(0);
+static ASYNC_ARM_START: core::sync::atomic::AtomicU32 =
+    core::sync::atomic::AtomicU32::new(0);
+static ASYNC_MDMA_CYCLES: core::sync::atomic::AtomicU32 =
+    core::sync::atomic::AtomicU32::new(0);
+
 /// Advance once at the start-of-frame LTDC stripe event (60 Hz).
 #[inline]
 pub fn on_display_frame() {
@@ -52,6 +70,36 @@ pub fn configure_async_renderer() -> bool {
     )
 }
 
+/// Return and reset the current diagnostic window as average microseconds:
+/// [CPU preparation, MDMA completion observation, DMA2D completion observation,
+/// total stripe completion]. DWT runs at 480 MHz.
+pub(crate) fn take_diagnostics_us() -> [u32; 4] {
+    use core::sync::atomic::Ordering;
+    let count = DIAG_COUNT.swap(0, Ordering::AcqRel);
+    let mut averages = [0; 4];
+    if count != 0 {
+        for (index, average) in averages.iter_mut().enumerate() {
+            let cycles = DIAG_SUM[index].swap(0, Ordering::AcqRel) / count;
+            *average = cycles / 480;
+        }
+    } else {
+        for sum in &DIAG_SUM {
+            sum.store(0, Ordering::Relaxed);
+        }
+    }
+    averages
+}
+
+#[inline]
+fn record_diagnostic_sample(prep: u32, mdma: u32, dma2d: u32, total: u32) {
+    use core::sync::atomic::Ordering;
+    DIAG_SUM[0].fetch_add(prep, Ordering::Relaxed);
+    DIAG_SUM[1].fetch_add(mdma, Ordering::Relaxed);
+    DIAG_SUM[2].fetch_add(dma2d, Ordering::Relaxed);
+    DIAG_SUM[3].fetch_add(total, Ordering::Relaxed);
+    DIAG_COUNT.fetch_add(1, Ordering::Release);
+}
+
 /// Prepare and launch all 160 glyphs through one MDMA channel.
 pub fn begin_mdma_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
     use core::sync::atomic::Ordering;
@@ -66,10 +114,9 @@ pub fn begin_mdma_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
     let row = stripe_index as usize;
     ASYNC_STRIPE_BUFFER.store(buffer as usize, core::sync::atomic::Ordering::Relaxed);
     ASYNC_STRIPE_INDEX.store(row as u32, core::sync::atomic::Ordering::Relaxed);
-    ASYNC_STRIPE_START_CYCLE.store(
-        cortex_m::peripheral::DWT::cycle_count(),
-        Ordering::Relaxed,
-    );
+    let prep_start = cortex_m::peripheral::DWT::cycle_count();
+    ASYNC_PREP_START.store(prep_start, Ordering::Relaxed);
+    ASYNC_STRIPE_START_CYCLE.store(prep_start, Ordering::Relaxed);
     if !crate::mdma::prepare_glyphs(|column| {
         let cell = text::cell_at(row * TEXT_COLUMNS + column);
         crate::mdma::GlyphCommand {
@@ -83,6 +130,10 @@ pub fn begin_mdma_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
         return false;
     }
 
+    ASYNC_PREP_CYCLES.store(
+        cortex_m::peripheral::DWT::cycle_count().wrapping_sub(prep_start),
+        Ordering::Relaxed,
+    );
     ASYNC_DMA2D_DONE.store(0, Ordering::Relaxed);
     ASYNC_MDMA_PHASE.store(0, Ordering::Relaxed);
 
@@ -91,6 +142,7 @@ pub fn begin_mdma_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
         return false;
     }
 
+    ASYNC_ARM_START.store(cortex_m::peripheral::DWT::cycle_count(), Ordering::Relaxed);
     if !crate::mdma::arm_glyph_chain() {
         crate::dma2d::reset_async_glyph_state();
         ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
@@ -123,6 +175,9 @@ pub fn service_async_stripe() -> bool {
     }
 
     if crate::mdma::take_complete() {
+        let observed = cortex_m::peripheral::DWT::cycle_count();
+        let start = ASYNC_ARM_START.load(Ordering::Relaxed);
+        ASYNC_MDMA_CYCLES.store(observed.wrapping_sub(start), Ordering::Relaxed);
         ASYNC_MDMA_PHASE.store(2, Ordering::Release);
     }
 
@@ -160,6 +215,15 @@ pub fn service_async_stripe() -> bool {
                 }
             }
         }
+        let completed = cortex_m::peripheral::DWT::cycle_count();
+        let arm_start = ASYNC_ARM_START.load(Ordering::Relaxed);
+        let prep_start = ASYNC_PREP_START.load(Ordering::Relaxed);
+        record_diagnostic_sample(
+            ASYNC_PREP_CYCLES.load(Ordering::Relaxed),
+            ASYNC_MDMA_CYCLES.load(Ordering::Relaxed),
+            completed.wrapping_sub(arm_start),
+            completed.wrapping_sub(prep_start),
+        );
         ASYNC_MDMA_PHASE.store(0, Ordering::Release);
         ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
         return false;
