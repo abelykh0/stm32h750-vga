@@ -155,11 +155,10 @@ impl Terminal {
         terminal.draw_outer_frame();
         terminal.draw_shell_header();
         terminal.draw_frame();
-        terminal.draw_panel_frames();
         terminal.clear_and_home();
         terminal.draw_storage_panel(None);
         terminal.draw_system_panel();
-        terminal.draw_keyboard_legend();
+        terminal.draw_keyboard_panel();
         terminal.draw_host_footer();
         terminal.update_cursor_overlay();
         terminal
@@ -176,8 +175,8 @@ impl Terminal {
 
     fn draw_storage_panel(&self, images: Option<&crate::dvk_disk::DiskImages>) {
         const COLUMN: usize = 4;
-        // Give the complete storage panel one continuous surface; otherwise
-        // the shell background shows through between text rows.
+        // Storage panel owns its frame, background, header, and contents.
+        self.draw_panel_frame(2, TOP + 1, 34, 14, ACCENT);
         self.fill_block(3, TOP + 2, 32, 12, PANEL_BG);
         self.draw_text(TOP + 1, COLUMN - 1, b" STORAGE / KMD ", ACCENT, SHELL_BG);
         self.draw_text(TOP + 4, COLUMN, b"IMAGE", TEXT_MUTED, PANEL_BG);
@@ -234,20 +233,6 @@ impl Terminal {
             text::set_cell(row * TEXT_COLUMNS, b' ', 0xFFFF, OUTER_BG);
             text::set_cell(row * TEXT_COLUMNS + right, b' ', 0xFFFF, OUTER_BG);
         }
-    }
-
-    /// Place STORAGE and SYSTEM in the left column; give KEYBOARD the full right column.
-    fn draw_panel_frames(&self) {
-        const PANEL_FG: u16 = ACCENT;
-        let left = 2;
-        let panel_width = 34;
-        self.draw_panel_frame(left, TOP + 1, panel_width, 14, PANEL_FG);
-        self.draw_panel_frame(left, TOP + 15, panel_width, 14, PANEL_FG);
-        self.draw_text(TOP + 16, left + 3, b"SYSTEM", ACCENT, PANEL_BG);
-
-        let right_left = LEFT + COLS + 5;
-        let right_width = text::TEXT_COLUMNS - 2 - right_left;
-        self.draw_panel_frame(right_left, TOP + 1, right_width, 28, PANEL_FG);
     }
 
     /// Draw the host hardware summary in a framed footer below the panels.
@@ -721,9 +706,11 @@ impl Terminal {
     }
 
     /// Draw host controls separately from keys sent to the guest.
-    fn draw_keyboard_legend(&self) {
+    fn draw_keyboard_panel(&self) {
         let right_left = LEFT + COLS + 5;
         let right_width = text::TEXT_COLUMNS - 2 - right_left;
+        // Keyboard panel owns its frame, background, header, and contents.
+        self.draw_panel_frame(right_left, TOP + 1, right_width, 28, ACCENT);
         self.fill_block(right_left + 1, TOP + 2, right_width - 2, 26, PANEL_BG);
 
         let column = right_left + 3;
@@ -763,6 +750,8 @@ impl Terminal {
     fn draw_system_panel(&self) {
         const COLUMN: usize = 4;
         let top = TOP + 15;
+        // System panel owns its frame, background, header, and contents.
+        self.draw_panel_frame(2, top, 34, 14, ACCENT);
         self.fill_block(3, top + 2, 32, 11, PANEL_BG);
         self.draw_text(top + 1, COLUMN - 1, b" SYSTEM ", ACCENT, SHELL_BG);
 
