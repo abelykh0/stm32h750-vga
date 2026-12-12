@@ -559,3 +559,10 @@ fn process_data_bit(bit: u8) {
         _ => BIT_COUNT.store(0, Ordering::Relaxed),
     }
 }
+
+/// C-side instruction loop checks this at every instruction boundary so a
+/// newly completed PS/2 event can end the current CPU slice immediately.
+#[unsafe(no_mangle)]
+pub extern "C" fn pdp11_embedded_keyboard_pending() -> i32 {
+    (QUEUE_HEAD.load(Ordering::Acquire) != QUEUE_TAIL.load(Ordering::Relaxed)) as i32
+}
