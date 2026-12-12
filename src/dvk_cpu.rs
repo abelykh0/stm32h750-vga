@@ -292,6 +292,27 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
         }
         // Stage newly received PS/2 characters before the regular TTI poll.
         service_keyboard_input(terminal);
+        if GUEST_RESET_PENDING.swap(false, core::sync::atomic::Ordering::AcqRel) {
+            // Reset the guest display and keyboard alphabet before booting again.
+            terminal.reset_for_guest_restart();
+
+            // Reset the CPU and Qbus in foreground context, then reload the
+            // boot sector so F5 restarts the guest from its disk bootstrap.
+            if !initialize() {
+                show_reset_error(b"PDP RESET: CPU FAIL");
+                loop { core::hint::spin_loop(); }
+            }
+            crate::dvk_qbus::reset_for_boot();
+            if !load_boot_sector(disks, 0) {
+                show_reset_error(b"PDP RESET: DISK FAIL");
+                loop { core::hint::spin_loop(); }
+            }
+            AR2_PENDING.store(0, core::sync::atomic::Ordering::Relaxed);
+            next_clock_tick = now.wrapping_add(CLOCK_PERIOD_CYCLES);
+            next_tti_poll = now.wrapping_add(TTI_POLL_PERIOD_CYCLES);
+            next_cpu_deadline = now;
+            continue;
+        }
         // A guest RBUF read reschedules the next service interval; it does not
         // trigger an immediate poll. This matches SIMH's delayed activation.
         if crate::dvk_qbus::take_tti_poll_reschedule() {
@@ -307,6 +328,7 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
         }
         crate::dvk_qbus::service_foreground(&mut memory, disks);
         crate::dvk_qbus::drain_console_output(terminal, cortex_m::peripheral::DWT::cycle_count());
+        crate::dvk_shell::set_keyboard_layout(terminal.is_keyboard_russian());
         terminal.poll();
 
         // SAFETY: these scalar-only calls update the embedded CPU's
