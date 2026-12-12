@@ -9,6 +9,8 @@ pub(crate) const CPU_FREQUENCY_HZ: u32 = 8_000_000;
 
 // Alt/AR2 prefixes the next translated terminal key.
 static AR2_PENDING: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
+static GUEST_RESET_PENDING: core::sync::atomic::AtomicBool =
+    core::sync::atomic::AtomicBool::new(false);
 
 unsafe extern "C" {
     fn cpu_reset(device: *mut core::ffi::c_void) -> i32;
@@ -178,6 +180,9 @@ fn service_keyboard_input(terminal: &mut crate::dvk_terminal::Terminal) {
             crate::ps2_keyboard::KEY_ESCAPE => queue_console_byte(0x1B),
             crate::ps2_keyboard::KEY_STOP => {
                 unsafe { pdp11_embedded_request_halt() };
+            }
+            crate::ps2_keyboard::KEY_RESET => {
+                GUEST_RESET_PENDING.store(true, core::sync::atomic::Ordering::Release);
             },
             // Keep the host keyboard mapping, local display alphabet, and
             // guest KOI-7 mode synchronized. The guest receives SO for RUS
@@ -207,6 +212,18 @@ fn service_keyboard_input(terminal: &mut crate::dvk_terminal::Terminal) {
             }
             _ => {}
         }
+    }
+}
+
+#[inline]
+fn show_reset_error(message: &[u8]) {
+    for (column, character) in message.iter().copied().enumerate() {
+        crate::text::set_cell(
+            3 * crate::text::TEXT_COLUMNS + column,
+            character,
+            0xF800,
+            0x0017,
+        );
     }
 }
 
@@ -269,6 +286,24 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
         }
         // Stage newly received PS/2 characters before the regular TTI poll.
         service_keyboard_input(terminal);
+        if GUEST_RESET_PENDING.swap(false, core::sync::atomic::Ordering::AcqRel) {
+            // Reset the CPU and Qbus in foreground context, then reload the
+            // boot sector so F5 restarts the guest from its disk bootstrap.
+            if !initialize() {
+                show_reset_error(b"PDP RESET: CPU FAIL");
+                loop { core::hint::spin_loop(); }
+            }
+            crate::dvk_qbus::reset_for_boot();
+            if !load_boot_sector(disks, 0) {
+                show_reset_error(b"PDP RESET: DISK FAIL");
+                loop { core::hint::spin_loop(); }
+            }
+            AR2_PENDING.store(0, core::sync::atomic::Ordering::Relaxed);
+            next_clock_tick = now.wrapping_add(CLOCK_PERIOD_CYCLES);
+            next_tti_poll = now.wrapping_add(TTI_POLL_PERIOD_CYCLES);
+            next_cpu_deadline = now;
+            continue;
+        }
         // A guest RBUF read reschedules the next service interval; it does not
         // trigger an immediate poll. This matches SIMH's delayed activation.
         if crate::dvk_qbus::take_tti_poll_reschedule() {
