@@ -14,6 +14,7 @@ unsafe extern "C" {
     fn cpu_reset(device: *mut core::ffi::c_void) -> i32;
     fn pdp11_embedded_memory_size() -> u32;
     fn pdp11_embedded_set_cycle_budget(cycles: u32);
+    fn pdp11_embedded_get_executed_cycles() -> u32;
     fn pdp11_embedded_prepare_boot(unit: u16) -> i32;
     fn pdp11_embedded_write_bytes(address: u32, source: *const u8, length: u32) -> i32;
     fn pdp11_embedded_set_interrupt(priority_level: u8, vector: u16);
@@ -235,14 +236,13 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
     let mut diag_cpu_cycles = 0u32;
     let mut diag_foreground_cycles = 0u32;
     let mut diag_wait_cycles = 0u32;
-    let mut diag_slices = 0u32;
+    let mut diag_guest_cycle_start = unsafe { pdp11_embedded_get_executed_cycles() };
 
     loop {
         let cpu_start = cortex_m::peripheral::DWT::cycle_count();
         let result = run_slice(SLICE_GUEST_CYCLES);
         let cpu_end = cortex_m::peripheral::DWT::cycle_count();
         diag_cpu_cycles = diag_cpu_cycles.wrapping_add(cpu_end.wrapping_sub(cpu_start));
-        diag_slices = diag_slices.saturating_add(1);
         if result != 0 {
             // A SIMH stop reason indicates an unhandled guest trap or CPU stop.
             let message = b"PDP BOOT STOP";
@@ -319,9 +319,12 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
         diag_wait_cycles = diag_wait_cycles.wrapping_add(pace_now.wrapping_sub(foreground_end));
         let window_cycles = pace_now.wrapping_sub(diag_window_start);
         if window_cycles >= 480_000_000 {
-            // Each slice consumes 512 guest cycles on average; the C core
-            // carries instruction-boundary overrun into the following slice.
-            let guest_cycles = u64::from(diag_slices) * u64::from(SLICE_GUEST_CYCLES);
+            // Read the C core's cumulative retired-cycle counter once per
+            // sample window; this remains accurate across instruction overruns
+            // and guest WAIT states.
+            let guest_cycle_end = unsafe { pdp11_embedded_get_executed_cycles() };
+            let guest_cycles = u64::from(guest_cycle_end.wrapping_sub(diag_guest_cycle_start));
+            diag_guest_cycle_start = guest_cycle_end;
             let rate_tenths_mhz = (guest_cycles * 4_800 / u64::from(window_cycles)) as u32;
             let percent = |cycles: u32| -> u32 {
                 (u64::from(cycles) * 100 / u64::from(window_cycles)) as u32
@@ -336,7 +339,6 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
             diag_cpu_cycles = 0;
             diag_foreground_cycles = 0;
             diag_wait_cycles = 0;
-            diag_slices = 0;
         }
     }
 }
