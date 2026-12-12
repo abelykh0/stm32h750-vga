@@ -709,6 +709,7 @@ impl Terminal {
         // Paint the complete keyboard panel before drawing text to prevent
         // shell-background stripes between rows.
         self.fill_block(right_left + 1, TOP + 2, right_width - 2, 12, PANEL_BG);
+        self.fill_block(right_left + 1, TOP + 16, right_width - 2, 7, PANEL_BG);
 
         let column = LEFT + COLS + 8;
         let first_row = TOP + 2;
@@ -730,7 +731,7 @@ impl Terminal {
         }
 
         let status_row = first_row + 14;
-        self.draw_text(status_row, column, b"SERIAL", ACCENT, PANEL_BG);
+        self.draw_text(status_row, column, b"SYSTEM", ACCENT, PANEL_BG);
         self.draw_text(status_row + 1, column, b"BAUD:", TEXT_MUTED, PANEL_BG);
         let mut baud = [b' '; 5];
         let mut value = crate::dvk_qbus::TERMINAL_BAUD_RATE;
@@ -740,7 +741,7 @@ impl Terminal {
         }
         self.draw_text(status_row + 1, column + 6, &baud, GREEN_BRIGHT, PANEL_BG);
 
-        self.draw_text(status_row + 2, column, b"CPU:", TEXT_MUTED, PANEL_BG);
+        self.draw_text(status_row + 3, column, b"CPU:", TEXT_MUTED, PANEL_BG);
         let mhz = crate::dvk_cpu::CPU_FREQUENCY_HZ / 1_000_000;
         let mut digits = [b' '; 3];
         let mut value = mhz;
@@ -748,8 +749,8 @@ impl Terminal {
             digits[index] = b'0' + (value % 10) as u8;
             value /= 10;
         }
-        self.draw_text(status_row + 2, column + 5, &digits, GREEN_BRIGHT, PANEL_BG);
-        self.draw_text(status_row + 2, column + 8, b"MHz", TEXT_MUTED, PANEL_BG);
+        self.draw_text(status_row + 3, column + 5, &digits, GREEN_BRIGHT, PANEL_BG);
+        self.draw_text(status_row + 3, column + 8, b"MHz", TEXT_MUTED, PANEL_BG);
         self.draw_keyboard_layout_indicator();
     }
 
