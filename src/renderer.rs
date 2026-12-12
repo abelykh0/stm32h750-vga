@@ -31,8 +31,6 @@ static DIAG_AVG: [core::sync::atomic::AtomicU32; 5] = [
 ];
 static ASYNC_PREP_START: core::sync::atomic::AtomicU32 =
     core::sync::atomic::AtomicU32::new(0);
-static ASYNC_PREP_CYCLES: core::sync::atomic::AtomicU32 =
-    core::sync::atomic::AtomicU32::new(0);
 static ASYNC_PREP_CALC_CYCLES: core::sync::atomic::AtomicU32 =
     core::sync::atomic::AtomicU32::new(0);
 static ASYNC_PREP_WRITE_CYCLES: core::sync::atomic::AtomicU32 =
@@ -143,10 +141,6 @@ pub fn begin_mdma_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
 
     ASYNC_PREP_CALC_CYCLES.store(calculation_cycles, Ordering::Relaxed);
     ASYNC_PREP_WRITE_CYCLES.store(write_cycles, Ordering::Relaxed);
-    ASYNC_PREP_CYCLES.store(
-        calculation_cycles.wrapping_add(write_cycles),
-        Ordering::Relaxed,
-    );
     ASYNC_DMA2D_DONE.store(0, Ordering::Relaxed);
     ASYNC_MDMA_PHASE.store(0, Ordering::Relaxed);
 
