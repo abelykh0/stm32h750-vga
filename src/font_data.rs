@@ -4,12 +4,11 @@
 //!
 //! Byte mapping: Windows-1251 for all defined printable bytes. The 25 box-drawing
 //! glyphs are:
-//!   0x01..0x06: U+2500, U+2502, U+250C, U+2510, U+2514, U+2518
-//!   0x0E..0x12: U+251C, U+2524, U+252C, U+2534, U+253C
-//!   0x13..0x1D: U+2550, U+2551, U+2554, U+2557, U+255A, U+255D,
-//!               U+2560, U+2563, U+2566, U+2569, U+256C
-//!   0x1E..0x1F: U+256D, U+256E
-//!   0x98:       U+256F
+//!   0x01..0x06: ─ │ ┌ ┐ └ ┘
+//!   0x0E..0x12: ├ ┤ ┬ ┴ ┼
+//!   0x13..0x1D: ═ ║ ╔ ╗ ╚ ╝ ╠ ╣ ╦ ╩ ╬
+//!   0x1E..0x1F: ╭ ╮
+//!   0x98:       ╯
 //! NUL and control bytes 0x07..0x0D render blank; DEL (0x7F) stores the
 //! terminal's private KGD solid-block glyph. Glyphs are pre-expanded to A4:
 //! 144 bytes per glyph, no 1-bpp font table or runtime conversion is retained.
