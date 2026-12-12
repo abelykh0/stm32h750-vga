@@ -196,8 +196,8 @@ fn draw_keyboard_panel() {
     draw_text(TOP + 2, column, b"HOST", GREEN_BRIGHT, PANEL_BG);
     const HOST_KEYS: [&[u8]; 2] = [b"F2", b"F5"];
     const HOST_FUNCTIONS: [&[u8]; 2] = [b"Settings", b"Restart"];
-    draw_string_column(TOP + 4, column, &HOST_KEYS, 0x7DFF, PANEL_BG);
-    draw_string_column(TOP + 4, meaning_column, &HOST_FUNCTIONS, 0xBFFF, PANEL_BG);
+    draw_string_column(TOP + 4, column, &HOST_KEYS, 0xBFFF, PANEL_BG);
+    draw_string_column(TOP + 4, meaning_column, &HOST_FUNCTIONS, 0x7DFF, PANEL_BG);
 
     for col in (right_left + 2)..(right_left + right_width - 1) {
         draw_text(TOP + 7, col, &[HORIZONTAL], ACCENT, PANEL_BG);
