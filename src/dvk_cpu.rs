@@ -179,10 +179,17 @@ fn service_keyboard_input(terminal: &mut crate::dvk_terminal::Terminal) {
             crate::ps2_keyboard::KEY_STOP => {
                 unsafe { pdp11_embedded_request_halt() };
             },
-            // RUS/LAT changes the local keyboard layout (the original
-            // firmware updates its P1 shadow bit); it sends no guest byte.
-            crate::ps2_keyboard::KEY_RUS => terminal.set_keyboard_layout(true),
-            crate::ps2_keyboard::KEY_LAT => terminal.set_keyboard_layout(false),
+            // Keep the host keyboard mapping, local display alphabet, and
+            // guest KOI-7 mode synchronized. The guest receives SO for RUS
+            // and SI for LAT, matching the original DVK keyboard behavior.
+            crate::ps2_keyboard::KEY_RUS => {
+                terminal.set_keyboard_layout(true);
+                queue_console_byte(0x0E);
+            }
+            crate::ps2_keyboard::KEY_LAT => {
+                terminal.set_keyboard_layout(false);
+                queue_console_byte(0x0F);
+            }
             crate::ps2_keyboard::KEY_PS => queue_console_byte(0x0A), // LF, not normalized to CR.
             crate::ps2_keyboard::KEY_C1 => queue_console_byte(0x01), // С1: SOH.
             byte if byte <= 0xFF => {
