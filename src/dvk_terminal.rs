@@ -718,49 +718,6 @@ impl Terminal {
         }
     }
 
-    /// Show one-second CPU pacing diagnostics in the right margin.
-    pub(crate) fn draw_cpu_diagnostics(
-        &self,
-        rate_tenths_mhz: u32,
-        run_percent: u32,
-        foreground_percent: u32,
-        wait_percent: u32,
-    ) {
-        let mut line = [b' '; 36];
-        line[0..4].copy_from_slice(b"ACT ");
-        let rate = rate_tenths_mhz.min(999);
-        line[4] = b'0' + ((rate / 100) % 10) as u8;
-        line[5] = b'0' + ((rate / 10) % 10) as u8;
-        line[6] = b'.';
-        line[7] = b'0' + (rate % 10) as u8;
-        line[9..13].copy_from_slice(b"RUN ");
-        line[18..21].copy_from_slice(b"FG ");
-        line[26..29].copy_from_slice(b"WT ");
-        {
-            let mut put_percent = |offset: usize, value: u32| {
-                let value = value.min(100);
-                line[offset] = b'0' + (value / 100) as u8;
-                line[offset + 1] = b'0' + ((value / 10) % 10) as u8;
-                line[offset + 2] = b'0' + (value % 10) as u8;
-                line[offset + 3] = b'%';
-            };
-            put_percent(13, run_percent);
-            put_percent(21, foreground_percent);
-            put_percent(29, wait_percent);
-        }
-
-        let column = LEFT + COLS + 8;
-        let row = TOP + 3 + 12 + 3;
-        for (offset, byte) in line.into_iter().enumerate() {
-            text::set_cell(
-                row * TEXT_COLUMNS + column + offset,
-                byte,
-                GREEN_BRIGHT,
-                BG,
-            );
-        }
-    }
-
     fn draw_frame(&self) {
         let right = LEFT + COLS + 1;
         let bottom = TOP + ROWS + 1;
