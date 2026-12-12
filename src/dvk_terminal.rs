@@ -178,7 +178,8 @@ impl Terminal {
         // the shell background shows through between text rows.
         self.fill_block(3, TOP + 2, 32, 12, PANEL_BG);
         self.draw_text(TOP + 2, COLUMN, b"STORAGE / KMD", ACCENT, PANEL_BG);
-        self.draw_text(TOP + 3, COLUMN, b"IMAGE            MODE", TEXT_MUTED, PANEL_BG);
+        self.draw_text(TOP + 3, COLUMN, b"IMAGE", TEXT_MUTED, PANEL_BG);
+        self.draw_text(TOP + 3, COLUMN + 25, b"MODE", TEXT_MUTED, PANEL_BG);
 
         for unit in 0..4u8 {
             let row = TOP + 5 + unit as usize * 2;
