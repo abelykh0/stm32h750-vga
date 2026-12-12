@@ -577,8 +577,8 @@ extern int32 calc_ints (int32 nipl, int32 trq);
 extern int32 get_vector (int32 nipl);
 
 #if defined (PDP11_EMBEDDED)
-/* Single-source interrupt bridge. The foreground publishes device events
-   between CPU slices; Qbus register accesses also refresh the live request. */
+/* Single-source interrupt bridge. The foreground publishes device IRQ state
+   between CPU slices; calc_ints applies it at slice entry and on IPL changes. */
 static volatile uint8_t embedded_irq_level;
 static volatile uint16_t embedded_irq_vector;
 extern void pdp11_embedded_interrupt_ack (uint16_t vector);
@@ -595,7 +595,7 @@ void pdp11_embedded_clear_interrupt (void)
     embedded_irq_vector = 0;
 }
 
-/* Other embedded interrupt sources retain their existing slice-entry timing. */
+/* Apply every embedded IRQ through the common IPL-aware interrupt path. */
 int32 calc_ints (int32 nipl, int32 trq)
 {
     if ((embedded_irq_level != 0) &&
