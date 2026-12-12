@@ -8,7 +8,9 @@ use stm32h7xx_hal::{
     gpio::{GpioExt, Speed},
     ltdc as hal_ltdc,
     pac,
+    prelude::*,
     rcc::Ccdr,
+    sdmmc::{SdCard, Sdmmc},
 };
 
 const H_SYNC: u16 = 44;
@@ -59,7 +61,6 @@ static RTC_READY: AtomicU32 = AtomicU32::new(0);
 static LAST_RTC_POLL_CYCLE: AtomicU32 = AtomicU32::new(0);
 const RTC_POLL_INTERVAL_CYCLES: u32 = 48_000_000; // 100 ms at 480 MHz
 
-
 fn configure_timer2() {
     let rcc = unsafe { &*pac::RCC::ptr() };
     rcc.apb1lenr.modify(|_, w| w.tim2en().set_bit());
@@ -101,8 +102,6 @@ fn prepare_framebuffers() -> (u32, u32) {
     (blue as u32, red as u32)
 }
 
-
-
 /// Refill the buffer that the LTDC has just stopped displaying.
 pub fn service_buffer_updates() {
     // Advance the asynchronous DMA2D/MDMA renderer for an active stripe.
@@ -139,6 +138,7 @@ pub fn service_buffer_updates() {
     // Every text row uses the same single-channel MDMA + DMA2D renderer.
     let _ = crate::renderer::begin_mdma_stripe(buffer, stripe_index);
 }
+
 fn reload_immediately(display: &hal_ltdc::Ltdc) {
     display.inner().srcr.write(|w| w.imr().set_bit());
 
@@ -212,16 +212,38 @@ pub fn init(
     gpioc: pac::GPIOC,
     gpiod: pac::GPIOD,
     gpioe: pac::GPIOE,
+    sdmmc_peripheral: pac::SDMMC1,
     ltdc_peripheral: pac::LTDC,
     ccdr: Ccdr,
     rtc_ready: bool,
     nvic: &mut cortex_m::peripheral::NVIC,
-) -> impl stm32h7xx_hal::hal::digital::v2::OutputPin {
+ ) -> (
+    impl stm32h7xx_hal::hal::digital::v2::OutputPin + use<>,
+    Sdmmc<pac::SDMMC1, SdCard>,
+) {
     let gpioa = gpioa.split(ccdr.peripheral.GPIOA);
     let gpiob = gpiob.split(ccdr.peripheral.GPIOB);
     let gpioc = gpioc.split(ccdr.peripheral.GPIOC);
     let gpiod = gpiod.split(ccdr.peripheral.GPIOD);
     let gpioe = gpioe.split(ccdr.peripheral.GPIOE);
+
+    // SDMMC1 four-bit bus pins, matching the known-working files branch.
+    let sd_clk = gpioc.pc12.into_alternate().internal_pull_up(false).speed(Speed::VeryHigh);
+    let sd_cmd = gpiod.pd2.into_alternate().internal_pull_up(true).speed(Speed::VeryHigh);
+    let sd_d0 = gpioc.pc8.into_alternate().internal_pull_up(true).speed(Speed::VeryHigh);
+    let sd_d1 = gpioc.pc9.into_alternate().internal_pull_up(true).speed(Speed::VeryHigh);
+    let sd_d2 = gpioc.pc10.into_alternate().internal_pull_up(true).speed(Speed::VeryHigh);
+    let sd_d3 = gpioc.pc11.into_alternate().internal_pull_up(true).speed(Speed::VeryHigh);
+    // Construct the controller; card initialization follows at the same
+    // startup stage used by the known-working files branch.
+    let mut sdmmc: Sdmmc<_, SdCard> = sdmmc_peripheral.sdmmc(
+        (sd_clk, sd_cmd, sd_d0, sd_d1, sd_d2, sd_d3),
+        ccdr.peripheral.SDMMC1,
+        &ccdr.clocks,
+    );
+    // Initialize the card here, as in the known-working files branch.
+    // Filesystem mounting and all later block I/O remain in foreground context.
+    let _card_init = sdmmc.init(10.MHz());
 
     // PE3 is the board LED
     let led = gpioe.pe3.into_push_pull_output();
@@ -304,9 +326,8 @@ pub fn init(
         cortex_m::peripheral::NVIC::unmask(pac::Interrupt::LTDC);
     }
 
-    led
+    (led, sdmmc)
 }
-
 
 /// Commit the staged framebuffer address at the timer compare.
 #[allow(non_snake_case)]
@@ -370,6 +391,9 @@ fn LTDC() {
         // frame, but the color sequence deliberately does not.
         let total = TOTAL_STRIPES.fetch_add(1, Ordering::Relaxed) + 1;
         let stripe = (total % STRIPE_COUNT as u32) as u16;
+        if stripe == 0 {
+            crate::renderer::on_display_frame();
+        }
         // There are 45 stripes per frame (an odd count), so buffer selection
         // must use global stripe parity across frame boundaries.
         let buffer = if total & 1 == 0 {

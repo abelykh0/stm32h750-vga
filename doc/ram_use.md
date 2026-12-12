@@ -33,18 +33,23 @@ The following objects are explicitly placed in `.axisram`:
 | Object | Source | Calculation | Size |
 |---|---|---:|---:|
 | Two stripe buffers | `src/ltdc.rs` | 2 × 1920 × 24 × 2 bytes | 184,320 B (180 KiB) |
-| Text-cell grid | `src/text.rs` | 160 × 45 × 6 bytes | 43,200 B (42.19 KiB) |
+| Character array | `src/text.rs` | 160 × 45 × 1 byte | 7,200 B (7.03 KiB) |
+| Foreground array | `src/text.rs` | 160 × 45 × 2 bytes | 14,400 B (14.06 KiB) |
+| Background array | `src/text.rs` | 160 × 45 × 2 bytes | 14,400 B (14.06 KiB) |
 | MDMA command images | `src/mdma.rs` | 160 × 18 × 4 bytes | 11,520 B (11.25 KiB) |
 | MDMA linked-list nodes | `src/mdma.rs` | 159 × 10 × 4 bytes | 6,360 B (6.21 KiB) |
-| **Total declared payload** | | | **245,400 B (239.65 KiB)** |
+| **Total declared payload** | | | **238,200 B (232.62 KiB)** |
 
-The text cell is `#[repr(C)]` and contains a `u8` character plus two `u16`
-colors. Its C layout is six bytes because the first color is aligned to a
-two-byte boundary.
+Text storage uses a structure-of-arrays layout: character bytes, foreground
+colors, and background colors occupy three independent contiguous arrays.
+There are 7,200 cells. The stored text and color data therefore use 36,000
+bytes, down from 43,200 bytes for the previous interleaved six-byte cell
+layout. `TextCell` remains only a transient value returned by `cell_at()`;
+it is not the backing storage and contributes no per-cell static allocation.
 
 The AXI SRAM linker region is 512 KiB (524,288 bytes). Subtracting the declared
-payload leaves **278,888 bytes (272.35 KiB)** before any section-alignment
-padding or additional objects later placed in `.axisram`. This is a source-level
+payload leaves **286,088 bytes (279.38 KiB)** before section-alignment padding
+or additional objects later placed in `.axisram`. This is a source-level
 budget, not the final linker-reported free space.
 
 ### Stripe buffer details
@@ -88,7 +93,7 @@ the exact build being flashed.
   AXI SRAM.
 - The `.axisram` section is `NOLOAD`; newly added objects must be explicitly
   initialized before use.
-- Any change to pixel format, stripe dimensions, text-cell layout, glyph
+- Any change to pixel format, stripe dimensions, text-storage arrays, glyph
   representation, or DMA command layout changes this budget. Recalculate
   from the declarations and verify the resulting linker map.
 - A full 1920×1080 RGB565 framebuffer would require 4,147,200 bytes (3.96 MiB),

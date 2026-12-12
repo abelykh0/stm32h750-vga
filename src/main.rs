@@ -6,10 +6,17 @@ mod ltdc;
 mod text;
 mod renderer;
 mod font_data;
-mod demo;
 mod dma2d;
 mod mdma;
 mod rtc;
+mod dvk_cpu_ram;
+mod dvk_cpu;
+mod dvk_cpu_memory;
+mod dvk_kmd;
+mod dvk_qbus;
+mod dvk_disk;
+mod dvk_terminal;
+mod ps2_keyboard;
 #[cfg(feature = "cpu-measurement")]
 mod cpu;
 
@@ -29,7 +36,6 @@ fn main() -> ! {
     core.DCB.enable_trace();
     core.DWT.enable_cycle_counter();
 
-    // Board power, PLLs, and system/peripheral clocks.
     let ccdr = board::init(dp.RCC, dp.PWR, &dp.SYSCFG);
     let rtc_ready = rtc::initialize();
 
@@ -41,11 +47,9 @@ fn main() -> ! {
 
     // Populate the text grid before LTDC starts rendering.
     text::init();
-    demo::init();
-    if rtc_ready {
-        if let Some((hours, minutes, seconds)) = rtc::read_time() {
-            text::set_clock_time(hours, minutes, seconds);
-        }
+    // Solid RGB565 blue test screen: spaces with a blue cell background.
+    for index in 0..(text::TEXT_COLUMNS * text::TEXT_ROWS) {
+        text::set_cell(index, b' ', 0xFFFF, 0x0017);
     }
 
     // Calibrate only when the optional foreground-throughput measurement is enabled.
@@ -53,19 +57,80 @@ fn main() -> ! {
     cpu::calibrate();
 
     // VGA scheduling and text updates remain entirely interrupt-driven.
-    let _led = ltdc::init(
+    let (_led, sdmmc) = ltdc::init(
         dp.GPIOA,
         dp.GPIOB,
         dp.GPIOC,
         dp.GPIOD,
         dp.GPIOE,
+        dp.SDMMC1,
         dp.LTDC,
         ccdr,
         rtc_ready,
         &mut core.NVIC,
     );
 
-    // The default foreground loop is intentionally empty.
+    // PS/2 keyboard uses PB15 (CLK) and PB14 (DATA), matching the files branch.
+    // It is polled in the foreground; no additional interrupt or timer is used.
+    ps2_keyboard::init();
+
+    // Initialize guest RAM and reset the PDP-11 core; skip startup smoke tests.
+    dvk_cpu_ram::initialize();
+    let cpu_ready = dvk_cpu::initialize();
+
+    // Mount the read-only FAT volume.
+    let disk_images = if cpu_ready {
+        dvk_disk::DiskImages::mount(sdmmc).ok()
+    } else {
+        None
+    };
+    // Mount already verifies both configured image lengths and opens both files.
+    let image_valid = disk_images.is_some();
+
+    // Load the KMD bootstrap sector directly; no startup CPU/QBUS/DL11 tests.
+    let boot_loaded = if image_valid {
+        if let Some(images) = disk_images.as_ref() {
+            dvk_cpu::load_boot_sector(images, 0)
+        } else {
+            false
+        }
+    } else {
+        false
+    };
+
+    // Display only startup failures; successful boot is intentionally silent.
+    let status: &[u8] = if !cpu_ready {
+        b"PDP-11 CPU INIT: FAIL"
+    } else if !image_valid {
+        b"PDP KMD IMAGE: FAIL"
+    } else if !boot_loaded {
+        b"PDP BOOT SECTOR: FAIL"
+    } else {
+        b""
+    };
+    for (column, character) in status.iter().copied().enumerate() {
+        text::set_cell(
+            3 * text::TEXT_COLUMNS + column,
+            character,
+            0xF800,
+            0x0017,
+        );
+    }
+
+    // Draw the centered 80x24 DVK terminal and its pseudo-graphic border.
+    // Keep the terminal state alive while the PDP-11 runs.
+    let mut terminal = dvk_terminal::Terminal::new();
+    terminal.draw_disk_status(disk_images.as_ref());
+
+    // Start the guest only after the boot sector has been copied successfully.
+    // The foreground loop executes bounded CPU slices and services KMD requests.
+    #[cfg(not(feature = "cpu-measurement"))]
+    if boot_loaded {
+        if let Some(images) = disk_images.as_ref() {
+            dvk_cpu::run_boot_loop(images, &mut terminal);
+        }
+    }
+
     #[cfg(not(feature = "cpu-measurement"))]
     loop {}
 
@@ -73,3 +138,5 @@ fn main() -> ! {
     #[cfg(feature = "cpu-measurement")]
     cpu::run_benchmark()
 }
+
+
