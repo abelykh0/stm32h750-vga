@@ -746,6 +746,7 @@ impl Terminal {
         put_percent(13, run_percent);
         put_percent(21, foreground_percent);
         put_percent(29, wait_percent);
+        drop(put_percent);
 
         let column = LEFT + COLS + 8;
         let row = TOP + 3 + 12 + 3;
