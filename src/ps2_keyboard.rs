@@ -22,6 +22,7 @@ pub(crate) const KEY_RUS: u16 = 0x10A;
 pub(crate) const KEY_LAT: u16 = 0x10B;
 pub(crate) const KEY_PS: u16 = 0x10C;
 pub(crate) const KEY_C1: u16 = 0x10D;
+pub(crate) const KEY_RESET: u16 = 0x10E;
 const QUEUE_MASK: u8 = QUEUE_CAPACITY - 1;
 
 // APB1 timer clock is 240 MHz (PCLK1=120 MHz, timer clock doubled).
@@ -202,6 +203,7 @@ fn handle_scan_code(code: u8) {
         }
         return;
     }
+    if code == 0x03 { if !released { queue_key(KEY_RESET); } return; } // F5 -> guest reset
     if code == 0x07 { if !released { queue_key(KEY_STOP); } return; } // F12 -> STOP
     if code == 0x09 { if !released { queue_key(KEY_PS); } return; } // F10 -> line feed
     if code == 0x0C { if !released { queue_key(KEY_C1); } return; } // F4 -> С1 (SOH)
