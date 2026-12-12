@@ -2926,10 +2926,10 @@ if ((va & 1) && CPUT (HAS_ODD)) {                       /* odd address? */
     ABORT (TRAP_ODD);
     }
 #if defined (PDP11_EMBEDDED)
-/* The normal DVK configuration runs with MMU disabled. Instruction fetches
-   from the fixed physical RAM can bypass generic SIMH relocation and I/O tests. */
+/* DVK-3 has no MMU; instruction fetches from fixed physical RAM can
+   bypass the generic relocation and I/O tests. */
 pa = va & 0177777;
-if (((MMR0 & MMR0_MME) == 0) && (pa < (int32)PDP11_EMBEDDED_MEMORY_BYTES)) {
+if (pa < (int32)PDP11_EMBEDDED_MEMORY_BYTES) {
     if (BPT_SUMM_RD &&
         (sim_brk_test (va & 0177777, BPT_RDVIR) ||
          sim_brk_test (pa, BPT_RDPHY)))
