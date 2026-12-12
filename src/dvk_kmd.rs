@@ -339,7 +339,6 @@ impl Kmd {
     }
 }
 
-
 /// Convert the KMD's one-based CHS address into a zero-based image LBA.
 fn chs_to_lba(cylinder: u32, head: u32, sector: u32) -> Option<u32> {
     if cylinder >= CYLINDERS || head >= HEADS || !(1..=SECTORS_PER_TRACK).contains(&sector) {
