@@ -293,6 +293,9 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
         // Stage newly received PS/2 characters before the regular TTI poll.
         service_keyboard_input(terminal);
         if GUEST_RESET_PENDING.swap(false, core::sync::atomic::Ordering::AcqRel) {
+            // Reset the guest display and keyboard alphabet before booting again.
+            terminal.reset_for_guest_restart();
+
             // Reset the CPU and Qbus in foreground context, then reload the
             // boot sector so F5 restarts the guest from its disk bootstrap.
             if !initialize() {
