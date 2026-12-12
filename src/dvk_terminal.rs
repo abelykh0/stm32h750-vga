@@ -82,8 +82,10 @@ const DEFAULT_FG: u16 = 0x06C0; // Original bright phosphor green
 const GREEN_DIM: u16 = 0x03C0; // Original dim phosphor green
 const GREEN_NORMAL: u16 = 0x0560; // Original normal phosphor green
 const GREEN_BRIGHT: u16 = 0x06C0; // Original bright phosphor green
-const TEXT_MUTED: u16 = GREEN_DIM; // Keep shell labels in the phosphor palette
-const ACCENT: u16 = GREEN_NORMAL; // Original green for borders and separators
+const TEXT_MUTED: u16 = 0xAD55; // Cool grey-blue shell labels
+const ACCENT: u16 = 0x5DDF; // Teal shell separators and headings
+const STATUS_RO: u16 = 0xFDC0; // Amber: read-only image
+const STATUS_RW: u16 = 0x7FDF; // Green: read-write image
 const BG: u16 = 0x0000;
 const BORDER_FG: u16 = ACCENT;
 const CURSOR_HOLDOFF_FRAMES: u32 = 10; // 10 frames at 60 Hz ~= 167 ms
@@ -189,9 +191,13 @@ impl Terminal {
                 _ => b"MY3: ",
             });
             line[5..23].copy_from_slice(&name_buffer);
-            let mode_start = 25;
-            line[mode_start..mode_start + mode.len()].copy_from_slice(mode);
-            self.draw_text(row, COLUMN, &line, GREEN_DIM, PANEL_BG);
+            self.draw_text(row, COLUMN, &line[..23], GREEN_DIM, PANEL_BG);
+            let mode_color = match mode {
+                b"RO" => STATUS_RO,
+                b"RW" => STATUS_RW,
+                _ => TEXT_MUTED,
+            };
+            self.draw_text(row, COLUMN + 25, mode, mode_color, PANEL_BG);
         }
     }
 
