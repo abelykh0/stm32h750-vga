@@ -308,12 +308,6 @@ impl Terminal {
         self.mode == TerminalMode::Native15Ie
     }
 
-    /// Report the guest-selected display alphabet.
-    #[inline]
-    pub fn is_koi7_russian(&self) -> bool {
-        self.koi7_russian
-    }
-
     /// Report the shared keyboard and display alphabet.
     #[inline]
     pub fn is_keyboard_russian(&self) -> bool {
