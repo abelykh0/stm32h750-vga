@@ -1240,7 +1240,8 @@ while (reason == 0)  {
 
     if (update_MM) {                                    /* if mm not frozen */
         MMR1 = 0;
-        MMR2 = PC;
+        if (CPUT (HAS_MMTR))
+            MMR2 = PC;
         }
     IR = ReadE (PC | isenable);                         /* fetch instruction */
 #if defined (PDP11_EMBEDDED)
