@@ -749,8 +749,8 @@ impl Terminal {
             digits[index] = b'0' + (value % 10) as u8;
             value /= 10;
         }
-        self.draw_text(status_row + 3, column + 5, &digits, GREEN_BRIGHT, PANEL_BG);
-        self.draw_text(status_row + 3, column + 8, b"MHz", TEXT_MUTED, PANEL_BG);
+        self.draw_text(status_row + 3, column + 6, &digits, GREEN_BRIGHT, PANEL_BG);
+        self.draw_text(status_row + 3, column + 10, b"MHz", TEXT_MUTED, PANEL_BG);
         self.draw_keyboard_layout_indicator();
     }
 
