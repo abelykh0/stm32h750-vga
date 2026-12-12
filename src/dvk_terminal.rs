@@ -121,8 +121,10 @@ pub struct Terminal {
     cursor_visible: bool,
     cursor_phase_visible: bool,
     cursor_activity_frame: u32,
-    // KOI-7 SO/SI selects the Russian N1 or Latin N0 output set.
+    // Guest SO/SI controls display encoding; the host keyboard layout is
+    // independent so guest output commands cannot change physical key input.
     koi7_russian: bool,
+    keyboard_russian: bool,
     foreground: u16,
 }
 
@@ -141,6 +143,7 @@ impl Terminal {
             cursor_activity_frame: crate::renderer::display_frame_count()
                 .wrapping_sub(CURSOR_HOLDOFF_FRAMES),
             koi7_russian: false,
+            keyboard_russian: false,
             foreground: DEFAULT_FG,
         };
         terminal.draw_frame();
@@ -308,11 +311,24 @@ impl Terminal {
         self.mode == TerminalMode::Native15Ie
     }
 
-    /// Report the active KOI-7 alphabet selected by received SO/SI bytes.
-    /// The 15IE keyboard uses this same echoed terminal state for input.
+    /// Report the guest-selected display alphabet.
     #[inline]
     pub fn is_koi7_russian(&self) -> bool {
         self.koi7_russian
+    }
+
+    /// Report the local physical-keyboard layout.
+    #[inline]
+    pub fn is_keyboard_russian(&self) -> bool {
+        self.keyboard_russian
+    }
+
+    /// Select the local keyboard layout and synchronize the display alphabet.
+    /// Later guest SO/SI bytes continue to control display encoding independently.
+    pub(crate) fn set_keyboard_layout(&mut self, russian: bool) {
+        self.keyboard_russian = russian;
+        self.koi7_russian = russian;
+        self.draw_keyboard_layout_indicator();
     }
 
     /// Apply ANSI Select Graphic Rendition attributes using three
@@ -683,6 +699,32 @@ impl Terminal {
                 cpu_row * TEXT_COLUMNS + column + offset + suffix_offset,
                 byte,
                 GREEN_NORMAL,
+                BG,
+            );
+        }
+        self.draw_keyboard_layout_indicator();
+    }
+
+    /// Show the host keyboard layout beside the configured guest CPU clock.
+    /// This tracks the physical keyboard, not guest SO/SI display commands.
+    fn draw_keyboard_layout_indicator(&self) {
+        let column = LEFT + COLS + 8;
+        let row = TOP + 3 + 12 + 2;
+        let offset = b"CPU: 8 MHz  ".len();
+        for (i, byte) in b"KBD: ".iter().copied().enumerate() {
+            text::set_cell(
+                row * TEXT_COLUMNS + column + offset + i,
+                byte,
+                GREEN_NORMAL,
+                BG,
+            );
+        }
+        let layout = if self.keyboard_russian { b"RUS" } else { b"LAT" };
+        for (i, byte) in layout.iter().copied().enumerate() {
+            text::set_cell(
+                row * TEXT_COLUMNS + column + offset + 5 + i,
+                byte,
+                GREEN_BRIGHT,
                 BG,
             );
         }
