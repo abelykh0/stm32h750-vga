@@ -959,6 +959,10 @@ return (t_value)PC;
 t_stat sim_instr (void)
 {
 int abortval, i;
+#if defined (PDP11_EMBEDDED)
+/* Accumulate retired cycles locally; publish once when this slice exits. */
+volatile uint32_t embedded_slice_cycles = 0;
+#endif
 volatile int32 trapea;                                  /* used by setjmp */
 InstHistory *hst_ent = NULL;
 
@@ -1250,7 +1254,7 @@ while (reason == 0)  {
         uint32_t instruction_cycles =
             pdp11_embedded_cycle_table[(uint16)IR];
         sim_interval = sim_interval - (int32)instruction_cycles;
-        pdp11_embedded_executed_cycles += instruction_cycles;
+        embedded_slice_cycles += instruction_cycles;
     }
 #else
     sim_interval = sim_interval - 1;
@@ -2729,6 +2733,9 @@ saved_PC = PC & 0177777;
 #if !defined (PDP11_EMBEDDED)
 pcq_r->qptr = pcq_p;                                    /* update pc q ptr */
 set_r_display (rs, cm);
+#endif
+#if defined (PDP11_EMBEDDED)
+pdp11_embedded_executed_cycles += embedded_slice_cycles;
 #endif
 return reason;
 }
