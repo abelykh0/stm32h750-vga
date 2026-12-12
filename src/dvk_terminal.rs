@@ -158,6 +158,7 @@ impl Terminal {
         terminal.draw_panel_frames();
         terminal.clear_and_home();
         terminal.draw_storage_panel(None);
+        terminal.draw_system_panel();
         terminal.draw_keyboard_legend();
         terminal.draw_host_footer();
         terminal.update_cursor_overlay();
@@ -235,18 +236,18 @@ impl Terminal {
         }
     }
 
-    /// Separate the storage, keyboard, and system areas with subtle panel frames.
+    /// Place STORAGE and SYSTEM in the left column; give KEYBOARD the full right column.
     fn draw_panel_frames(&self) {
         const PANEL_FG: u16 = ACCENT;
-        let storage_left = 2;
-        let storage_top = TOP + 1;
-        self.draw_panel_frame(storage_left, storage_top, 34, 14, PANEL_FG);
+        let left = 2;
+        let panel_width = 34;
+        self.draw_panel_frame(left, TOP + 1, panel_width, 14, PANEL_FG);
+        self.draw_panel_frame(left, TOP + 16, panel_width, 14, PANEL_FG);
+        self.draw_text(TOP + 17, left + 3, b"SYSTEM", ACCENT, PANEL_BG);
 
         let right_left = LEFT + COLS + 5;
         let right_width = text::TEXT_COLUMNS - 2 - right_left;
-        self.draw_panel_frame(right_left, TOP + 1, right_width, 14, PANEL_FG);
-        self.draw_panel_frame(right_left, TOP + 16, right_width, 9, PANEL_FG);
-        self.draw_text(TOP + 17, right_left + 3, b"SYSTEM", ACCENT, PANEL_BG);
+        self.draw_panel_frame(right_left, TOP + 1, right_width, 29, PANEL_FG);
     }
 
     /// Draw the host hardware summary in a framed footer below the panels.
@@ -288,8 +289,7 @@ impl Terminal {
         self.draw_text(1, 114, win1251!("КМ1801ВМ2 CPU 8 MHz 56 KB RAM"), TEXT_MUTED, SHELL_BG);
         self.draw_text(40, 2, b"----------------------------------------------------------------", ACCENT, SHELL_BG);
         self.draw_text(40, 2, b"STM32H750  /  LOCAL CONSOLE", TEXT_MUTED, SHELL_BG);
-        self.draw_text(42, 2, b"F2  SETTINGS", ACCENT, SHELL_BG);
-        self.draw_text(42, 25, b"F5  RESET", ACCENT, SHELL_BG);
+        self.draw_text(42, 2, b"BOX  RESET  |  F2  SETTINGS", ACCENT, SHELL_BG);
         self.draw_text(42, 119, b"DVK TERMINAL", TEXT_MUTED, SHELL_BG);
         for row in (TOP + 1)..=(TOP + ROWS) {
             text::set_cell(row * TEXT_COLUMNS + LEFT - 2, b'|', ACCENT, SHELL_BG);
@@ -720,18 +720,26 @@ impl Terminal {
         self.set_cell(self.row, COLS - 1, b' ');
     }
 
-    /// Draw host controls and runtime information in the right-side panel.
+    /// Draw host controls separately from keys sent to the guest.
     fn draw_keyboard_legend(&self) {
         let right_left = LEFT + COLS + 5;
         let right_width = text::TEXT_COLUMNS - 2 - right_left;
-        // Paint the complete keyboard panel before drawing text to prevent
-        // shell-background stripes between rows.
-        self.fill_block(right_left + 1, TOP + 2, right_width - 2, 12, PANEL_BG);
-        self.fill_block(right_left + 1, TOP + 17, right_width - 2, 7, PANEL_BG);
+        self.fill_block(right_left + 1, TOP + 2, right_width - 2, 26, PANEL_BG);
 
-        let column = LEFT + COLS + 8;
-        let first_row = TOP + 1;
-        self.draw_text(first_row, column - 1, b" KEYBOARD  ", ACCENT, SHELL_BG);
+        let column = right_left + 3;
+        self.draw_text(TOP + 1, right_left + 2, b" KEYBOARD ", ACCENT, SHELL_BG);
+
+        // Host controls are physical workstation controls, not PS/2 keys.
+        self.draw_text(TOP + 3, column, b"HOST", GREEN_BRIGHT, PANEL_BG);
+        self.draw_text(TOP + 5, column, win1251!("СБРОС  BOX"), FILE_NAME_FG, PANEL_BG);
+        self.draw_text(TOP + 6, column, b"SETTINGS  F2", FILE_NAME_FG, PANEL_BG);
+
+        // A full-width divider separates host controls from guest key mappings.
+        for col in (right_left + 2)..(right_left + right_width - 1) {
+            self.draw_text(TOP + 8, col, &[HORIZONTAL], ACCENT, PANEL_BG);
+        }
+        self.draw_text(TOP + 9, column, b"GUEST", GREEN_BRIGHT, PANEL_BG);
+
         const LINES: [&[u8]; 12] = [
             win1251!("РУС   Left Win"),
             win1251!("ЛАТ   Menu"),
@@ -740,28 +748,34 @@ impl Terminal {
             win1251!("АР2   Alt"),
             win1251!("ESC   Esc"),
             win1251!("СТОП  F12"),
-            win1251!("СБР   F5"),
-            win1251!("SET   F2"),
             win1251!("ГТ    Tab"),
             win1251!("С1    F4"),
             win1251!("СУ    Ctrl"),
+            win1251!("ПРЕД КАДР  PgUp"),
+            win1251!("СЛЕД КАДР  PgDn"),
         ];
         for (line, bytes) in LINES.iter().enumerate() {
-            self.draw_text(first_row + 2 + line, column, bytes, FILE_NAME_FG, PANEL_BG);
+            self.draw_text(TOP + 11 + line, column, bytes, FILE_NAME_FG, PANEL_BG);
         }
+    }
 
-        let status_row = first_row + 16;
-        self.draw_text(status_row - 1, column - 1, b" SYSTEM  ", ACCENT, SHELL_BG);
-        self.draw_text(status_row + 1, column, b"BAUD:", TEXT_MUTED, PANEL_BG);
+    /// Draw host runtime configuration in the SYSTEM panel below STORAGE.
+    fn draw_system_panel(&self) {
+        const COLUMN: usize = 4;
+        let top = TOP + 16;
+        self.fill_block(3, top + 2, 32, 11, PANEL_BG);
+        self.draw_text(top + 1, COLUMN - 1, b" SYSTEM ", ACCENT, SHELL_BG);
+
+        self.draw_text(top + 3, COLUMN, b"BAUD:", TEXT_MUTED, PANEL_BG);
         let mut baud = [b' '; 5];
         let mut value = crate::dvk_qbus::TERMINAL_BAUD_RATE;
         for index in (0..5).rev() {
             baud[index] = b'0' + (value % 10) as u8;
             value /= 10;
         }
-        self.draw_text(status_row + 1, column + 6, &baud, GREEN_BRIGHT, PANEL_BG);
+        self.draw_text(top + 3, COLUMN + 6, &baud, GREEN_BRIGHT, PANEL_BG);
 
-        self.draw_text(status_row + 3, column, b"CPU:", TEXT_MUTED, PANEL_BG);
+        self.draw_text(top + 5, COLUMN, b"CPU:", TEXT_MUTED, PANEL_BG);
         let mhz = crate::dvk_cpu::CPU_FREQUENCY_HZ / 1_000_000;
         let mut digits = [b' '; 3];
         let mut value = mhz;
@@ -769,15 +783,16 @@ impl Terminal {
             digits[index] = b'0' + (value % 10) as u8;
             value /= 10;
         }
-        self.draw_text(status_row + 3, column + 6, &digits, GREEN_BRIGHT, PANEL_BG);
-        self.draw_text(status_row + 3, column + 10, b"MHz", TEXT_MUTED, PANEL_BG);
+        self.draw_text(top + 5, COLUMN + 6, &digits, GREEN_BRIGHT, PANEL_BG);
+        self.draw_text(top + 5, COLUMN + 10, b"MHz", TEXT_MUTED, PANEL_BG);
+        self.draw_text(top + 7, COLUMN, b"LAYOUT:", TEXT_MUTED, PANEL_BG);
         self.draw_keyboard_layout_indicator();
     }
 
-    /// Show the active keyboard/display alphabet beside the configured CPU clock.
+    /// Show the active keyboard/display alphabet in the SYSTEM panel.
     fn draw_keyboard_layout_indicator(&self) {
-        let column = LEFT + COLS + 8;
-        let row = TOP + 3 + 19;
+        let column = 4 + 8;
+        let row = TOP + 16 + 7;
         self.draw_text(row, column, b"LAYOUT:", TEXT_MUTED, PANEL_BG);
         let layout = if self.koi7_russian { win1251!("РУС") } else { win1251!("ЛАТ") };
         self.draw_text(row, column + 8, layout, GREEN_BRIGHT, PANEL_BG);
