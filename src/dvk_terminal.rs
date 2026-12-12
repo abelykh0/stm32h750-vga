@@ -178,11 +178,11 @@ impl Terminal {
         // the shell background shows through between text rows.
         self.fill_block(3, TOP + 2, 32, 12, PANEL_BG);
         self.draw_text(TOP + 2, COLUMN, b"STORAGE / KMD", ACCENT, PANEL_BG);
-        self.draw_text(TOP + 3, COLUMN, b"IMAGE", TEXT_MUTED, PANEL_BG);
-        self.draw_text(TOP + 3, COLUMN + 25, b"MODE", TEXT_MUTED, PANEL_BG);
+        self.draw_text(TOP + 4, COLUMN, b"IMAGE", TEXT_MUTED, PANEL_BG);
+        self.draw_text(TOP + 4, COLUMN + 25, b"MODE", TEXT_MUTED, PANEL_BG);
 
         for unit in 0..4u8 {
-            let row = TOP + 5 + unit as usize * 2;
+            let row = TOP + 6 + unit as usize * 2;
             let mut name_buffer = [b' '; 18];
             let mut mode: &[u8] = b"EMPTY";
             if let Some((name, read_only)) = images.and_then(|disk| disk.image_status(unit)) {
@@ -732,16 +732,16 @@ impl Terminal {
 
         let status_row = first_row + 14;
         self.draw_text(status_row, column, b"SYSTEM", ACCENT, PANEL_BG);
-        self.draw_text(status_row + 1, column, b"BAUD:", TEXT_MUTED, PANEL_BG);
+        self.draw_text(status_row + 2, column, b"BAUD:", TEXT_MUTED, PANEL_BG);
         let mut baud = [b' '; 5];
         let mut value = crate::dvk_qbus::TERMINAL_BAUD_RATE;
         for index in (0..5).rev() {
             baud[index] = b'0' + (value % 10) as u8;
             value /= 10;
         }
-        self.draw_text(status_row + 1, column + 6, &baud, GREEN_BRIGHT, PANEL_BG);
+        self.draw_text(status_row + 2, column + 6, &baud, GREEN_BRIGHT, PANEL_BG);
 
-        self.draw_text(status_row + 3, column, b"CPU:", TEXT_MUTED, PANEL_BG);
+        self.draw_text(status_row + 4, column, b"CPU:", TEXT_MUTED, PANEL_BG);
         let mhz = crate::dvk_cpu::CPU_FREQUENCY_HZ / 1_000_000;
         let mut digits = [b' '; 3];
         let mut value = mhz;
@@ -749,15 +749,15 @@ impl Terminal {
             digits[index] = b'0' + (value % 10) as u8;
             value /= 10;
         }
-        self.draw_text(status_row + 3, column + 6, &digits, GREEN_BRIGHT, PANEL_BG);
-        self.draw_text(status_row + 3, column + 10, b"MHz", TEXT_MUTED, PANEL_BG);
+        self.draw_text(status_row + 4, column + 6, &digits, GREEN_BRIGHT, PANEL_BG);
+        self.draw_text(status_row + 4, column + 10, b"MHz", TEXT_MUTED, PANEL_BG);
         self.draw_keyboard_layout_indicator();
     }
 
     /// Show the active keyboard/display alphabet beside the configured CPU clock.
     fn draw_keyboard_layout_indicator(&self) {
         let column = LEFT + COLS + 8;
-        let row = TOP + 3 + 18;
+        let row = TOP + 3 + 19;
         self.draw_text(row, column, b"LAYOUT:", TEXT_MUTED, PANEL_BG);
         let layout = if self.koi7_russian { win1251!("РУС") } else { win1251!("ЛАТ") };
         self.draw_text(row, column + 8, layout, GREEN_BRIGHT, PANEL_BG);
