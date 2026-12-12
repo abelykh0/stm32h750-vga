@@ -711,7 +711,7 @@ impl Terminal {
         let column = LEFT + COLS + 8;
         let row = TOP + 3 + 12 + 2;
         let offset = b"CPU: 8 MHz  ".len();
-        for (i, byte) in b"KBD: ".iter().copied().enumerate() {
+        for (i, byte) in win1251!("КЛАВ: ").iter().copied().enumerate() {
             text::set_cell(
                 row * TEXT_COLUMNS + column + offset + i,
                 byte,
@@ -719,7 +719,7 @@ impl Terminal {
                 BG,
             );
         }
-        let layout = if self.keyboard_russian { b"RUS" } else { b"LAT" };
+        let layout = if self.keyboard_russian { win1251!("РУС") } else { win1251!("ЛАТ") };
         for (i, byte) in layout.iter().copied().enumerate() {
             text::set_cell(
                 row * TEXT_COLUMNS + column + offset + 5 + i,
