@@ -332,6 +332,12 @@ int32 saved_sim_interval;                               /* saved at inst start *
 int32 sim_interval = 0;                                 /* bounded CPU slice */
 volatile int32 pdp11_embedded_abort_reason = 0;
 volatile int32 pdp11_embedded_halt_pending = 0;
+static uint32_t pdp11_embedded_executed_cycles = 0;
+
+uint32_t pdp11_embedded_get_executed_cycles (void)
+{
+    return pdp11_embedded_executed_cycles;
+}
 #endif
 t_stat reason;                                          /* stop reason */
 
@@ -1237,7 +1243,11 @@ while (reason == 0)  {
         }
     IR = ReadE (PC | isenable);                         /* fetch instruction */
 #if defined (PDP11_EMBEDDED)
-    sim_interval = sim_interval - pdp11_embedded_instruction_cycles (IR);
+    {
+        int32 instruction_cycles = pdp11_embedded_instruction_cycles (IR);
+        sim_interval = sim_interval - instruction_cycles;
+        pdp11_embedded_executed_cycles += (uint32_t) instruction_cycles;
+    }
 #else
     sim_interval = sim_interval - 1;
 #endif
