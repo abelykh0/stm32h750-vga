@@ -10,18 +10,10 @@ const COLS: usize = 80;
 const ROWS: usize = 24;
 const LEFT: usize = (text::TEXT_COLUMNS - (COLS + 2)) / 2;
 const TOP: usize = (text::TEXT_ROWS - (ROWS + 2)) / 2;
-const SHELL_BG: u16 = 0x0862; // Deep blue-charcoal
-const OUTER_BG: u16 = 0x0017; // Blue perimeter, matching the clock field
-const PANEL_BG: u16 = 0x10A3; // Slightly raised panel surface
 const DEFAULT_FG: u16 = 0x06C0; // Original bright phosphor green
 const GREEN_DIM: u16 = 0x03C0; // Original dim phosphor green
 const GREEN_NORMAL: u16 = 0x0560; // Original normal phosphor green
 const GREEN_BRIGHT: u16 = 0x06C0; // Original bright phosphor green
-const TEXT_MUTED: u16 = 0xAD55; // Cool grey-blue shell labels
-const FILE_NAME_FG: u16 = 0xBFFF; // Pale cool cyan for disk image names
-const ACCENT: u16 = 0x5DDF; // Teal shell separators and headings
-const STATUS_RO: u16 = 0xFDC0; // Amber: read-only image
-const STATUS_RW: u16 = 0x7FDF; // Green: read-write image
 const BG: u16 = 0x0000;
 const CURSOR_HOLDOFF_FRAMES: u32 = 10; // 10 frames at 60 Hz ~= 167 ms
 const CURSOR_PHASE_FRAMES: u32 = 10; // 10 visible + 10 hidden frames ~= 333 ms per cycle
@@ -206,7 +198,9 @@ impl Terminal {
     }
 
     /// Select the active alphabet for both keyboard input and display output.
-    pub(crate) fn set_keyboard_layout(&mut self, russian: bool) {\n        self.koi7_russian = russian;\n    }
+    pub(crate) fn set_keyboard_layout(&mut self, russian: bool) {
+        self.koi7_russian = russian;
+    }
 
     /// Apply ANSI Select Graphic Rendition attributes using three
     /// phosphor-green intensity levels.
