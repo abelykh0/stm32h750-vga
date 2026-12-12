@@ -282,7 +282,7 @@ fn draw_host_footer() {
 }
 
 fn draw_header() {
-    draw_text(1, 2, win1251!("ДВК-3  /  PDP-11 WORKSTATION"), TEXT_MUTED, SHELL_BG);
+    draw_text(1, (text::TEXT_COLUMNS - windows1251_len("ДВК-3  /  PDP-11 WORKSTATION")) / 2, win1251!("ДВК-3  /  PDP-11 WORKSTATION"), TEXT_MUTED, SHELL_BG);
     draw_text(42, 119, b"DVK TERMINAL", TEXT_MUTED, SHELL_BG);
     for row in (TOP + 1)..=(TOP + ROWS) {
         text::set_cell(row * TEXT_COLUMNS + LEFT - 2, b'|', ACCENT, SHELL_BG);
