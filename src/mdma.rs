@@ -15,8 +15,8 @@ const NODE_WORDS: usize = 10;
 const MDMA_TCR_HARDWARE: u32 =
     (0b01 << 28)
     | (1 << 25) // PKE: unpack 64-bit source words into 32-bit DMA2D register writes
-    | (71 << 18) // TLEN: 72-byte buffer transfers (nine 64-bit source words)
-    | (3 << 12) // SBURST: 8-beat source bursts (64 bytes)
+    | (55 << 18) // TLEN: 56-byte buffer transfers (seven 64-bit source words)
+    | (2 << 12) // SBURST: 4-beat source bursts (32 bytes)
     | (0b10 << 10) // DINCOS: 32-bit destination register stride
     | (0b11 << 8) // SINCOS: 64-bit source stride
     | (0b10 << 6) // DSIZE: 32-bit DMA2D register writes
@@ -33,10 +33,10 @@ struct LinkNode([u32; NODE_WORDS]);
 
 const EMPTY_NODE: LinkNode = LinkNode([0; NODE_WORDS]);
 
-#[unsafe(link_section = ".sram2")]
+#[unsafe(link_section = ".axisram")]
 static mut COMMANDS: CommandBuffer = CommandBuffer([[0; COMMAND_WORDS]; GLYPHS_PER_STRIPE]);
 
-#[unsafe(link_section = ".sram2")]
+#[unsafe(link_section = ".axisram")]
 static mut NODES: [LinkNode; GLYPHS_PER_STRIPE - 1] =
     [EMPTY_NODE; GLYPHS_PER_STRIPE - 1];
 
@@ -61,9 +61,9 @@ fn write_transfer_configuration() {
             .pke()
             .set_bit()
             .tlen()
-            .bits(71)
+            .bits(55)
             .sburst()
-            .bits(3)
+            .bits(2)
             .dincos()
             .bits(0b10)
             .sincos()
@@ -94,26 +94,37 @@ pub(crate) struct GlyphCommand {
 /// The command buffer is never exposed to callers. Checking the channel once
 /// before the batch avoids per-glyph register reads while preventing updates
 /// to a command list that MDMA is currently consuming.
-pub(crate) fn prepare_glyphs<F>(mut glyph: F) -> bool
+pub(crate) fn prepare_glyphs<F>(mut glyph: F) -> Option<(u32, u32)>
 where
     F: FnMut(usize) -> GlyphCommand,
 {
     if channel().cr.read().en().bit_is_set() {
-        return false;
+        return None;
     }
 
+    let mut calculation_cycles = 0u32;
+    let mut write_cycles = 0u32;
     let commands = unsafe { core::ptr::addr_of_mut!(COMMANDS.0).cast::<u32>() };
     for index in 0..GLYPHS_PER_STRIPE {
+        let calculation_start = cortex_m::peripheral::DWT::cycle_count();
         let values = glyph(index);
+        calculation_cycles = calculation_cycles.wrapping_add(
+            cortex_m::peripheral::DWT::cycle_count().wrapping_sub(calculation_start),
+        );
+
         let command = commands.wrapping_add(index * COMMAND_WORDS);
+        let write_start = cortex_m::peripheral::DWT::cycle_count();
         unsafe {
             command.add(2).write(values.destination as u32); // OMAR
             command.add(7).write(values.background_rgb888); // BGCOLR
             command.add(9).write(values.foreground_rgb888); // FGCOLR
             command.add(14).write(values.source as u32); // FGMAR
         }
+        write_cycles = write_cycles.wrapping_add(
+            cortex_m::peripheral::DWT::cycle_count().wrapping_sub(write_start),
+        );
     }
-    true
+    Some((calculation_cycles, write_cycles))
 }
 
 /// Build the fixed MDMA linked-list nodes once during startup.
@@ -121,12 +132,6 @@ where
 /// Node addresses and transfer settings do not change between stripes; only
 /// the per-glyph DMA2D command images are refreshed by the renderer.
 pub(crate) fn init() {
-    // SRAM2 is in the D2 domain and has an independent clock gate.
-    // Enable it before touching the command buffers or linked-list nodes.
-    let rcc = unsafe { &*pac::RCC::ptr() };
-    rcc.ahb2enr.modify(|_, w| w.sram2en().set_bit());
-    let _ = rcc.ahb2enr.read();
-
     let commands = unsafe { core::ptr::addr_of_mut!(COMMANDS.0).cast::<u32>() };
     let nodes = core::ptr::addr_of_mut!(NODES).cast::<LinkNode>();
 
@@ -164,7 +169,7 @@ pub(crate) fn init() {
         unsafe { copy_nonoverlapping(words.as_ptr(), (*node).0.as_mut_ptr(), NODE_WORDS) };
     }
 
-    // Ensure the linked-list contents reach SRAM2 before the first transfer.
+    // Ensure the linked-list contents reach AXI SRAM before the first transfer.
     cortex_m::asm::dsb();
 }
 
