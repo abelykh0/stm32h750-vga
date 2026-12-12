@@ -89,10 +89,10 @@ const CURSOR_PHASE_FRAMES: u32 = 10; // 10 visible + 10 hidden frames ~= 333 ms 
 // The font's private box-drawing slots: horizontal, vertical, and four corners.
 const HORIZONTAL: u8 = 0x01;
 const VERTICAL: u8 = 0x02;
-const TOP_LEFT: u8 = 0x03;
-const TOP_RIGHT: u8 = 0x04;
-const BOTTOM_LEFT: u8 = 0x05;
-const BOTTOM_RIGHT: u8 = 0x06;
+const TOP_LEFT: u8 = 0x1E;
+const TOP_RIGHT: u8 = 0x1F;
+const BOTTOM_LEFT: u8 = 0x07;
+const BOTTOM_RIGHT: u8 = 0x08;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum TerminalMode {
