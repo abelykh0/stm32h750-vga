@@ -212,10 +212,10 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
 ) -> ! {
     let mut memory = crate::dvk_cpu_memory::CpuPhysicalMemory;
 
-    // A 2048-cycle slice is 256 us at the 8 MHz guest clock. This amortizes
-    // SIMH/foreground boundary overhead while keeping device-service latency
-    // bounded well below one millisecond.
-    const SLICE_GUEST_CYCLES: u32 = 2048;
+    // A 4096-cycle slice is 512 us at the 8 MHz guest clock. This further
+    // amortizes SIMH/foreground boundary overhead while keeping device-service
+    // latency below one millisecond.
+    const SLICE_GUEST_CYCLES: u32 = 4096;
     // Convert guest CPU cycles to DWT cycles using the configured CPU clock.
     const DWT_CYCLES_PER_GUEST_CYCLE: u32 = 480_000_000 / CPU_FREQUENCY_HZ;
     const CPU_SLICE_DWT_CYCLES: u32 =
