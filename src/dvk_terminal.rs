@@ -508,7 +508,7 @@ impl Terminal {
 
     #[inline]
     fn set_frame_cell(&self, row: usize, col: usize, character: u8) {
-        text::set_cell(row * TEXT_COLUMNS + col, character, 0x5DDF, 0x0000);
+        text::set_cell(row * TEXT_COLUMNS + col, character, 0x5DDF, 0x0862);
     }
     fn clear_and_home(&mut self) {
         for row in 0..ROWS {
