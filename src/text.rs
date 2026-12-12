@@ -73,7 +73,7 @@ pub fn set_cpu_free_percent(percent: u8) {
     }
 }
 
-/// Update the eight-character HH:MM:SS field in row two.
+/// Update the eight-character HH:MM:SS clock in the upper-right header.
 pub fn set_clock_time(hours: u8, minutes: u8, seconds: u8) {
     let time = [
         b'0' + hours / 10,
@@ -90,10 +90,10 @@ pub fn set_clock_time(hours: u8, minutes: u8, seconds: u8) {
     let foregrounds = unsafe { &mut *core::ptr::addr_of_mut!(FOREGROUNDS) };
     let backgrounds = unsafe { &mut *core::ptr::addr_of_mut!(BACKGROUNDS) };
     for (offset, character) in time.into_iter().enumerate() {
-        let index = 2 * TEXT_COLUMNS + 8 + offset;
+        let index = 1 * TEXT_COLUMNS + 148 + offset;
         characters[index] = character;
-        foregrounds[index] = 0xFFFF;
-        backgrounds[index] = 0x0017;
+        foregrounds[index] = 0xAD55;
+        backgrounds[index] = 0x0862;
     }
 }
 
