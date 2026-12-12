@@ -258,6 +258,57 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
     let mut next_cpu_deadline = start_cycles;
     let mut next_clock_tick = start_cycles.wrapping_add(CLOCK_PERIOD_CYCLES);
     let mut next_tti_poll = start_cycles.wrapping_add(TTI_POLL_PERIOD_CYCLES);
+
+    loop {
+        let result = run_slice(SLICE_GUEST_CYCLES);
+        let now = cortex_m::peripheral::DWT::cycle_count();
+        if result != 0 {
+            // A SIMH stop reason indicates an unhandled guest trap or CPU stop.
+            let message = b"PDP BOOT STOP";
+            for (column, character) in message.iter().copied().enumerate() {
+                crate::text::set_cell(
+                    3 * crate::text::TEXT_COLUMNS + column,
+                    character,
+                    0xF800,
+                    0x001F,
+                );
+            }
+            loop {
+                core::hint::spin_loop();
+            }
+        }
+
+        if crate::dvk_qbus::take_clock_restart() {
+            next_clock_tick = now.wrapping_add(CLOCK_PERIOD_CYCLES);
+        }
+        if now.wrapping_sub(next_clock_tick) as i32 >= 0 {
+            crate::dvk_qbus::clock_tick();
+            next_clock_tick = next_clock_tick.wrapping_add(CLOCK_PERIOD_CYCLES);
+            // Do not emit a burst of catch-up clock interrupts after a long
+            // foreground stall; the original clock service schedules one next event.
+            if now.wrapping_sub(next_clock_tick) as i32 >= 0 {
+                next_clock_tick = now.wrapping_add(CLOCK_PERIOD_CYCLES);
+            }
+        }
+        // Stage newly received PS/2 characters before the regular TTI poll.
+        service_keyboard_input(terminal);
+        // A guest RBUF read reschedules the next service interval; it does not
+        // trigger an immediate poll. This matches SIMH's delayed activation.
+        if crate::dvk_qbus::take_tti_poll_reschedule() {
+            // SIMH's RBUF read activates TTI after one serial character time;
+            // tti_svc then restores its regular 50-Hz poll cadence.
+            next_tti_poll = now.wrapping_add(TTI_RBUF_REPOLL_CYCLES);
+        } else if now.wrapping_sub(next_tti_poll) as i32 >= 0 {
+            crate::dvk_qbus::poll_console_input(now);
+            next_tti_poll = next_tti_poll.wrapping_add(TTI_POLL_PERIOD_CYCLES);
+            if now.wrapping_sub(next_tti_poll) as i32 >= 0 {
+                next_tti_poll = now.wrapping_add(TTI_POLL_PERIOD_CYCLES);
+            }
+        }
+        crate::dvk_qbus::service_foreground(&mut memory, disks);
+        crate::dvk_qbus::drain_console_output(terminal, cortex_m::peripheral::DWT::cycle_count());
+        terminal.poll();
+
         // SAFETY: these scalar-only calls update the embedded CPU's
         // interrupt latch from the single foreground execution context.
         unsafe {
