@@ -1,9 +1,8 @@
 //! Unit tests for the Qbus implementation.
 
-#[cfg(test)]
-mod tests {
+
     use super::{
-        clock_tick, iopageW, pending_interrupt, reset_devices, take_clock_restart,
+        clock_tick, iopageW, pending_interrupt, reset_devices, take_clock_restart, CONSOLE_QUEUE_MASK,
         Qbus, ACCESS_READ, ACCESS_WRITE, ACCESS_WRITE_BYTE, CLOCK_PRIORITY, CLOCK_VECTOR,
         KW11L_CSR, KW11L_DONE, KW11L_IE,
         DL11_RBUF, DL11_RCSR, DL11_RCSR_DONE, DL11_RCSR_IE,
@@ -223,4 +222,4 @@ mod tests {
         assert!(bus.write(DVK2_KMD_BASE + 3, 0x00ab, ACCESS_WRITE_BYTE));
         assert_eq!(bus.read(DVK2_KMD_BASE + 2, ACCESS_READ), Some(0x00ab));
     }
-}
+
