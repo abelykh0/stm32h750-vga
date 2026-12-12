@@ -244,8 +244,8 @@ impl Terminal {
         let right_left = LEFT + COLS + 5;
         let right_width = text::TEXT_COLUMNS - 2 - right_left;
         self.draw_panel_frame(right_left, TOP + 1, right_width, 14, PANEL_FG);
-        self.draw_panel_frame(right_left, TOP + 15, right_width, 9, PANEL_FG);
-        self.draw_text(TOP + 16, right_left + 3, b"SYSTEM", ACCENT, PANEL_BG);
+        self.draw_panel_frame(right_left, TOP + 16, right_width, 9, PANEL_FG);
+        self.draw_text(TOP + 17, right_left + 3, b"SYSTEM", ACCENT, PANEL_BG);
     }
 
     /// Draw a rectangular panel outline using the terminal's box-drawing glyphs.
@@ -709,10 +709,10 @@ impl Terminal {
         // Paint the complete keyboard panel before drawing text to prevent
         // shell-background stripes between rows.
         self.fill_block(right_left + 1, TOP + 2, right_width - 2, 12, PANEL_BG);
-        self.fill_block(right_left + 1, TOP + 16, right_width - 2, 7, PANEL_BG);
+        self.fill_block(right_left + 1, TOP + 17, right_width - 2, 7, PANEL_BG);
 
         let column = LEFT + COLS + 8;
-        let first_row = TOP + 2;
+        let first_row = TOP + 1;
         self.draw_text(first_row, column, b"KEYBOARD", ACCENT, PANEL_BG);
         const LINES: [&[u8]; 10] = [
             win1251!("РУС   Left Win"),
@@ -730,7 +730,7 @@ impl Terminal {
             self.draw_text(first_row + 2 + line, column, bytes, FILE_NAME_FG, PANEL_BG);
         }
 
-        let status_row = first_row + 14;
+        let status_row = first_row + 16;
         self.draw_text(status_row, column, b"SYSTEM", ACCENT, PANEL_BG);
         self.draw_text(status_row + 2, column, b"BAUD:", TEXT_MUTED, PANEL_BG);
         let mut baud = [b' '; 5];
@@ -757,7 +757,7 @@ impl Terminal {
     /// Show the active keyboard/display alphabet beside the configured CPU clock.
     fn draw_keyboard_layout_indicator(&self) {
         let column = LEFT + COLS + 8;
-        let row = TOP + 3 + 19;
+        let row = TOP + 3 + 20;
         self.draw_text(row, column, b"LAYOUT:", TEXT_MUTED, PANEL_BG);
         let layout = if self.koi7_russian { win1251!("РУС") } else { win1251!("ЛАТ") };
         self.draw_text(row, column + 8, layout, GREEN_BRIGHT, PANEL_BG);
