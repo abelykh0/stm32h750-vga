@@ -2,30 +2,6 @@
 
 use crate::{font_data::GLYPHS_A4, text::{self, CELL_HEIGHT, CELL_WIDTH, TEXT_COLUMNS, TEXT_ROWS}};
 
-// A4 glyph for the КГД ROM solid block: 8 pixels wide by 20 physical
-// rows (10 logical rows doubled vertically), with a 2-pixel margin on
-// every side of the 12x24 cell. Uses DEL (0x7F), outside the printable CP1251 character set.
-const fn make_solid_block_glyph() -> [u8; 144] {
-    let mut glyph = [0u8; 144];
-    let mut y = 2usize;
-    while y < 22 {
-        let mut x = 2usize;
-        while x < 10 {
-            let index = y * 6 + x / 2;
-            if x & 1 == 0 {
-                glyph[index] |= 0xF0;
-            } else {
-                glyph[index] |= 0x0F;
-            }
-            x += 1;
-        }
-        y += 1;
-    }
-    glyph
-}
-
-static SOLID_BLOCK_GLYPH: [u8; 144] = make_solid_block_glyph();
-
 static ASYNC_STRIPE_ACTIVE: core::sync::atomic::AtomicU32 =
     core::sync::atomic::AtomicU32::new(0);
 static ASYNC_STRIPE_START_CYCLE: core::sync::atomic::AtomicU32 =
@@ -97,11 +73,7 @@ pub fn begin_mdma_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
     if !crate::mdma::prepare_glyphs(|column| {
         let cell = text::cell_at(row * TEXT_COLUMNS + column);
         crate::mdma::GlyphCommand {
-            source: if cell.character == 0x7F {
-                SOLID_BLOCK_GLYPH.as_ptr()
-            } else {
-                GLYPHS_A4[cell.character as usize].as_ptr()
-            },
+            source: GLYPHS_A4[cell.character as usize].as_ptr(),
             destination: buffer.wrapping_add(column * CELL_WIDTH),
             foreground_rgb888: crate::dma2d::rgb565_to_rgb888(cell.foreground),
             background_rgb888: crate::dma2d::rgb565_to_rgb888(cell.background),
