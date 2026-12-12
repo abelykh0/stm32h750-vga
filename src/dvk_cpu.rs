@@ -258,6 +258,7 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
     let mut next_cpu_deadline = start_cycles;
     let mut next_clock_tick = start_cycles.wrapping_add(CLOCK_PERIOD_CYCLES);
     let mut next_tti_poll = start_cycles.wrapping_add(TTI_POLL_PERIOD_CYCLES);
+    let mut next_renderer_diag = start_cycles.wrapping_add(480_000_000);
 
     loop {
         let result = run_slice(SLICE_GUEST_CYCLES);
@@ -330,6 +331,15 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
         crate::dvk_qbus::drain_console_output(terminal, cortex_m::peripheral::DWT::cycle_count());
         crate::dvk_shell::set_keyboard_layout(terminal.is_keyboard_russian());
         terminal.poll();
+
+        // Refresh renderer timing averages once per second. This stays in the
+        // foreground; the raster/MDMA interrupt paths only update counters.
+        let diag_now = cortex_m::peripheral::DWT::cycle_count();
+        if diag_now.wrapping_sub(next_renderer_diag) as i32 >= 0 {
+            let timings = crate::renderer::take_diagnostics_us();
+            crate::dvk_shell::set_renderer_diagnostics(timings);
+            next_renderer_diag = diag_now.wrapping_add(480_000_000);
+        }
 
         // SAFETY: these scalar-only calls update the embedded CPU's
         // interrupt latch from the single foreground execution context.
