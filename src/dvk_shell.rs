@@ -289,7 +289,6 @@ fn draw_header() {
     draw_text(1, 114, win1251!("КМ1801ВМ2 CPU 8 MHz 56 KB RAM"), TEXT_MUTED, SHELL_BG);
     draw_text(40, 2, b"----------------------------------------------------------------", ACCENT, SHELL_BG);
     draw_text(40, 2, b"STM32H750  /  LOCAL CONSOLE", TEXT_MUTED, SHELL_BG);
-    draw_text(42, 2, b"BOX  RESET  |  F2  SETTINGS", ACCENT, SHELL_BG);
     draw_text(42, 119, b"DVK TERMINAL", TEXT_MUTED, SHELL_BG);
     for row in (TOP + 1)..=(TOP + ROWS) {
         text::set_cell(row * TEXT_COLUMNS + LEFT - 2, b'|', ACCENT, SHELL_BG);
