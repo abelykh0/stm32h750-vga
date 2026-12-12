@@ -13,6 +13,7 @@ const SHELL_BG: u16 = 0x0862;
 const OUTER_BG: u16 = 0x0017;
 const PANEL_BG: u16 = 0x10A3;
 const GREEN_BRIGHT: u16 = 0x06C0;
+const INFO_AMBER: u16 = 0xFBE0;
 const TEXT_MUTED: u16 = 0xAD55;
 const FILE_NAME_FG: u16 = 0xBFFF;
 const ACCENT: u16 = 0x5DDF;
@@ -106,7 +107,7 @@ pub(crate) fn draw(images: Option<&crate::dvk_disk::DiskImages>) {
 pub(crate) fn set_keyboard_layout(russian: bool) {
     let row = TOP + 14 + 7;
     let layout = if russian { win1251!("РУС") } else { win1251!("ЛАТ") };
-    draw_text(row, 12, layout, GREEN_BRIGHT, PANEL_BG);
+    draw_text(row, 12, layout, INFO_AMBER, PANEL_BG);
 }
 
 fn draw_storage_panel(images: Option<&crate::dvk_disk::DiskImages>) {
@@ -159,7 +160,7 @@ fn draw_system_panel(russian: bool) {
         baud[index] = b'0' + (value % 10) as u8;
         value /= 10;
     }
-    draw_text(top + 3, COLUMN + 8, &baud, GREEN_BRIGHT, PANEL_BG);
+    draw_text(top + 3, COLUMN + 8, &baud, INFO_AMBER, PANEL_BG);
 
     draw_text(top + 5, COLUMN, b"CPU:", TEXT_MUTED, PANEL_BG);
     let mhz = crate::dvk_cpu::CPU_FREQUENCY_HZ / 1_000_000;
@@ -169,7 +170,7 @@ fn draw_system_panel(russian: bool) {
         digits[index] = b'0' + (value % 10) as u8;
         value /= 10;
     }
-    draw_text(top + 5, COLUMN + 8, &digits, GREEN_BRIGHT, PANEL_BG);
+    draw_text(top + 5, COLUMN + 8, &digits, INFO_AMBER, PANEL_BG);
     draw_text(top + 5, COLUMN + 12, b"MHz", TEXT_MUTED, PANEL_BG);
     draw_text(top + 7, COLUMN, b"LAYOUT:", TEXT_MUTED, PANEL_BG);
     set_keyboard_layout(russian);
@@ -183,7 +184,7 @@ fn draw_keyboard_panel() {
     let column = right_left + 3;
     let meaning_column = right_left + 17;
     draw_text(TOP, right_left + 2, b" KEYBOARD ", ACCENT, SHELL_BG);
-    draw_text(TOP + 2, column, b"HOST", GREEN_BRIGHT, PANEL_BG);
+    draw_text(TOP + 2, column, b"HOST", INFO_AMBER, PANEL_BG);
     const HOST_KEYS: [&[u8]; 2] = [b"F2", b"F5"];
     const HOST_FUNCTIONS: [&[u8]; 2] = [b"Settings", b"Restart"];
     draw_string_column(TOP + 4, column, &HOST_KEYS, 0xBFFF, PANEL_BG);
@@ -192,7 +193,7 @@ fn draw_keyboard_panel() {
     for col in (right_left + 2)..(right_left + right_width - 1) {
         draw_text(TOP + 7, col, &[HORIZONTAL], ACCENT, PANEL_BG);
     }
-    draw_text(TOP + 9, column, b"GUEST", GREEN_BRIGHT, PANEL_BG);
+    draw_text(TOP + 9, column, b"GUEST", INFO_AMBER, PANEL_BG);
     const KEYS: [&[u8]; 12] = [
         win1251!("РУС"),
         win1251!("ЛАТ"),
