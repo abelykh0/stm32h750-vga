@@ -71,8 +71,8 @@ pub fn begin_mdma_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
         crate::mdma::GlyphCommand {
             source: GLYPHS_A4[cell.character as usize].as_ptr(),
             destination: buffer.wrapping_add(column * CELL_WIDTH),
-            foreground_rgb888: crate::dma2d::rgb565_to_rgb888(cell.foreground),
-            background_rgb888: crate::dma2d::rgb565_to_rgb888(cell.background),
+            foreground_rgb888: cell.foreground,
+            background_rgb888: cell.background,
         }
     }) {
         ASYNC_STRIPE_ACTIVE.store(0, Ordering::Release);
@@ -147,7 +147,7 @@ pub fn service_async_stripe() -> bool {
             let cell = text::cell_at(cell_index);
             let buffer = ASYNC_STRIPE_BUFFER.load(Ordering::Relaxed) as *mut u16;
             if !buffer.is_null() {
-                let color = cell.foreground;
+                let color = crate::dma2d::rgb888_to_rgb565(cell.foreground);
                 let start = (column * CELL_WIDTH) + 2;
                 for y in 21..24 {
                     for x in start..(start + 8) {

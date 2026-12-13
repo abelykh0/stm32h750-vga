@@ -48,9 +48,9 @@ fn main() -> ! {
 
     // Populate the text grid before LTDC starts rendering.
     text::init();
-    // Solid RGB565 blue test screen: spaces with a blue cell background.
+    // Solid blue test screen: spaces with a blue cell background.
     for index in 0..(text::TEXT_COLUMNS * text::TEXT_ROWS) {
-        text::set_cell(index, b' ', 0xFFFF, 0x0017);
+        text::set_cell(index, b' ', 0xFFFFFF, 0x0000BD);
     }
 
     // Calibrate only when the optional foreground-throughput measurement is enabled.
@@ -113,8 +113,8 @@ fn main() -> ! {
         text::set_cell(
             3 * text::TEXT_COLUMNS + column,
             character,
-            0xF800,
-            0x0017,
+            0xFF0000,
+            0x0000BD,
         );
     }
 

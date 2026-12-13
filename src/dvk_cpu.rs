@@ -232,8 +232,8 @@ fn show_reset_error(message: &[u8]) {
         crate::text::set_cell(
             3 * crate::text::TEXT_COLUMNS + column,
             character,
-            0xF800,
-            0x0017,
+            0xFF0000,
+            0x0000BD,
         );
     }
 }
@@ -274,8 +274,8 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
                 crate::text::set_cell(
                     3 * crate::text::TEXT_COLUMNS + column,
                     character,
-                    0xF800,
-                    0x001F,
+                    0xFF0000,
+                    0x0000FF,
                 );
             }
             loop {

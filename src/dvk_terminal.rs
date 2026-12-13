@@ -10,11 +10,11 @@ const COLS: usize = 80;
 const ROWS: usize = 24;
 const LEFT: usize = (text::TEXT_COLUMNS - (COLS + 2)) / 2;
 const TOP: usize = (text::TEXT_ROWS - (ROWS + 2)) / 2;
-const DEFAULT_FG: u16 = 0x06C0; // Original bright phosphor green
-const GREEN_DIM: u16 = 0x03C0; // Original dim phosphor green
-const GREEN_NORMAL: u16 = 0x0560; // Original normal phosphor green
-const GREEN_BRIGHT: u16 = 0x06C0; // Original bright phosphor green
-const BG: u16 = 0x0000;
+const DEFAULT_FG: u32 = 0x00DB00; // Original bright phosphor green
+const GREEN_DIM: u32 = 0x007900; // Original dim phosphor green
+const GREEN_NORMAL: u32 = 0x00AE00; // Original normal phosphor green
+const GREEN_BRIGHT: u32 = 0x00DB00; // Original bright phosphor green
+const BG: u32 = 0x000000;
 const CURSOR_HOLDOFF_FRAMES: u32 = 10; // 10 frames at 60 Hz ~= 167 ms
 const CURSOR_PHASE_FRAMES: u32 = 10; // 10 visible + 10 hidden frames ~= 333 ms per cycle
 // Read-only emulated terminal line-speed setting, displayed in the right margin.
@@ -48,7 +48,7 @@ pub struct Terminal {
     cursor_activity_frame: u32,
     // One shared alphabet state for keyboard input and display encoding.
     koi7_russian: bool,
-    foreground: u16,
+    foreground: u32,
 }
 
 impl Terminal {
@@ -508,7 +508,7 @@ impl Terminal {
 
     #[inline]
     fn set_frame_cell(&self, row: usize, col: usize, character: u8) {
-        text::set_cell(row * TEXT_COLUMNS + col, character, 0x5DDF, 0x0862);
+        text::set_cell(row * TEXT_COLUMNS + col, character, 0x5ABAFF, 0x080C10);
     }
     fn clear_and_home(&mut self) {
         for row in 0..ROWS {

@@ -62,16 +62,13 @@ pub fn init(_peripheral: pac::DMA2D, nvic: &mut cortex_m::peripheral::NVIC) {
     unsafe { cortex_m::peripheral::NVIC::unmask(pac::Interrupt::DMA2D) }
 }
 
-/// Convert an RGB565 color to the RGB888 format used by DMA2D color registers.
+/// Convert an RGB888 color to the RGB565 framebuffer format for cursor pixels.
 #[inline]
-pub(crate) fn rgb565_to_rgb888(color: u16) -> u32 {
-    let red5 = ((color >> 11) & 0x1F) as u32;
-    let green6 = ((color >> 5) & 0x3F) as u32;
-    let blue5 = (color & 0x1F) as u32;
-    let red = (red5 << 3) | (red5 >> 2);
-    let green = (green6 << 2) | (green6 >> 4);
-    let blue = (blue5 << 3) | (blue5 >> 2);
-    (red << 16) | (green << 8) | blue
+pub(crate) fn rgb888_to_rgb565(color: u32) -> u16 {
+    let red = (color >> 16) & 0xFF;
+    let green = (color >> 8) & 0xFF;
+    let blue = color & 0xFF;
+    (((red >> 3) << 11) | ((green >> 2) << 5) | (blue >> 3)) as u16
 }
 
 /// Build a reusable 18-word DMA2D register template.
@@ -122,8 +119,8 @@ pub fn configure_async_a4_glyph_pitched(
     width: u16,
     height: u16,
     destination_pitch: u16,
-    foreground: u16,
-    background: u16,
+    foreground: u32,
+    background: u32,
 ) -> bool {
     if width != 12 || height != 24 || destination_pitch < width
         || destination_pitch - width > 0x3FFF
@@ -143,7 +140,6 @@ pub fn configure_async_a4_glyph_pitched(
     dma2d.fgpfccr.write(|w| {
         w.cm().variant(pac::dma2d::fgpfccr::CM_A::A4)
     });
-    let foreground = rgb565_to_rgb888(foreground);
     dma2d.fgcolr.write(|w| {
         w.red().bits(((foreground >> 16) & 0xFF) as u8)
             .green().bits(((foreground >> 8) & 0xFF) as u8)
@@ -155,7 +151,6 @@ pub fn configure_async_a4_glyph_pitched(
     dma2d.bgpfccr.write(|w| {
         w.cm().variant(pac::dma2d::bgpfccr::CM_A::Rgb888)
     });
-    let background = rgb565_to_rgb888(background);
     dma2d.bgcolr.write(|w| {
         w.red().bits(((background >> 16) & 0xFF) as u8)
             .green().bits(((background >> 8) & 0xFF) as u8)

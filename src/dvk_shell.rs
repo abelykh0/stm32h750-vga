@@ -9,15 +9,15 @@ const COLS: usize = 80;
 const ROWS: usize = 24;
 const LEFT: usize = (text::TEXT_COLUMNS - (COLS + 2)) / 2;
 const TOP: usize = (text::TEXT_ROWS - (ROWS + 2)) / 2;
-const SHELL_BG: u16 = 0x0862;
-const OUTER_BG: u16 = 0x0017;
-const PANEL_BG: u16 = 0x10A3;
-const INFO_AMBER: u16 = 0xFBE0;
-const TEXT_MUTED: u16 = 0xAD55;
-const FILE_NAME_FG: u16 = 0xBFFF;
-const ACCENT: u16 = 0x5DDF;
-const STATUS_RO: u16 = 0xFDC0;
-const STATUS_RW: u16 = 0x7FDF;
+const SHELL_BG: u32 = 0x080C10;
+const OUTER_BG: u32 = 0x0000BD;
+const PANEL_BG: u32 = 0x101418;
+const INFO_AMBER: u32 = 0xFF7D00;
+const TEXT_MUTED: u32 = 0xADAAAD;
+const FILE_NAME_FG: u32 = 0xBDFFFF;
+const ACCENT: u32 = 0x5ABAFF;
+const STATUS_RO: u32 = 0xFFBA00;
+const STATUS_RW: u32 = 0x7BFBFF;
 
 const HORIZONTAL: u8 = 0x01;
 const VERTICAL: u8 = 0x02;
@@ -193,8 +193,8 @@ fn draw_keyboard_panel() {
     draw_text(TOP + 2, column, b"HOST", INFO_AMBER, PANEL_BG);
     const HOST_KEYS: [&[u8]; 2] = [b"F2", b"F5"];
     const HOST_FUNCTIONS: [&[u8]; 2] = [b"Settings", b"Restart"];
-    draw_string_column(TOP + 4, column, &HOST_KEYS, 0xBFFF, PANEL_BG);
-    draw_string_column(TOP + 4, meaning_column, &HOST_FUNCTIONS, 0x7DFF, PANEL_BG);
+    draw_string_column(TOP + 4, column, &HOST_KEYS, 0xBDFFFF, PANEL_BG);
+    draw_string_column(TOP + 4, meaning_column, &HOST_FUNCTIONS, 0x7BBEFF, PANEL_BG);
 
     for col in (right_left + 2)..(right_left + right_width - 1) {
         draw_text(TOP + 7, col, &[HORIZONTAL], ACCENT, PANEL_BG);
@@ -232,8 +232,8 @@ fn draw_keyboard_panel() {
     ];
 
     // Keep physical PS/2 key names and their guest functions visually distinct.
-    draw_string_column(TOP + 11, meaning_column, &KEYS, 0x7DFF, PANEL_BG);
-    draw_string_column(TOP + 11, column, &MEANINGS, 0xBFFF, PANEL_BG);
+    draw_string_column(TOP + 11, meaning_column, &KEYS, 0x7BBEFF, PANEL_BG);
+    draw_string_column(TOP + 11, column, &MEANINGS, 0xBDFFFF, PANEL_BG);
 }
 
 /// Draw a string slice as a vertical column, one entry per text row.
@@ -241,8 +241,8 @@ fn draw_string_column(
     top: usize,
     column: usize,
     strings: &[&[u8]],
-    foreground: u16,
-    background: u16,
+    foreground: u32,
+    background: u32,
 ) {
     for (row, string) in strings.iter().enumerate() {
         draw_text(top + row, column, string, foreground, background);
@@ -260,12 +260,12 @@ fn draw_outer_frame() {
     let right = text::TEXT_COLUMNS - 1;
     let bottom = text::TEXT_ROWS - 1;
     for col in 0..text::TEXT_COLUMNS {
-        text::set_cell(col, b' ', 0xFFFF, OUTER_BG);
-        text::set_cell(bottom * TEXT_COLUMNS + col, b' ', 0xFFFF, OUTER_BG);
+        text::set_cell(col, b' ', 0xFFFFFF, OUTER_BG);
+        text::set_cell(bottom * TEXT_COLUMNS + col, b' ', 0xFFFFFF, OUTER_BG);
     }
     for row in 1..bottom {
-        text::set_cell(row * TEXT_COLUMNS, b' ', 0xFFFF, OUTER_BG);
-        text::set_cell(row * TEXT_COLUMNS + right, b' ', 0xFFFF, OUTER_BG);
+        text::set_cell(row * TEXT_COLUMNS, b' ', 0xFFFFFF, OUTER_BG);
+        text::set_cell(row * TEXT_COLUMNS + right, b' ', 0xFFFFFF, OUTER_BG);
     }
 }
 
@@ -295,7 +295,7 @@ fn draw_header() {
 /// Draw a filled rectangular block with a one-cell pseudo-graphic border.
 /// The interior is filled with spaces using `background`; the border uses
 /// the supplied foreground color and the shell background.
-fn draw_block(left: usize, top: usize, width: usize, height: usize, border: u16, background: u16) {
+fn draw_block(left: usize, top: usize, width: usize, height: usize, border: u32, background: u32) {
     if width < 2 || height < 2 {
         return;
     }
@@ -321,7 +321,7 @@ fn draw_block(left: usize, top: usize, width: usize, height: usize, border: u16,
     }
 }
 
-fn draw_text(row: usize, column: usize, bytes: &[u8], foreground: u16, background: u16) {
+fn draw_text(row: usize, column: usize, bytes: &[u8], foreground: u32, background: u32) {
     for (offset, byte) in bytes.iter().copied().enumerate() {
         text::set_cell(row * TEXT_COLUMNS + column + offset, byte, foreground, background);
     }
