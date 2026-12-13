@@ -278,13 +278,15 @@ fn draw_shell_background() {
 fn draw_outer_frame() {
     let right = text::TEXT_COLUMNS - 1;
     let bottom = text::TEXT_ROWS - 1;
+    // The one-cell screen border is made from spaces: its visible color is
+    // therefore the blue background, not the foreground.
     for col in 0..text::TEXT_COLUMNS {
-        text::set_cell(col, b' ', 0xFFFFFF, OUTER_BG);
-        text::set_cell(bottom * TEXT_COLUMNS + col, b' ', 0xFFFFFF, OUTER_BG);
+        text::set_cell(col, b' ', 0xFFFFFF, ACCENT);
+        text::set_cell(bottom * TEXT_COLUMNS + col, b' ', 0xFFFFFF, ACCENT);
     }
     for row in 1..bottom {
-        text::set_cell(row * TEXT_COLUMNS, b' ', 0xFFFFFF, OUTER_BG);
-        text::set_cell(row * TEXT_COLUMNS + right, b' ', 0xFFFFFF, OUTER_BG);
+        text::set_cell(row * TEXT_COLUMNS, b' ', 0xFFFFFF, ACCENT);
+        text::set_cell(row * TEXT_COLUMNS + right, b' ', 0xFFFFFF, ACCENT);
     }
 }
 
