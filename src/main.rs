@@ -109,9 +109,9 @@ fn main() -> ! {
 
     // Populate the text grid before LTDC starts rendering.
     text::init();
-    // Slightly brighter blue base makes missing or incomplete stripes easier to see.
+    // Match the background used inside the Storage, System, and Keyboard panels.
     for index in 0..(text::TEXT_COLUMNS * text::TEXT_ROWS) {
-        text::set_cell(index, b' ', 0xFFFFFF, 0x2020D0);
+        text::set_cell(index, b' ', 0xFFFFFF, 0x101418);
     }
 
     // Calibrate only when the optional foreground-throughput measurement is enabled.
