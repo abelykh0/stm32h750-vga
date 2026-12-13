@@ -361,7 +361,7 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk + crate::dvk_dw::DwDisk>(
             core::hint::spin_loop();
             pace_now = cortex_m::peripheral::DWT::cycle_count();
         }
-        if (pace_now.wrapping_sub(next_cpu_deadline) as i32) >= CPU_SLICE_DWT_CYCLES as i32 {
+        if (pace_now.wrapping_sub(next_cpu_deadline) as i32) >= cpu_slice_dwt_cycles as i32 {
             next_cpu_deadline = pace_now;
         }
 
