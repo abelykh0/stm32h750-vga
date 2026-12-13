@@ -220,6 +220,7 @@ impl Dw {
                 self.raise_word_ready();
             }
             Event::WriteSector => {
+                self.write_count = 0;
                 let mut ok = true;
                 if self.format_track {
                     let zero = [0u8; SECTOR_BYTES];
