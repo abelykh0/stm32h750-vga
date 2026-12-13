@@ -24,7 +24,7 @@ const NAME_CAP:usize=64;
 pub(crate) struct EmulatorConfig{names:[[u8;NAME_CAP];5],lens:[u8;5],pub(crate) boot_unit:u8,pub(crate) baud:u32,pub(crate) cpu_hz:u32}
 impl EmulatorConfig{
  fn defaults()->Self{let mut c=Self{names:[[0;NAME_CAP];5],lens:[0;5],boot_unit:0,baud:9600,cpu_hz:8_000_000};c.name(0,"MY80_System.DSK");c.name(1,"MIX_SC_KCGD_MY.DSK");c.name(2,"MY2.DSK");c.name(3,"MY3.DSK");c.name(4,"rt11-dw.dsk");c}
- fn name(&mut self,i:usize,s:&str){if i>=5||s.is_empty()||s.len()>=NAME_CAP||!s.is_ascii()||s.bytes().any(|b|b==47||b==92||b==58){return;}self.names[i]=[0;NAME_CAP];self.names[i][..s.len()].copy_from_slice(s.as_bytes());self.lens[i]=s.len()as u8;}
+ fn name(&mut self,i:usize,s:&str){if i>=5||s.len()>=NAME_CAP||!s.is_ascii()||s.bytes().any(|b|b==47||b==92||b==58){return;}self.names[i]=[0;NAME_CAP];self.names[i][..s.len()].copy_from_slice(s.as_bytes());self.lens[i]=s.len()as u8;}
  pub(crate) fn image_name(&self,i:usize)->&str{core::str::from_utf8(&self.names[i][..self.lens[i]as usize]).unwrap_or("")}
  fn load(fs: &FatFileSystem) -> Self {
         let mut c = Self::defaults();
@@ -382,6 +382,7 @@ const MONITOR_ROM_SIZE: usize = 8 * 1024;
 
 /// Open and validate one configured 1.2 MB KMD image independently.
 fn open_kmd_image(fs: &'static FatFileSystem, name: &str) -> (Option<core::cell::RefCell<KmdFile>>, bool) {
+    if name.is_empty() { return (None, false); }
     let read_only = image_is_read_only(fs, name).unwrap_or(false);
     let Some(mut file) = fs.root_dir().open_file(name).ok() else { return (None, read_only); };
     if file.seek(SeekFrom::End(0)).ok() != Some(IMAGE_SIZE) { return (None, read_only); }
@@ -442,8 +443,12 @@ impl DiskImages {
             config.boot_unit = if file0.is_some() { 0 } else if file1.is_some() { 1 } else if file2.is_some() { 2 } else if file3.is_some() { 3 } else { config.boot_unit };
         }
         BOOT_UNIT.store(config.boot_unit, core::sync::atomic::Ordering::Relaxed);
-        let dw_read_only = image_is_read_only(fs, config.image_name(4)).unwrap_or(false);
-        let dw_open = fs.root_dir().open_file(config.image_name(4)).ok().and_then(|mut file| {
+        let dw_read_only = !config.image_name(4).is_empty()
+            && image_is_read_only(fs, config.image_name(4)).unwrap_or(false);
+        let dw_open = (!config.image_name(4).is_empty())
+            .then(|| fs.root_dir().open_file(config.image_name(4)).ok())
+            .flatten()
+            .and_then(|mut file| {
             let bytes = file.seek(SeekFrom::End(0)).ok()?;
             let cylinders = bytes / DW_TRACK_BYTES;
             if cylinders == 0 || cylinders > 1024 { return None; }
