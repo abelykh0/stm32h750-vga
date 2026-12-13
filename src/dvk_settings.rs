@@ -120,14 +120,14 @@ fn draw(bytes: &[u8], cursor: usize, saved: bool) {
     let mut col = 2usize;
     let mut cursor_drawn = false;
     for (index, byte) in bytes.iter().copied().enumerate() {
-        if index == cursor && (byte == b'\\n' || byte == b'\\r') {
+        if index == cursor && (byte == b'\n' || byte == b'\r') {
             if row < VIEW_ROWS - 2 && col < VIEW_COLUMNS - 1 {
                 text::set_cell((VIEW_TOP + row) * text::TEXT_COLUMNS + VIEW_LEFT + col, b' ', BG, FG);
                 cursor_drawn = true;
             }
         }
-        if byte == b'\\n' { row += 1; col = 2; }
-        else if byte != b'\\r' {
+        if byte == b'\n' { row += 1; col = 2; }
+        else if byte != b'\r' {
             let (fg, bg) = if index == cursor { cursor_drawn = true; (BG, FG) } else { (FG, BG) };
             if row < VIEW_ROWS - 2 && col < VIEW_COLUMNS - 1 {
                 text::set_cell((VIEW_TOP + row) * text::TEXT_COLUMNS + VIEW_LEFT + col, byte, fg, bg);
