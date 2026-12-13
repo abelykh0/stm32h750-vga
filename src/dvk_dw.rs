@@ -339,7 +339,7 @@ impl Dw {
     fn peek(&self, offset: u32) -> u16 {
         match offset {
             ID => 0o401, ERR => self.err, SECTOR => self.sector,
-            DATA => self.buffer[self.write_count & 255], CYL => self.cylinder,
+            DATA => self.buffer[self.read_count & 255], CYL => self.cylinder,
             HEAD => self.head, CSR => self.csr, SI => self.si, _ => 0,
         }
     }
