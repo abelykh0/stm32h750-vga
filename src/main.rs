@@ -109,9 +109,9 @@ fn main() -> ! {
 
     // Populate the text grid before LTDC starts rendering.
     text::init();
-    // Solid blue test screen: spaces with a blue cell background.
+    // Slightly brighter blue base makes missing or incomplete stripes easier to see.
     for index in 0..(text::TEXT_COLUMNS * text::TEXT_ROWS) {
-        text::set_cell(index, b' ', 0xFFFFFF, 0x0000BD);
+        text::set_cell(index, b' ', 0xFFFFFF, 0x2020D0);
     }
 
     // Calibrate only when the optional foreground-throughput measurement is enabled.
