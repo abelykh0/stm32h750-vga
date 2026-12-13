@@ -137,13 +137,26 @@ fn main() -> ! {
     dvk_shell::draw(disk_images.as_ref());
     let mut terminal = dvk_terminal::Terminal::new();
 
-    // Start the guest only after the boot sector has been copied successfully.
-    // The foreground loop executes bounded CPU slices and services KMD requests.
+    // Keep the host settings hotkey available even when CPU initialization,
+    // disk validation, or boot-sector loading failed.
     #[cfg(not(feature = "cpu-measurement"))]
-    if boot_loaded {
+    {
+        let mut guest_running = boot_loaded;
         loop {
-            let Some(images) = disk_images.as_ref() else { break; };
-            match dvk_cpu::run_boot_loop(images, &mut terminal) {
+            let action = if guest_running {
+                let Some(images) = disk_images.as_ref() else {
+                    guest_running = false;
+                    continue;
+                };
+                dvk_cpu::run_boot_loop(images, &mut terminal)
+            } else {
+                if ps2_keyboard::take_key_event() != Some(ps2_keyboard::KEY_SETTINGS) {
+                    core::hint::spin_loop();
+                    continue;
+                }
+                dvk_cpu::HostAction::Settings
+            };
+            match action {
                 dvk_cpu::HostAction::Settings => {
                     // Release every KMD/DW file handle before the editor opens dvk3.ini.
                     terminal.set_host_cursor_visible(false);
@@ -157,7 +170,8 @@ fn main() -> ! {
                         for (column, byte) in b"SETTINGS: DISK REOPEN FAIL".iter().copied().enumerate() {
                             text::set_cell(3 * text::TEXT_COLUMNS + column, byte, 0xFF0000, 0x0000BD);
                         }
-                        break;
+                        guest_running = false;
+                        continue;
                     };
                     let config = images.config();
                     dvk_cpu::configure_clock(config.cpu_hz);
@@ -165,12 +179,11 @@ fn main() -> ! {
                     dvk_shell::draw(Some(images));
                     terminal.reset_for_guest_restart();
                     if !dvk_cpu::initialize() {
-                        break;
+                        guest_running = false;
+                        continue;
                     }
                     dvk_qbus::reset_for_boot();
-                    if !dvk_cpu::load_boot_sector(images, config.boot_unit) {
-                        break;
-                    }
+                    guest_running = dvk_cpu::load_boot_sector(images, config.boot_unit);
                 }
             }
         }
