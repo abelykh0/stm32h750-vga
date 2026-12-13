@@ -141,13 +141,13 @@ fn main() -> ! {
     dvk_cpu_ram::initialize();
     let cpu_ready = dvk_cpu::initialize();
 
-    // Mount the read-only FAT volume.
+    // Mount the FAT volume and retain the KMD and optional DW image handles.
     let disk_images = if cpu_ready {
         dvk_disk::DiskImages::mount(sdmmc).ok()
     } else {
         None
     };
-    // Mount already verifies both configured image lengths and opens both files.
+    // Mount validates all four configured KMD images; the DW image is optional.
     let image_valid = disk_images.is_some();
 
     // Read the raw 8 KiB MC1201.02 monitor image once, then close its file.
