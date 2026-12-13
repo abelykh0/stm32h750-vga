@@ -124,13 +124,8 @@ fn main() -> ! {
     } else {
         b""
     };
-    for (column, character) in status.iter().copied().enumerate() {
-        text::set_cell(
-            3 * text::TEXT_COLUMNS + column,
-            character,
-            0xFF0000,
-            0x0000BD,
-        );
+    if !status.is_empty() {
+        text::show_error_message(status);
     }
 
     // Draw host shell first, then place the independent guest terminal viewport over it.
@@ -167,9 +162,7 @@ fn main() -> ! {
                     // Both F10 and Escape return through the same F5-equivalent restart.
                     disk_images = dvk_disk::DiskImages::reopen_from_mounted().ok();
                     let Some(images) = disk_images.as_ref() else {
-                        for (column, byte) in b"SETTINGS: DISK REOPEN FAIL".iter().copied().enumerate() {
-                            text::set_cell(3 * text::TEXT_COLUMNS + column, byte, 0xFF0000, 0x0000BD);
-                        }
+                        text::show_error_message(b"SETTINGS: DISK REOPEN FAIL");
                         guest_running = false;
                         continue;
                     };
