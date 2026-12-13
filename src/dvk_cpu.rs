@@ -134,8 +134,8 @@ fn queue_console_byte(byte: u8) {
 fn service_keyboard_input(terminal: &mut crate::dvk_terminal::Terminal) -> bool {
     // TIM3 performs the time-critical bit sampling. This foreground consumer
     // translates completed key events and forwards bytes to the guest DL11.
+    if crate::ps2_keyboard::take_settings_request() { return true; }
     while let Some(key) = crate::ps2_keyboard::take_key_event() {
-        if key == crate::ps2_keyboard::KEY_SETTINGS { return true; }
         if key == crate::ps2_keyboard::KEY_ESCAPE { continue; }
         if key == crate::ps2_keyboard::KEY_AR2 {
             AR2_PENDING.store(1, core::sync::atomic::Ordering::Relaxed);
