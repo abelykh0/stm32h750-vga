@@ -26,7 +26,70 @@ impl EmulatorConfig{
  fn defaults()->Self{let mut c=Self{names:[[0;NAME_CAP];5],lens:[0;5],boot_unit:0,baud:9600,cpu_hz:8_000_000};c.name(0,"MY80_System.DSK");c.name(1,"MIX_SC_KCGD_MY.DSK");c.name(2,"MY2.DSK");c.name(3,"MY3.DSK");c.name(4,"rt11-dw.dsk");c}
  fn name(&mut self,i:usize,s:&str){if i>=5||s.is_empty()||s.len()>=NAME_CAP||!s.is_ascii()||s.bytes().any(|b|b==47||b==92||b==58){return;}self.names[i]=[0;NAME_CAP];self.names[i][..s.len()].copy_from_slice(s.as_bytes());self.lens[i]=s.len()as u8;}
  pub(crate) fn image_name(&self,i:usize)->&str{core::str::from_utf8(&self.names[i][..self.lens[i]as usize]).unwrap_or("")}
- fn load(fs:&FatFileSystem)->Self{let mut c=Self::defaults();let Ok(mut file)=fs.root_dir().open_file(CONFIG_IMAGE)else{return c;};let mut b=[0u8;1024];let Ok(n)=file.read(&mut b)else{return c;};drop(file);let Ok(src)=core::str::from_utf8(&b[..n])else{return c;};let mut sec="";for raw in src.lines(){let l=raw.trim();if l.is_empty()||l.starts_with(';')||l.starts_with('#'){continue;}if l.starts_with('[')&&l.ends_with(']'){sec=l[1..l.len()-1].trim();continue;}let Some((k,v))=l.split_once('=')else{continue;};let(k,v)=(k.trim(),v.trim());if sec.eq_ignore_ascii_case("storage"){if k.eq_ignore_ascii_case("MY0"){c.name(0,v)}else if k.eq_ignore_ascii_case("MY1"){c.name(1,v)}else if k.eq_ignore_ascii_case("MY2"){c.name(2,v)}else if k.eq_ignore_ascii_case("MY3"){c.name(3,v)}else if k.eq_ignore_ascii_case("DW"){c.name(4,v)}else if k.eq_ignore_ascii_case("BOOT"){if v.eq_ignore_ascii_case("MY0"){c.boot_unit=0}else if v.eq_ignore_ascii_case("MY1"){c.boot_unit=1}else if v.eq_ignore_ascii_case("MY2"){c.boot_unit=2}else if v.eq_ignore_ascii_case("MY3"){c.boot_unit=3}}}else if sec.eq_ignore_ascii_case("system"){if let Some(x)=decimal(v){if k.eq_ignore_ascii_case("BAUD")&&(300..=115200).contains(&x){c.baud=x}if k.eq_ignore_ascii_case("CPU")&&(100000..=100000000).contains(&x){c.cpu_hz=x}}}}}c}
+ fn load(fs: &FatFileSystem) -> Self {
+        let mut c = Self::defaults();
+        let Ok(mut file) = fs.root_dir().open_file(CONFIG_IMAGE) else {
+            return c;
+        };
+        let mut b = [0u8; 1024];
+        let Ok(n) = file.read(&mut b) else {
+            return c;
+        };
+        drop(file);
+        let Ok(src) = core::str::from_utf8(&b[..n]) else {
+            return c;
+        };
+
+        let mut sec = "";
+        for raw in src.lines() {
+            let l = raw.trim();
+            if l.is_empty() || l.starts_with(';') || l.starts_with('#') {
+                continue;
+            }
+            if l.starts_with('[') && l.ends_with(']') {
+                sec = l[1..l.len() - 1].trim();
+                continue;
+            }
+            let Some((k, v)) = l.split_once('=') else {
+                continue;
+            };
+            let (k, v) = (k.trim(), v.trim());
+
+            if sec.eq_ignore_ascii_case("storage") {
+                if k.eq_ignore_ascii_case("MY0") {
+                    c.name(0, v);
+                } else if k.eq_ignore_ascii_case("MY1") {
+                    c.name(1, v);
+                } else if k.eq_ignore_ascii_case("MY2") {
+                    c.name(2, v);
+                } else if k.eq_ignore_ascii_case("MY3") {
+                    c.name(3, v);
+                } else if k.eq_ignore_ascii_case("DW") {
+                    c.name(4, v);
+                } else if k.eq_ignore_ascii_case("BOOT") {
+                    if v.eq_ignore_ascii_case("MY0") {
+                        c.boot_unit = 0;
+                    } else if v.eq_ignore_ascii_case("MY1") {
+                        c.boot_unit = 1;
+                    } else if v.eq_ignore_ascii_case("MY2") {
+                        c.boot_unit = 2;
+                    } else if v.eq_ignore_ascii_case("MY3") {
+                        c.boot_unit = 3;
+                    }
+                }
+            } else if sec.eq_ignore_ascii_case("system") {
+                if let Some(x) = decimal(v) {
+                    if k.eq_ignore_ascii_case("BAUD") && (300..=115200).contains(&x) {
+                        c.baud = x;
+                    }
+                    if k.eq_ignore_ascii_case("CPU") && (100000..=100000000).contains(&x) {
+                        c.cpu_hz = x;
+                    }
+                }
+            }
+        }
+        c
+    }
 }
 fn decimal(s:&str)->Option<u32>{if s.is_empty(){return None;}let mut n=0u32;for b in s.bytes(){if !b.is_ascii_digit(){return None;}n=n.checked_mul(10)?.checked_add((b-b'0')as u32)?;}Some(n)}
 const DW_HEADS: u8 = 4;
