@@ -329,6 +329,36 @@ static mut FILESYSTEM: core::mem::MaybeUninit<FatFileSystem> =
     core::mem::MaybeUninit::uninit();
 static mut FILESYSTEM_MOUNTED: bool = false;
 
+/// Read the editable INI file from the mounted FAT volume.
+pub(crate) fn read_settings_text(buffer: &mut [u8]) -> Result<usize, ()> {
+    unsafe {
+        if !*core::ptr::addr_of!(FILESYSTEM_MOUNTED) { return Err(()); }
+        let fs = &*core::ptr::addr_of!(FILESYSTEM).cast::<FatFileSystem>();
+        let mut file = fs.root_dir().open_file(CONFIG_IMAGE).map_err(|_| ())?;
+        let count = file.read(buffer).map_err(|_| ())?;
+        drop(file);
+        Ok(count)
+    }
+}
+
+/// Replace the INI file contents. The caller must have dropped all image handles.
+pub(crate) fn write_settings_text(bytes: &[u8]) -> Result<(), ()> {
+    unsafe {
+        if !*core::ptr::addr_of!(FILESYSTEM_MOUNTED) { return Err(()); }
+        let fs = &*core::ptr::addr_of!(FILESYSTEM).cast::<FatFileSystem>();
+        let mut file = fs.root_dir().create_file(CONFIG_IMAGE).map_err(|_| ())?;
+        let mut offset = 0usize;
+        while offset < bytes.len() {
+            let count = file.write(&bytes[offset..]).map_err(|_| ())?;
+            if count == 0 { return Err(()); }
+            offset += count;
+        }
+        file.flush().map_err(|_| ())?;
+        drop(file);
+        Ok(())
+    }
+}
+
 /// Result of loading the MC1201.02 monitor ROM from the FAT root directory.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum MonitorRomStatus {
