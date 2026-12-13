@@ -40,7 +40,7 @@ pub(crate) fn run() -> bool {
                 if dvk_disk::write_settings_text(&buffer[..length]).is_ok() {
                     saved = true;
                     draw(&buffer[..length], cursor, saved);
-                    clear_instructions();
+                    clear_header();
                     return true;
                 }
                 saved = false;
