@@ -500,7 +500,7 @@ impl Terminal {
 
     #[inline]
     fn set_frame_cell(&self, row: usize, col: usize) {
-        text::set_cell(row * TEXT_COLUMNS + col, b' ', 0x5ABAFF, 0x5ABAFF);
+        text::set_cell(row * TEXT_COLUMNS + col, b' ', 0x5ABAFF, 0x101418);
     }
     fn clear_and_home(&mut self) {
         for row in 0..ROWS {
