@@ -6,6 +6,11 @@ pub const TEXT_COLUMNS: usize = 160;
 pub const TEXT_ROWS: usize = 45;
 
 const CELL_COUNT: usize = TEXT_COLUMNS * TEXT_ROWS;
+
+// One status line immediately above the centered 80x24 guest monitor.
+const ERROR_ROW: usize = (TEXT_ROWS - 26) / 2 - 1;
+const ERROR_COLUMN: usize = (TEXT_COLUMNS - 82) / 2 + 1;
+const ERROR_WIDTH: usize = 80;
 const EMPTY_CHARACTER: u16 = b' ' as u16;
 const EMPTY_FOREGROUND: u32 = 0xFFFFFF;
 const EMPTY_BACKGROUND: u32 = 0x000000;
@@ -107,5 +112,31 @@ pub(crate) fn initial_colors() -> (u32, u32) {
     unsafe {
         let packed = core::ptr::addr_of!(ATTRIBUTES).cast::<u64>().read();
         ((packed >> 32) as u32, packed as u32)
+    }
+}
+
+
+/// Display a transient error on the line immediately above the guest monitor.
+pub(crate) fn show_error_message(message: &[u8]) {
+    clear_error_message();
+    for (offset, character) in message.iter().copied().take(ERROR_WIDTH).enumerate() {
+        set_cell(
+            ERROR_ROW * TEXT_COLUMNS + ERROR_COLUMN + offset,
+            character,
+            0xFF0000,
+            0x101418,
+        );
+    }
+}
+
+/// Clear the transient error line when the guest is restarted.
+pub(crate) fn clear_error_message() {
+    for column in 0..ERROR_WIDTH {
+        set_cell(
+            ERROR_ROW * TEXT_COLUMNS + ERROR_COLUMN + column,
+            b' ',
+            0xFFFFFF,
+            0x101418,
+        );
     }
 }
