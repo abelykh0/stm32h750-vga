@@ -13,6 +13,7 @@ unsafe extern "C" {
 use crate::dvk_kmd::{
     Kmd, KmdDisk, KmdMemory, INTERRUPT_PRIORITY_LEVEL, INTERRUPT_VECTOR, REGISTER_WINDOW_BYTES,
 };
+use crate::dvk_dw::{Dw, DwDisk, INTERRUPT_PRIORITY_LEVEL as DW_PRIORITY, INTERRUPT_VECTOR as DW_VECTOR};
 
 /// PDP-11 physical I/O page constants from SIMH's pdp11_defs.h.
 pub(crate) const IOPAGE_BASE: u32 = 0o17760000;
@@ -63,6 +64,7 @@ pub(crate) const ACCESS_WRITE_BYTE: i32 = 4;
 pub(crate) struct Qbus {
     kmd_base: u32,
     kmd: Kmd,
+    dw: Dw,
     console_queue: [u8; 256],
     console_head: usize,
     console_tail: usize,
@@ -93,6 +95,7 @@ impl Qbus {
         Self {
             kmd_base: DVK2_KMD_BASE,
             kmd: Kmd::new(),
+            dw: Dw::new(),
             console_queue: [0; 256],
             console_head: 0,
             console_tail: 0,
@@ -153,6 +156,9 @@ impl Qbus {
     /// CSR versus RBUF with address bit 1; address bit 0 and access width do
     /// not select a separate byte lane. It returns the full 16-bit register.
     pub(crate) fn read(&mut self, address: u32, access: i32) -> Option<u16> {
+        if access == ACCESS_READ {
+            if let Some(value) = self.dw.read(address, cortex_m::peripheral::DWT::cycle_count()) { return Some(value); }
+        }
         if (KW11L_CSR..=KW11L_CSR + 1).contains(&address) {
             // Reading LKS returns CLOCK/IE and clears the CLOCK monitor bit.
             let value = (if self.clock_done { KW11L_DONE } else { 0 })
@@ -268,6 +274,7 @@ impl Qbus {
             self.tto_interrupt_enable = enable;
             return true;
         }
+        if self.dw.write(address, value, access, now) { return true; }
         if !(self.kmd_base..self.kmd_base + REGISTER_WINDOW_BYTES).contains(&address) {
             return false;
         }
@@ -277,14 +284,18 @@ impl Qbus {
         true
     }
 
-    /// Run a queued KMD transaction from foreground context only.
-    pub(crate) fn service_kmd<M: KmdMemory, D: KmdDisk>(&mut self, memory: &mut M, disks: &D) {
+    /// Service queued KMD and DW operations from foreground context only.
+    pub(crate) fn service_kmd<M: KmdMemory, D: KmdDisk + DwDisk>(
+        &mut self, memory: &mut M, disks: &D, now: u32,
+    ) {
         self.kmd.service(memory, disks);
+        self.dw.service(disks, now);
     }
 
     /// Reset device state while preserving the fixed Qbus map.
     pub(crate) fn reset_devices(&mut self) {
         self.kmd.reset();
+        self.dw.reset(cortex_m::peripheral::DWT::cycle_count());
         self.console_head = 0;
         self.console_tail = 0;
         self.tx_deadline = 0;
@@ -376,6 +387,8 @@ impl Qbus {
         // KW11-L is BR6 and has priority over KMD (BR5) and DL11 (BR4).
         if self.clock_interrupt_pending {
             Some((CLOCK_PRIORITY, CLOCK_VECTOR))
+        } else if self.dw.interrupt_requested() {
+            Some((DW_PRIORITY, DW_VECTOR))
         } else if self.kmd.interrupt_requested() {
             Some((INTERRUPT_PRIORITY_LEVEL, INTERRUPT_VECTOR))
         } else if self.rti_interrupt_pending {
@@ -436,8 +449,9 @@ mod tests;
 /// Service any queued KMD command from the main foreground loop.
 ///
 /// This is intentionally not called by iopageW or an interrupt handler.
-pub(crate) fn service_foreground<M: KmdMemory, D: KmdDisk>(memory: &mut M, disks: &D) {
-    EMBEDDED_QBUS.0.borrow_mut().service_kmd(memory, disks);
+pub(crate) fn service_foreground<M: KmdMemory, D: KmdDisk + DwDisk>(memory: &mut M, disks: &D) {
+    let now = cortex_m::peripheral::DWT::cycle_count();
+    EMBEDDED_QBUS.0.borrow_mut().service_kmd(memory, disks, now);
 }
 
 /// Queue one physical keyboard character for the emulated DL11 receiver.
@@ -490,7 +504,9 @@ pub(crate) fn take_clock_restart() -> bool {
 pub extern "C" fn pdp11_embedded_interrupt_ack(vector: u16) {
     {
         let mut bus = EMBEDDED_QBUS.0.borrow_mut();
-        if vector == CLOCK_VECTOR {
+        if vector == DW_VECTOR {
+            bus.dw.acknowledge_interrupt(vector);
+        } else if vector == CLOCK_VECTOR {
             bus.acknowledge_clock_interrupt();
         } else if vector == DL11_TTI_VECTOR {
             bus.acknowledge_tti_interrupt();
@@ -553,11 +569,7 @@ pub extern "C" fn iopageR(data: *mut i32, address: u32, access: i32) -> i32 {
 /// This only updates KMD registers and queues work. It never accesses FatFs.
 #[unsafe(no_mangle)]
 pub extern "C" fn iopageW(data: i32, address: u32, access: i32) -> i32 {
-    let now = if address == DL11_XBUF {
-        cortex_m::peripheral::DWT::cycle_count()
-    } else {
-        0
-    };
+    let now = cortex_m::peripheral::DWT::cycle_count();
     let handled = {
         EMBEDDED_QBUS.0.borrow_mut().write_at(address, data as u16, access, now)
     };
