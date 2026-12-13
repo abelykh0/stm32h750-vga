@@ -197,7 +197,14 @@ impl Dw {
         self.event = Event::None;
         let Some(geometry) = disks.dw_geometry() else { self.si &= !SI_SMALL; self.fail(); return; };
         if geometry.0 <= 153 { self.si |= SI_SMALL; } else { self.si &= !SI_SMALL; }
-        let Some(lba) = self.lba(geometry) else { self.fail(); return; };
+        let lba = if event == Event::WriteSector && self.format_track {
+            0
+        } else if let Some(lba) = self.lba(geometry) {
+            lba
+        } else {
+            self.fail();
+            return;
+        };
 
         match event {
             Event::ReadSector => {
