@@ -80,9 +80,34 @@ fn draw_rgb565_wire_diagnostic() {
         }
     }
 
-    let note = b"R2=R7   B2=B7 (RGB565 bit replication)";
-    for (column, byte) in note.iter().copied().enumerate() {
-        text::set_cell(7 * text::TEXT_COLUMNS + column + START_COLUMN, byte, 0xFFFFFF, 0x0000BD);
+    // Full-intensity references make channel-level faults visible even when
+    // individual low-order RGB565 bits are too dim to distinguish from black.
+    const REFERENCES: [(&[u8], u32); 4] = [
+        (b"FULL RED", 0xFF0000),
+        (b"FULL GREEN", 0x00FF00),
+        (b"FULL BLUE", 0x0000FF),
+        (b"FULL WHITE", 0xFFFFFF),
+    ];
+    const REFERENCE_WIDTH: usize = 12;
+    const REFERENCE_START: usize = START_COLUMN;
+    for (index, (label, color)) in REFERENCES.iter().copied().enumerate() {
+        let left = REFERENCE_START + index * REFERENCE_WIDTH;
+        for offset in 0..REFERENCE_WIDTH {
+            text::set_cell(
+                7 * text::TEXT_COLUMNS + left + offset,
+                b' ',
+                color,
+                color,
+            );
+        }
+        for (offset, byte) in label.iter().copied().enumerate() {
+            text::set_cell(
+                8 * text::TEXT_COLUMNS + left + offset,
+                byte,
+                0xFFFFFF,
+                0x0000BD,
+            );
+        }
     }
 }
 
