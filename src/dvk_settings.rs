@@ -59,13 +59,13 @@ pub(crate) fn run() -> bool {
 
 fn line_start(buffer: &[u8; CAPACITY], cursor: usize) -> usize {
     let mut pos = cursor.min(CAPACITY);
-    while pos > 0 && buffer[pos - 1] != b'\\n' { pos -= 1; }
+    while pos > 0 && buffer[pos - 1] != b'\n' { pos -= 1; }
     pos
 }
 
 fn line_end(buffer: &[u8; CAPACITY], length: usize, cursor: usize) -> usize {
     let mut pos = cursor.min(length);
-    while pos < length && buffer[pos] != b'\\n' { pos += 1; }
+    while pos < length && buffer[pos] != b'\n' { pos += 1; }
     pos
 }
 
@@ -82,7 +82,7 @@ fn move_vertical(buffer: &[u8; CAPACITY], length: usize, cursor: usize, down: bo
         if start == 0 { return cursor; }
         let previous_end = start - 1;
         let mut previous_start = previous_end;
-        while previous_start > 0 && buffer[previous_start - 1] != b'\\n' { previous_start -= 1; }
+        while previous_start > 0 && buffer[previous_start - 1] != b'\n' { previous_start -= 1; }
         previous_start + column.min(previous_end - previous_start)
     }
 }
