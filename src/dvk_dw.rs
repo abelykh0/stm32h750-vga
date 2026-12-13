@@ -186,6 +186,11 @@ impl Dw {
     /// Complete due disk operations from foreground context.
     pub(crate) fn service<D: DwDisk>(&mut self, disks: &D, now: u32) {
         self.advance(now);
+        if let Some((cylinders, _, _)) = disks.dw_geometry() {
+            if cylinders <= 153 { self.si |= SI_SMALL; } else { self.si &= !SI_SMALL; }
+        } else {
+            self.si &= !SI_SMALL;
+        }
         if !matches!(self.event, Event::ReadSector | Event::WriteSector)
             || !Self::due(now, self.event_deadline) { return; }
         let event = self.event;
@@ -265,7 +270,7 @@ impl Dw {
             HEAD => self.head & HEAD_MASK,
             CSR => self.csr & CSR_READ_MASK,
             SI => self.si & SI_READ_MASK,
-            _ => return None,
+            _ => 0,
         })
     }
 
