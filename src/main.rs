@@ -150,7 +150,7 @@ fn main() -> ! {
                 };
                 dvk_cpu::run_boot_loop(images, &mut terminal)
             } else {
-                if ps2_keyboard::take_key_event() != Some(ps2_keyboard::KEY_SETTINGS) {
+                if !ps2_keyboard::take_settings_request() {
                     core::hint::spin_loop();
                     continue;
                 }
