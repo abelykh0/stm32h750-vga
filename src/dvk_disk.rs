@@ -431,12 +431,17 @@ impl DiskImages {
     }
 
     fn open_configured_images(fs: &'static FatFileSystem) -> Self {
-        let config = EmulatorConfig::load(fs);
-        BOOT_UNIT.store(config.boot_unit, core::sync::atomic::Ordering::Relaxed);
+        let mut config = EmulatorConfig::load(fs);
         let (file0, read_only0) = open_kmd_image(fs, config.image_name(0));
         let (file1, read_only1) = open_kmd_image(fs, config.image_name(1));
         let (file2, read_only2) = open_kmd_image(fs, config.image_name(2));
         let (file3, read_only3) = open_kmd_image(fs, config.image_name(3));
+        // If the configured boot unit is unavailable, boot from the first valid KMD image.
+        let boot_available = match config.boot_unit { 0 => file0.is_some(), 1 => file1.is_some(), 2 => file2.is_some(), 3 => file3.is_some(), _ => false };
+        if !boot_available {
+            config.boot_unit = if file0.is_some() { 0 } else if file1.is_some() { 1 } else if file2.is_some() { 2 } else if file3.is_some() { 3 } else { config.boot_unit };
+        }
+        BOOT_UNIT.store(config.boot_unit, core::sync::atomic::Ordering::Relaxed);
         let dw_read_only = image_is_read_only(fs, config.image_name(4)).unwrap_or(false);
         let dw_open = fs.root_dir().open_file(config.image_name(4)).ok().and_then(|mut file| {
             let bytes = file.seek(SeekFrom::End(0)).ok()?;
