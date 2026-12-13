@@ -3,7 +3,7 @@
 //! The foreground loop mirrors the reference PS2_PROCESS(): latch DATA while
 //! CLK is low and consume it once when CLK returns high. No extra IRQ or timer.
 
-use core::sync::atomic::{AtomicU8, AtomicU16, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU16, Ordering};
 use stm32h7xx_hal::{interrupt, pac};
 
 const CLK_PIN: u32 = 1 << 15;
@@ -46,6 +46,7 @@ static KEY_QUEUE: [AtomicU16; QUEUE_CAPACITY as usize] =
     [const { AtomicU16::new(0) }; QUEUE_CAPACITY as usize];
 static QUEUE_HEAD: AtomicU8 = AtomicU8::new(0);
 static QUEUE_TAIL: AtomicU8 = AtomicU8::new(0);
+static SETTINGS_REQUESTED: AtomicBool = AtomicBool::new(false);
 
 // Receiver state is owned by the TIM3 sampling interrupt.
 static BIT_COUNT: AtomicU8 = AtomicU8::new(0);
@@ -172,6 +173,11 @@ pub(crate) fn take_key_event() -> Option<u16> {
     Some(key)
 }
 
+/// Consume the dedicated host-settings request, independent of the guest key queue.
+pub(crate) fn take_settings_request() -> bool {
+    SETTINGS_REQUESTED.swap(false, Ordering::AcqRel)
+}
+
 fn handle_scan_code(code: u8) {
     if code == 0xFA {
         handle_led_ack();
@@ -221,7 +227,7 @@ fn handle_scan_code(code: u8) {
         }
         return;
     }
-    if code == 0x06 { if !released { queue_key(KEY_SETTINGS); } return; } // F2 -> host settings
+    if code == 0x06 { if !released { SETTINGS_REQUESTED.store(true, Ordering::Release); } return; } // F2 -> host settings
     if code == 0x76 { if !released { queue_key(KEY_ESCAPE); } return; } // Escape
     if code == 0x03 { if !released { queue_key(KEY_RESET); } return; } // F5 -> guest reset
     if code == 0x07 { if !released { queue_key(KEY_STOP); } return; } // F12 -> STOP
