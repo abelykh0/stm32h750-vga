@@ -40,6 +40,11 @@ static TERMINAL_BAUD_RATE: core::sync::atomic::AtomicU32 = core::sync::atomic::A
 pub(crate) fn configure_terminal_baud(baud:u32){TERMINAL_BAUD_RATE.store(baud,Ordering::Relaxed);}
 pub(crate) fn terminal_baud_rate()->u32{TERMINAL_BAUD_RATE.load(Ordering::Relaxed)}
 pub(crate) fn tti_rbuf_repoll_cycles()->u32{((480_000_000u64*10)/terminal_baud_rate()as u64)as u32}
+/// DWT cycles required to transmit one 10-bit serial character.
+#[inline]
+fn dl11_tx_character_cycles() -> u32 {
+    ((480_000_000u64 * 10) / terminal_baud_rate() as u64) as u32
+}
 const DL11_RCSR_DONE: u16 = 0o000200;
 const DL11_RCSR_IE: u16 = 0o000100;
 const DL11_TTO_PRIORITY: u8 = 4;
@@ -261,7 +266,7 @@ impl Qbus {
                 self.tto_done = false;
                 self.tto_interrupt_pending = false;
                 if was_empty {
-                    self.tx_deadline = now.wrapping_add(DL11_TX_CHARACTER_CYCLES);
+                    self.tx_deadline = now.wrapping_add(dl11_tx_character_cycles());
                     self.tx_deadline_active = true;
                 }
             }
@@ -374,7 +379,7 @@ impl Qbus {
             }
         } else {
             // Keep the serial cadence continuous across queued characters.
-            self.tx_deadline = self.tx_deadline.wrapping_add(DL11_TX_CHARACTER_CYCLES);
+            self.tx_deadline = self.tx_deadline.wrapping_add(dl11_tx_character_cycles());
             self.tx_deadline_active = true;
         }
     }
