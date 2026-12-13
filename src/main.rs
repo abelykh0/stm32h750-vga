@@ -149,6 +149,15 @@ fn main() -> ! {
     // Mount already verifies both configured image lengths and opens both files.
     let image_valid = disk_images.is_some();
 
+    // Read the raw 8 KiB MC1201.02 monitor image once, then close its file.
+    // The ROM buffer is separate from guest RAM and is not modified afterward.
+    let rom_status = if let Some(images) = disk_images.as_ref() {
+        images.load_monitor_rom(dvk_cpu_ram::monitor_rom_buffer())
+            .map_or_else(|status| status, |_| dvk_disk::MonitorRomStatus::Loaded)
+    } else {
+        dvk_disk::MonitorRomStatus::StorageUnavailable
+    };
+
     // Load the KMD bootstrap sector directly; no startup CPU/QBUS/DL11 tests.
     let boot_loaded = if image_valid {
         if let Some(images) = disk_images.as_ref() {
@@ -180,7 +189,7 @@ fn main() -> ! {
     }
 
     // Draw host shell first, then place the independent guest terminal viewport over it.
-    dvk_shell::draw(disk_images.as_ref());
+    dvk_shell::draw(disk_images.as_ref(), rom_status);
     draw_rgb565_wire_diagnostic();
     let mut terminal = dvk_terminal::Terminal::new();
 
