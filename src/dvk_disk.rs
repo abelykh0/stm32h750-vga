@@ -332,7 +332,6 @@ static mut FILESYSTEM_MOUNTED: bool = false;
 /// Result of loading the MC1201.02 monitor ROM from the FAT root directory.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum MonitorRomStatus {
-    Loaded,
     Missing,
     InvalidSize,
     ReadError,
