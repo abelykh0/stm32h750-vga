@@ -32,11 +32,15 @@ pub(crate) fn run() -> bool {
             continue;
         };
         match key {
-            ps2_keyboard::KEY_ESCAPE => return false,
+            ps2_keyboard::KEY_ESCAPE => {
+                clear_instructions();
+                return false;
+            }
             ps2_keyboard::KEY_SAVE => {
                 if dvk_disk::write_settings_text(&buffer[..length]).is_ok() {
                     saved = true;
                     draw(&buffer[..length], cursor, saved);
+                    clear_instructions();
                     return true;
                 }
                 saved = false;
@@ -106,13 +110,32 @@ fn remove(buffer: &mut [u8; CAPACITY], length: &mut usize, cursor: usize) {
     *length -= 1;
 }
 
-fn draw(bytes: &[u8], cursor: usize, _saved: bool) {
-    // Put controls on the monitor's top border, outside the 80x24 editing area.
-    let instructions = b" Arrows: move  Enter: newline  Backspace/Delete: edit  F10: save  Esc: discard ";
-    for col in 0..VIEW_COLUMNS {
-        let byte = instructions.get(col).copied().unwrap_or(b' ');
-        text::set_cell((VIEW_TOP - 1) * text::TEXT_COLUMNS + VIEW_LEFT + col, byte, FG, BG);
+const INSTRUCTION_TOP: usize = 2; // Screen rows 3-5 (zero-based row 2).
+
+fn draw_instructions() {
+    let lines: [&[u8]; 3] = [
+        b"Arrows: move cursor    Home/End: line start/end    Enter: insert newline",
+        b"Backspace/Delete: erase    F10: save settings and restart guest",
+        b"Esc: discard changes and return",
+    ];
+    for (row, line) in lines.iter().enumerate() {
+        for col in 0..VIEW_COLUMNS {
+            let byte = line.get(col).copied().unwrap_or(b' ');
+            text::set_cell((INSTRUCTION_TOP + row) * text::TEXT_COLUMNS + VIEW_LEFT + col, byte, FG, BG);
+        }
     }
+}
+
+fn clear_instructions() {
+    for row in 0..3 {
+        for col in 0..VIEW_COLUMNS {
+            text::set_cell((INSTRUCTION_TOP + row) * text::TEXT_COLUMNS + VIEW_LEFT + col, b' ', FG, BG);
+        }
+    }
+}
+
+fn draw(bytes: &[u8], cursor: usize, _saved: bool) {
+    draw_instructions();
 
     // The complete 80x24 monitor interior is available to the file editor.
     for row in 0..VIEW_ROWS {
