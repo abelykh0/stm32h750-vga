@@ -251,18 +251,6 @@ fn service_keyboard_input(terminal: &mut crate::dvk_terminal::Terminal) -> bool 
     false
 }
 
-#[inline]
-fn show_reset_error(message: &[u8]) {
-    for (column, character) in message.iter().copied().enumerate() {
-        crate::text::set_cell(
-            3 * crate::text::TEXT_COLUMNS + column,
-            character,
-            0xFF0000,
-            0x0000BD,
-        );
-    }
-}
-
 /// A stopped guest keeps the host settings hotkey alive.
 fn wait_for_host_settings() {
     loop {
@@ -302,15 +290,7 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk + crate::dvk_dw::DwDisk>(
         let now = cortex_m::peripheral::DWT::cycle_count();
         if result != 0 {
             // A SIMH stop reason indicates an unhandled guest trap or CPU stop.
-            let message = b"PDP BOOT STOP";
-            for (column, character) in message.iter().copied().enumerate() {
-                crate::text::set_cell(
-                    3 * crate::text::TEXT_COLUMNS + column,
-                    character,
-                    0xFF0000,
-                    0x0000FF,
-                );
-            }
+            crate::text::show_error_message(b"PDP BOOT STOP");
             wait_for_host_settings();
             return HostAction::Settings;
         }
@@ -338,13 +318,13 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk + crate::dvk_dw::DwDisk>(
             // Reset the CPU and Qbus in foreground context, then reload the
             // boot sector so F5 restarts the guest from its disk bootstrap.
             if !initialize() {
-                show_reset_error(b"PDP RESET: CPU FAIL");
+                crate::text::show_error_message(b"PDP RESET: CPU FAIL");
                 wait_for_host_settings();
                 return HostAction::Settings;
             }
             crate::dvk_qbus::reset_for_boot();
             if !load_boot_sector(disks, crate::dvk_disk::configured_boot_unit()) {
-                show_reset_error(b"PDP RESET: DISK FAIL");
+                crate::text::show_error_message(b"PDP RESET: DISK FAIL");
                 wait_for_host_settings();
                 return HostAction::Settings;
             }
