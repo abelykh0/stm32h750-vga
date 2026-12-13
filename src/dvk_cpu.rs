@@ -14,6 +14,9 @@ static AR2_PENDING: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8:
 static GUEST_RESET_PENDING: core::sync::atomic::AtomicBool =
     core::sync::atomic::AtomicBool::new(false);
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum HostAction { Settings }
+
 unsafe extern "C" {
     fn cpu_reset(device: *mut core::ffi::c_void) -> i32;
     fn pdp11_embedded_memory_size() -> u32;
@@ -119,10 +122,12 @@ fn queue_console_byte(byte: u8) {
 }
 
 /// Poll PS/2 and enqueue translated characters for the guest DL11 receiver.
-fn service_keyboard_input(terminal: &mut crate::dvk_terminal::Terminal) {
+fn service_keyboard_input(terminal: &mut crate::dvk_terminal::Terminal) -> bool {
     // TIM3 performs the time-critical bit sampling. This foreground consumer
     // translates completed key events and forwards bytes to the guest DL11.
     while let Some(key) = crate::ps2_keyboard::take_key_event() {
+        if key == crate::ps2_keyboard::KEY_SETTINGS { return true; }
+        if key == crate::ps2_keyboard::KEY_ESCAPE { continue; }
         if key == crate::ps2_keyboard::KEY_AR2 {
             AR2_PENDING.store(1, core::sync::atomic::Ordering::Relaxed);
             continue;
@@ -234,6 +239,7 @@ fn service_keyboard_input(terminal: &mut crate::dvk_terminal::Terminal) {
             _ => {}
         }
     }
+    false
 }
 
 #[inline]
@@ -253,7 +259,7 @@ fn show_reset_error(message: &[u8]) {
 pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk + crate::dvk_dw::DwDisk>(
     disks: &D,
     terminal: &mut crate::dvk_terminal::Terminal,
-) -> ! {
+) -> HostAction {
     let mut memory = crate::dvk_cpu_memory::CpuPhysicalMemory;
 
     // A 6144-cycle slice is 768 us at the 8 MHz guest clock (1.5x the
@@ -304,7 +310,9 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk + crate::dvk_dw::DwDisk>(
             }
         }
         // Stage newly received PS/2 characters before the regular TTI poll.
-        service_keyboard_input(terminal);
+        if service_keyboard_input(terminal) {
+            return HostAction::Settings;
+        }
         if GUEST_RESET_PENDING.swap(false, core::sync::atomic::Ordering::AcqRel) {
             // Reset the guest display and keyboard alphabet before booting again.
             terminal.reset_for_guest_restart();
