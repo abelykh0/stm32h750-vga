@@ -36,12 +36,10 @@ pub(crate) const DL11_XBUF: u32 = IOPAGE_BASE + 0o017566;
 const DL11_XCSR_DONE: u16 = 0o000200;
 const DL11_XCSR_IE: u16 = 0o000100;
 /// Read-only DL11 serial line rate shown in the terminal's right margin.
-pub(crate) const TERMINAL_BAUD_RATE: u32 = 9_600;
-/// 10 bits per asynchronous character (start + 8 data + stop) at 480 MHz DWT.
-const DL11_TX_CHARACTER_CYCLES: u32 =
-    ((480_000_000u64 * 10) / TERMINAL_BAUD_RATE as u64) as u32;
-/// SIMH schedules a follow-up TTI service one serial character time after RBUF is read.
-pub(crate) const TTI_RBUF_REPOLL_CYCLES: u32 = DL11_TX_CHARACTER_CYCLES;
+static TERMINAL_BAUD_RATE: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(9_600);
+pub(crate) fn configure_terminal_baud(baud:u32){TERMINAL_BAUD_RATE.store(baud,Ordering::Relaxed);}
+pub(crate) fn terminal_baud_rate()->u32{TERMINAL_BAUD_RATE.load(Ordering::Relaxed)}
+pub(crate) fn tti_rbuf_repoll_cycles()->u32{((480_000_000u64*10)/terminal_baud_rate()as u64)as u32}
 const DL11_RCSR_DONE: u16 = 0o000200;
 const DL11_RCSR_IE: u16 = 0o000100;
 const DL11_TTO_PRIORITY: u8 = 4;
