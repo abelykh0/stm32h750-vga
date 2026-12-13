@@ -9,7 +9,7 @@ const COLS: usize = 80;
 const ROWS: usize = 24;
 const LEFT: usize = (text::TEXT_COLUMNS - (COLS + 2)) / 2;
 const TOP: usize = (text::TEXT_ROWS - (ROWS + 2)) / 2;
-const SHELL_BG: u32 = 0x080C10;
+const SHELL_BG: u32 = 0x101418;
 const OUTER_BG: u32 = 0x0000BD;
 const PANEL_BG: u32 = 0x101418;
 const INFO_AMBER: u32 = 0xFF7D00;
@@ -112,7 +112,7 @@ pub(crate) fn set_keyboard_layout(russian: bool) {
 fn draw_storage_panel(images: Option<&crate::dvk_disk::DiskImages>) {
     const COLUMN: usize = 4;
     draw_block(2, TOP, 34, 14, ACCENT, PANEL_BG);
-    draw_text(TOP, COLUMN - 1, b" STORAGE / KMD ", ACCENT, SHELL_BG);
+    draw_text(TOP, COLUMN - 1, b" STORAGE / KMD + DW ", ACCENT, SHELL_BG);
     draw_text(TOP + 2, COLUMN + 5, b"IMAGE", TEXT_MUTED, PANEL_BG);
     draw_text(TOP + 2, COLUMN + 25, b"MODE", TEXT_MUTED, PANEL_BG);
 
@@ -144,6 +144,30 @@ fn draw_storage_panel(images: Option<&crate::dvk_disk::DiskImages>) {
         mode_field[..mode.len()].copy_from_slice(mode);
         draw_text(row, COLUMN + 25, &mode_field, mode_color, PANEL_BG);
     }
+
+    // Optional DW hard disk uses its own controller, not a KMD floppy unit.
+    let dw_row = TOP + 12;
+    draw_text(dw_row, COLUMN, b"DW: ", ACCENT, PANEL_BG);
+    let mut dw_name = [b' '; 18];
+    let mut dw_mode: &[u8] = b"EMPTY";
+    if let Some((name, read_only, _cylinders)) = images.and_then(|disk| disk.dw_image_status()) {
+        let bytes = name.as_bytes();
+        let count = bytes.len().min(dw_name.len());
+        dw_name[..count].copy_from_slice(&bytes[..count]);
+        dw_mode = if read_only { b"RO" } else { b"RW" };
+    }
+    let dw_name_color = if dw_mode == b"EMPTY" { TEXT_MUTED } else { FILE_NAME_FG };
+    draw_text(dw_row, COLUMN + 5, &dw_name, dw_name_color, PANEL_BG);
+    let mut dw_mode_field = [b' '; 5];
+    dw_mode_field[..dw_mode.len()].copy_from_slice(dw_mode);
+    let dw_mode_color = match dw_mode {
+        b"RO" => STATUS_RO,
+        b"RW" => STATUS_RW,
+        _ => TEXT_MUTED,
+    };
+    draw_text(dw_row, COLUMN + 25, &dw_mode_field, dw_mode_color, PANEL_BG);
+
+
 }
 
 fn draw_system_panel(russian: bool) {
@@ -154,7 +178,7 @@ fn draw_system_panel(russian: bool) {
 
     draw_text(top + 3, COLUMN, b"BAUD:", TEXT_MUTED, PANEL_BG);
     let mut baud = [b' '; 5];
-    let mut value = crate::dvk_qbus::TERMINAL_BAUD_RATE;
+    let mut value = crate::dvk_qbus::terminal_baud_rate();
     for index in (0..5).rev() {
         baud[index] = b'0' + (value % 10) as u8;
         value /= 10;
@@ -162,7 +186,7 @@ fn draw_system_panel(russian: bool) {
     draw_text(top + 3, COLUMN + 8, &baud, INFO_AMBER, PANEL_BG);
 
     draw_text(top + 5, COLUMN, b"CPU:", TEXT_MUTED, PANEL_BG);
-    let mhz = crate::dvk_cpu::CPU_FREQUENCY_HZ / 1_000_000;
+    let mhz = crate::dvk_cpu::cpu_frequency_hz() / 1_000_000;
     let mut digits = [b' '; 3];
     let mut value = mhz;
     for index in (0..3).rev() {
@@ -175,7 +199,7 @@ fn draw_system_panel(russian: bool) {
     draw_text(
         top + 9,
         COLUMN,
-        win1251!("КМ1801ВМ2  8 MHz  56 KB RAM"),
+        win1251!("КМ1801ВМ2  56 KB RAM"),
         FILE_NAME_FG,
         PANEL_BG,
     );
@@ -259,6 +283,7 @@ fn draw_shell_background() {
 fn draw_outer_frame() {
     let right = text::TEXT_COLUMNS - 1;
     let bottom = text::TEXT_ROWS - 1;
+    // Match the original full-screen blue border used on main.
     for col in 0..text::TEXT_COLUMNS {
         text::set_cell(col, b' ', 0xFFFFFF, OUTER_BG);
         text::set_cell(bottom * TEXT_COLUMNS + col, b' ', 0xFFFFFF, OUTER_BG);

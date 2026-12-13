@@ -51,3 +51,18 @@ The target is configured in `.cargo/config.toml`.
 ## Reference
 
 - [STM32H750xB datasheet (STMicroelectronics)](https://www.st.com/resource/en/datasheet/stm32h750xb.pdf)
+
+## DVK-3 disk devices
+
+The emulator exposes the DVK-3 KMD floppy controller and the DW hard-disk
+controller (КЗД 3.057.316). DW is mapped at PDP-11 I/O addresses
+`174000–174037` (octal), with interrupt vector `0300`. It transfers
+512-byte sectors as 256 words through its DATA register; disk I/O is serviced
+in the foreground, not from an interrupt handler.
+
+The optional hard-disk image is `rt11-dw.dsk` in the SD-card FAT root.
+Its default geometry is 4 heads × 16 sectors × 512 bytes, with the cylinder
+count derived from the image length. A 153-cylinder image is reported as the
+5 MB drive expected by `DW.SYS`; 306 cylinders represent 10 MB. Mark the
+FAT file READ_ONLY to prevent guest writes. If the file is absent or has an
+unsupported size, DW remains unattached.

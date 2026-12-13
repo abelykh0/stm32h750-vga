@@ -5,7 +5,9 @@
 //! after guest PC/PSW and device-service ordering have been established.
 
 /// Configured guest CPU clock; used by the execution pacer and status display.
-pub(crate) const CPU_FREQUENCY_HZ: u32 = 8_000_000;
+static CPU_FREQUENCY_HZ: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(8_000_000);
+pub(crate) fn configure_clock(hz:u32){CPU_FREQUENCY_HZ.store(hz,core::sync::atomic::Ordering::Relaxed);}
+pub(crate) fn cpu_frequency_hz()->u32{CPU_FREQUENCY_HZ.load(core::sync::atomic::Ordering::Relaxed)}
 
 // Alt/AR2 prefixes the next translated terminal key.
 static AR2_PENDING: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
@@ -146,6 +148,14 @@ fn service_keyboard_input(terminal: &mut crate::dvk_terminal::Terminal) {
             }
         }
         match key {
+            // MS7004/LK201 editing keys are raw one-byte codes, not
+            // ANSI/VT52 escape sequences.
+            crate::ps2_keyboard::KEY_FIND => queue_console_byte(0x8A),
+            crate::ps2_keyboard::KEY_MS_INSERT => queue_console_byte(0x8B),
+            crate::ps2_keyboard::KEY_REMOVE => queue_console_byte(0x8C),
+            crate::ps2_keyboard::KEY_SELECT => queue_console_byte(0x8D),
+            crate::ps2_keyboard::KEY_PREV => queue_console_byte(0x8E),
+            crate::ps2_keyboard::KEY_NEXT => queue_console_byte(0x8F),
             crate::ps2_keyboard::KEY_PAGE_UP => {
                 for byte in [0x1B, b'[', b'5', b'~'] { queue_console_byte(byte); }
             }
@@ -238,9 +248,9 @@ fn show_reset_error(message: &[u8]) {
     }
 }
 
-/// Run bounded PDP-11 slices, then service storage and republish the KMD IRQ.
+/// Run bounded PDP-11 slices, service KMD/DW storage, and republish device interrupts.
 /// SDMMC/FatFs access stays in this foreground loop, never in an ISR.
-pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
+pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk + crate::dvk_dw::DwDisk>(
     disks: &D,
     terminal: &mut crate::dvk_terminal::Terminal,
 ) -> ! {
@@ -250,15 +260,13 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
     // previous 4096-cycle batch). Keep device-service latency below 1 ms.
     const SLICE_GUEST_CYCLES: u32 = 6144;
     // Convert guest CPU cycles to DWT cycles using the configured CPU clock.
-    const DWT_CYCLES_PER_GUEST_CYCLE: u32 = 480_000_000 / CPU_FREQUENCY_HZ;
-    const CPU_SLICE_DWT_CYCLES: u32 =
-        SLICE_GUEST_CYCLES * DWT_CYCLES_PER_GUEST_CYCLE;
+    let cpu_slice_dwt_cycles = SLICE_GUEST_CYCLES * (480_000_000 / cpu_frequency_hz());
 
     // Both the DVK line clock and DL11 terminal input service use a 50-Hz
     // foreground cadence. DWT runs at 480 MHz.
     const CLOCK_PERIOD_CYCLES: u32 = 480_000_000 / 50;
     const TTI_POLL_PERIOD_CYCLES: u32 = 480_000_000 / 50;
-    const TTI_RBUF_REPOLL_CYCLES: u32 = crate::dvk_qbus::TTI_RBUF_REPOLL_CYCLES;
+    
     let start_cycles = cortex_m::peripheral::DWT::cycle_count();
     let mut next_cpu_deadline = start_cycles;
     let mut next_clock_tick = start_cycles.wrapping_add(CLOCK_PERIOD_CYCLES);
@@ -308,7 +316,7 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
                 loop { core::hint::spin_loop(); }
             }
             crate::dvk_qbus::reset_for_boot();
-            if !load_boot_sector(disks, 0) {
+            if !load_boot_sector(disks, crate::dvk_disk::configured_boot_unit()) {
                 show_reset_error(b"PDP RESET: DISK FAIL");
                 loop { core::hint::spin_loop(); }
             }
@@ -323,7 +331,7 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
         if crate::dvk_qbus::take_tti_poll_reschedule() {
             // SIMH's RBUF read activates TTI after one serial character time;
             // tti_svc then restores its regular 50-Hz poll cadence.
-            next_tti_poll = now.wrapping_add(TTI_RBUF_REPOLL_CYCLES);
+            next_tti_poll = now.wrapping_add(crate::dvk_qbus::tti_rbuf_repoll_cycles());
         } else if now.wrapping_sub(next_tti_poll) as i32 >= 0 {
             crate::dvk_qbus::poll_console_input(now);
             next_tti_poll = next_tti_poll.wrapping_add(TTI_POLL_PERIOD_CYCLES);
@@ -347,13 +355,13 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
 
         // Pace guest cycles against the configured clock. Foreground
         // device/storage work consumes the same wall-clock budget.
-        next_cpu_deadline = next_cpu_deadline.wrapping_add(CPU_SLICE_DWT_CYCLES);
+        next_cpu_deadline = next_cpu_deadline.wrapping_add(cpu_slice_dwt_cycles);
         let mut pace_now = cortex_m::peripheral::DWT::cycle_count();
         while (pace_now.wrapping_sub(next_cpu_deadline) as i32) < 0 {
             core::hint::spin_loop();
             pace_now = cortex_m::peripheral::DWT::cycle_count();
         }
-        if (pace_now.wrapping_sub(next_cpu_deadline) as i32) >= CPU_SLICE_DWT_CYCLES as i32 {
+        if (pace_now.wrapping_sub(next_cpu_deadline) as i32) >= cpu_slice_dwt_cycles as i32 {
             next_cpu_deadline = pace_now;
         }
 

@@ -13,6 +13,7 @@ mod dvk_cpu_ram;
 mod dvk_cpu;
 mod dvk_cpu_memory;
 mod dvk_kmd;
+mod dvk_dw;
 mod dvk_qbus;
 mod dvk_disk;
 mod dvk_terminal;
@@ -24,6 +25,7 @@ mod cpu;
 use cortex_m_rt::entry;
 use panic_halt as _;
 use stm32h7xx_hal::pac;
+
 
 #[entry]
 fn main() -> ! {
@@ -48,9 +50,9 @@ fn main() -> ! {
 
     // Populate the text grid before LTDC starts rendering.
     text::init();
-    // Solid blue test screen: spaces with a blue cell background.
+    // Match the background used inside the Storage, System, and Keyboard panels.
     for index in 0..(text::TEXT_COLUMNS * text::TEXT_ROWS) {
-        text::set_cell(index, b' ', 0xFFFFFF, 0x0000BD);
+        text::set_cell(index, b' ', 0xFFFFFF, 0x101418);
     }
 
     // Calibrate only when the optional foreground-throughput measurement is enabled.
@@ -78,20 +80,32 @@ fn main() -> ! {
     // Initialize guest RAM and reset the PDP-11 core; skip startup smoke tests.
     dvk_cpu_ram::initialize();
     let cpu_ready = dvk_cpu::initialize();
+    if cpu_ready {
+        // Initialize all Qbus devices, including the DW controller's timed
+        // power-on seek, before loading the guest bootstrap sector.
+        dvk_qbus::reset_for_boot();
+    }
 
-    // Mount the read-only FAT volume.
+    // Mount the FAT volume and retain the KMD and optional DW image handles.
     let disk_images = if cpu_ready {
         dvk_disk::DiskImages::mount(sdmmc).ok()
     } else {
         None
     };
-    // Mount already verifies both configured image lengths and opens both files.
+    // Mount validates all four configured KMD images; the DW image is optional.
     let image_valid = disk_images.is_some();
+    if let Some(images) = disk_images.as_ref() { let cfg=images.config(); dvk_cpu::configure_clock(cfg.cpu_hz); dvk_qbus::configure_terminal_baud(cfg.baud); }
+
+    // Read the raw 8 KiB MC1201.02 monitor image once, then close its file.
+    // The ROM buffer is separate from guest RAM and is not modified afterward.
+    if let Some(images) = disk_images.as_ref() {
+        let _ = images.load_monitor_rom(dvk_cpu_ram::monitor_rom_buffer());
+    }
 
     // Load the KMD bootstrap sector directly; no startup CPU/QBUS/DL11 tests.
     let boot_loaded = if image_valid {
         if let Some(images) = disk_images.as_ref() {
-            dvk_cpu::load_boot_sector(images, 0)
+            dvk_cpu::load_boot_sector(images, images.config().boot_unit)
         } else {
             false
         }
