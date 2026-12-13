@@ -204,6 +204,7 @@ impl Terminal {
 
     /// Clear the guest display and restore LAT after a host-requested restart.
     pub(crate) fn reset_for_guest_restart(&mut self) {
+        crate::text::clear_error_message();
         self.set_keyboard_layout(false);
         self.clear_and_home();
         self.update_cursor_overlay();
