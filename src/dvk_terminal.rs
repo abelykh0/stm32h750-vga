@@ -241,6 +241,15 @@ impl Terminal {
         self.foreground = level;
     }
 
+    /// Temporarily control the renderer cursor from the host settings UI.
+    pub(crate) fn set_host_cursor_visible(&self, visible: bool) {
+        crate::renderer::set_cursor_overlay(
+            (TOP + 1 + self.row) as u16,
+            (LEFT + 1 + self.col) as u16,
+            visible && self.cursor_visible && self.cursor_phase_visible,
+        );
+    }
+
     fn update_cursor_overlay(&self) {
         crate::renderer::set_cursor_overlay(
             (TOP + 1 + self.row) as u16,
