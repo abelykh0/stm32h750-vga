@@ -32,7 +32,6 @@ pub(crate) const KEY_REMOVE: u16 = 0x115;
 pub(crate) const KEY_SELECT: u16 = 0x116;
 pub(crate) const KEY_PREV: u16 = 0x117;
 pub(crate) const KEY_NEXT: u16 = 0x118;
-pub(crate) const KEY_SETTINGS: u16 = 0x119;
 pub(crate) const KEY_ESCAPE: u16 = 0x11A;
 pub(crate) const KEY_SAVE: u16 = 0x11B;
 const QUEUE_MASK: u8 = QUEUE_CAPACITY - 1;
