@@ -253,6 +253,20 @@ static mut FILESYSTEM: core::mem::MaybeUninit<FatFileSystem> =
     core::mem::MaybeUninit::uninit();
 static mut FILESYSTEM_MOUNTED: bool = false;
 
+/// Result of loading the MC1201.02 monitor ROM from the FAT root directory.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum MonitorRomStatus {
+    Loaded,
+    Missing,
+    InvalidSize,
+    ReadError,
+    StorageUnavailable,
+}
+
+/// Raw 8 KiB КР1801РЕ2-055 image expected as 055.ROM.
+const MONITOR_ROM_IMAGE: &str = "055.ROM";
+const MONITOR_ROM_SIZE: usize = 8 * 1024;
+
 /// Mounted FAT volume and four persistent KMD image handles.
 pub(crate) struct DiskImages {
     file0: core::cell::RefCell<KmdFile>,
@@ -328,6 +342,40 @@ impl DiskImages {
             3 => self.file3.try_borrow_mut().map_err(|_| ()),
             _ => Err(()),
         }
+    }
+
+    /// Load the raw 8 KiB monitor image once. The local file handle is
+    /// dropped before returning; CPU execution never accesses FAT/SDMMC.
+    pub(crate) fn load_monitor_rom(
+        &self,
+        buffer: &mut [u8; MONITOR_ROM_SIZE],
+    ) -> Result<(), MonitorRomStatus> {
+        let mut file = unsafe {
+            let fs_ptr = core::ptr::addr_of!(FILESYSTEM).cast::<FatFileSystem>();
+            if !*core::ptr::addr_of!(FILESYSTEM_MOUNTED) {
+                return Err(MonitorRomStatus::StorageUnavailable);
+            }
+            (&*fs_ptr).root_dir().open_file(MONITOR_ROM_IMAGE)
+                .map_err(|_| MonitorRomStatus::Missing)?
+        };
+
+        let mut offset = 0usize;
+        while offset < buffer.len() {
+            let count = file.read(&mut buffer[offset..])
+                .map_err(|_| MonitorRomStatus::ReadError)?;
+            if count == 0 {
+                return Err(MonitorRomStatus::InvalidSize);
+            }
+            offset += count;
+        }
+
+        // Reject oversized files too; only an exact raw 8192-byte image is valid.
+        let mut extra = [0u8; 1];
+        if file.read(&mut extra).map_err(|_| MonitorRomStatus::ReadError)? != 0 {
+            return Err(MonitorRomStatus::InvalidSize);
+        }
+        drop(file);
+        Ok(())
     }
 
     /// Return the configured image name and its FAT read-only state.
