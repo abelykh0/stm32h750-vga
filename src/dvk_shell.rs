@@ -92,14 +92,11 @@ macro_rules! win1251 {
 }
 
 /// Draw the host shell once, before constructing the guest terminal viewport.
-pub(crate) fn draw(
-    images: Option<&crate::dvk_disk::DiskImages>,
-    rom_status: crate::dvk_disk::MonitorRomStatus,
-) {
+pub(crate) fn draw(images: Option<&crate::dvk_disk::DiskImages>) {
     draw_shell_background();
     draw_outer_frame();
     draw_header();
-    draw_storage_panel(images, rom_status);
+    draw_storage_panel(images);
     draw_system_panel(false);
     draw_keyboard_panel();
     draw_host_footer();
@@ -112,10 +109,7 @@ pub(crate) fn set_keyboard_layout(russian: bool) {
     draw_text(row, 12, layout, INFO_AMBER, PANEL_BG);
 }
 
-fn draw_storage_panel(
-    images: Option<&crate::dvk_disk::DiskImages>,
-    rom_status: crate::dvk_disk::MonitorRomStatus,
-) {
+fn draw_storage_panel(images: Option<&crate::dvk_disk::DiskImages>) {
     const COLUMN: usize = 4;
     draw_block(2, TOP, 34, 14, ACCENT, PANEL_BG);
     draw_text(TOP, COLUMN - 1, b" STORAGE / KMD + DW ", ACCENT, SHELL_BG);
@@ -152,7 +146,7 @@ fn draw_storage_panel(
     }
 
     // Optional DW hard disk uses its own controller, not a KMD floppy unit.
-    let dw_row = TOP + 11;
+    let dw_row = TOP + 12;
     draw_text(dw_row, COLUMN, b"DW: ", ACCENT, PANEL_BG);
     let mut dw_name = [b' '; 18];
     let mut dw_mode: &[u8] = b"EMPTY";
@@ -163,7 +157,7 @@ fn draw_storage_panel(
         dw_mode = if read_only { b"RO" } else { b"RW" };
     }
     let dw_name_color = if dw_mode == b"EMPTY" { TEXT_MUTED } else { FILE_NAME_FG };
-    draw_text(dw_row, COLUMN + 4, &dw_name, dw_name_color, PANEL_BG);
+    draw_text(dw_row, COLUMN + 5, &dw_name, dw_name_color, PANEL_BG);
     let mut dw_mode_field = [b' '; 5];
     dw_mode_field[..dw_mode.len()].copy_from_slice(dw_mode);
     let dw_mode_color = match dw_mode {
@@ -173,18 +167,7 @@ fn draw_storage_panel(
     };
     draw_text(dw_row, COLUMN + 25, &dw_mode_field, dw_mode_color, PANEL_BG);
 
-    // Dedicated STORAGE row for the CPU monitor ROM (not a disk unit).
-    let rom_row = TOP + 12;
-    draw_text(rom_row, COLUMN, b"ROM: ", ACCENT, PANEL_BG);
-    draw_text(rom_row, COLUMN + 5, b"055.ROM", FILE_NAME_FG, PANEL_BG);
-    let (rom_label, rom_color): (&[u8], u32) = match rom_status {
-        crate::dvk_disk::MonitorRomStatus::Loaded => (b"LOADED", STATUS_RW),
-        crate::dvk_disk::MonitorRomStatus::Missing => (b"MISSING", 0xFF4040),
-        crate::dvk_disk::MonitorRomStatus::InvalidSize => (b"BAD SIZE", 0xFF4040),
-        crate::dvk_disk::MonitorRomStatus::ReadError => (b"READ ERR", 0xFF4040),
-        crate::dvk_disk::MonitorRomStatus::StorageUnavailable => (b"NO SD", TEXT_MUTED),
-    };
-    draw_text(rom_row, COLUMN + 22, rom_label, rom_color, PANEL_BG);
+
 }
 
 fn draw_system_panel(russian: bool) {
