@@ -195,7 +195,7 @@ fn draw_system_panel(russian: bool) {
 
     draw_text(top + 3, COLUMN, b"BAUD:", TEXT_MUTED, PANEL_BG);
     let mut baud = [b' '; 5];
-    let mut value = crate::dvk_qbus::TERMINAL_BAUD_RATE;
+    let mut value = crate::dvk_qbus::terminal_baud_rate();
     for index in (0..5).rev() {
         baud[index] = b'0' + (value % 10) as u8;
         value /= 10;
@@ -203,7 +203,7 @@ fn draw_system_panel(russian: bool) {
     draw_text(top + 3, COLUMN + 8, &baud, INFO_AMBER, PANEL_BG);
 
     draw_text(top + 5, COLUMN, b"CPU:", TEXT_MUTED, PANEL_BG);
-    let mhz = crate::dvk_cpu::CPU_FREQUENCY_HZ / 1_000_000;
+    let mhz = crate::dvk_cpu::cpu_frequency_hz() / 1_000_000;
     let mut digits = [b' '; 3];
     let mut value = mhz;
     for index in (0..3).rev() {
