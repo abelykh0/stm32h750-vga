@@ -155,6 +155,7 @@ impl Dw {
         self.err |= ERR_ADDRESS;
         self.csr |= CSR_ERR;
         self.operation = Operation::None;
+        self.format_track = false;
         self.word_pending = false;
         self.raise_done();
     }
