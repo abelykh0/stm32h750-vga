@@ -17,6 +17,8 @@ const IMAGE_SECTORS: u16 = 80 * 2 * 10;
 const IMAGE_SIZE: u64 = IMAGE_SECTORS as u64 * SECTOR_SIZE as u64;
 const KMD0_IMAGE: &str = "MY80_System.DSK";
 const KMD1_IMAGE: &str = "MIX_SC_KCGD_MY.DSK";
+const KMD2_IMAGE: &str = "MY2.DSK";
+const KMD3_IMAGE: &str = "MY3.DSK";
 
 /// ASCII-compatible OEM conversion is sufficient for the fixed image filename.
 #[derive(Clone, Copy, Debug)]
@@ -243,12 +245,16 @@ static mut FILESYSTEM: core::mem::MaybeUninit<FatFileSystem> =
     core::mem::MaybeUninit::uninit();
 static mut FILESYSTEM_MOUNTED: bool = false;
 
-/// Mounted FAT volume and two persistent KMD image handles.
+/// Mounted FAT volume and four persistent KMD image handles.
 pub(crate) struct DiskImages {
     file0: core::cell::RefCell<KmdFile>,
     file1: core::cell::RefCell<KmdFile>,
+    file2: core::cell::RefCell<KmdFile>,
+    file3: core::cell::RefCell<KmdFile>,
     read_only0: bool,
     read_only1: bool,
+    read_only2: bool,
+    read_only3: bool,
 }
 
 impl DiskImages {
@@ -276,15 +282,23 @@ impl DiskImages {
             let fs: &'static FatFileSystem = &*fs_ptr;
             let read_only0 = image_is_read_only(fs, KMD0_IMAGE)?;
             let read_only1 = image_is_read_only(fs, KMD1_IMAGE)?;
+            let read_only2 = image_is_read_only(fs, KMD2_IMAGE)?;
+            let read_only3 = image_is_read_only(fs, KMD3_IMAGE)?;
             let file0 = fs.root_dir().open_file(KMD0_IMAGE).map_err(|_| ())?;
             let file1 = fs.root_dir().open_file(KMD1_IMAGE).map_err(|_| ())?;
+            let file2 = fs.root_dir().open_file(KMD2_IMAGE).map_err(|_| ())?;
+            let file3 = fs.root_dir().open_file(KMD3_IMAGE).map_err(|_| ())?;
             let result = Self {
                 file0: core::cell::RefCell::new(file0),
                 file1: core::cell::RefCell::new(file1),
+                file2: core::cell::RefCell::new(file2),
+                file3: core::cell::RefCell::new(file3),
                 read_only0,
                 read_only1,
+                read_only2,
+                read_only3,
             };
-            for unit in 0..=1 {
+            for unit in 0..=3 {
                 let image_length = result.file_mut(unit)?.seek(SeekFrom::End(0)).map_err(|_| ())?;
                 if image_length != IMAGE_SIZE {
                     return Err(());
@@ -302,6 +316,8 @@ impl DiskImages {
         match unit {
             0 => self.file0.try_borrow_mut().map_err(|_| ()),
             1 => self.file1.try_borrow_mut().map_err(|_| ()),
+            2 => self.file2.try_borrow_mut().map_err(|_| ()),
+            3 => self.file3.try_borrow_mut().map_err(|_| ()),
             _ => Err(()),
         }
     }
@@ -311,6 +327,8 @@ impl DiskImages {
         match unit {
             0 => Some((KMD0_IMAGE, self.read_only0)),
             1 => Some((KMD1_IMAGE, self.read_only1)),
+            2 => Some((KMD2_IMAGE, self.read_only2)),
+            3 => Some((KMD3_IMAGE, self.read_only3)),
             _ => None,
         }
     }
@@ -322,7 +340,7 @@ impl DiskImages {
         sector: u16,
         buffer: &mut [u8; SECTOR_SIZE],
     ) -> Result<(), ()> {
-        if unit > 1 || sector >= IMAGE_SECTORS {
+        if unit > 3 || sector >= IMAGE_SECTORS {
             return Err(());
         }
 
@@ -343,7 +361,13 @@ impl DiskImages {
         sector: u16,
         buffer: &[u8; SECTOR_SIZE],
     ) -> Result<(), ()> {
-        if unit > 1 || sector >= IMAGE_SECTORS || (match unit { 0 => self.read_only0, 1 => self.read_only1, _ => true }) {
+        if unit > 3 || sector >= IMAGE_SECTORS || (match unit {
+            0 => self.read_only0,
+            1 => self.read_only1,
+            2 => self.read_only2,
+            3 => self.read_only3,
+            _ => true,
+        }) {
             return Err(());
         }
 
@@ -368,7 +392,9 @@ impl crate::dvk_kmd::KmdDisk for DiskImages {
         match unit {
             0 => self.read_only0,
             1 => self.read_only1,
-            _ => false,
+            2 => self.read_only2,
+            3 => self.read_only3,
+            _ => true,
         }
     }
 
