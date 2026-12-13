@@ -118,10 +118,17 @@ fn draw(bytes: &[u8], cursor: usize, saved: bool) {
     put(3, 2, b"F10: save and restart   Esc: discard and restart", FG, BG);
     let mut row = 5usize;
     let mut col = 2usize;
+    let mut cursor_drawn = false;
     for (index, byte) in bytes.iter().copied().enumerate() {
-        if byte == b'\n' { row += 1; col = 2; }
-        else if byte != b'\r' {
-            let (fg, bg) = if index == cursor { (BG, FG) } else { (FG, BG) };
+        if index == cursor && (byte == b'\\n' || byte == b'\\r') {
+            if row < VIEW_ROWS - 2 && col < VIEW_COLUMNS - 1 {
+                text::set_cell((VIEW_TOP + row) * text::TEXT_COLUMNS + VIEW_LEFT + col, b' ', BG, FG);
+                cursor_drawn = true;
+            }
+        }
+        if byte == b'\\n' { row += 1; col = 2; }
+        else if byte != b'\\r' {
+            let (fg, bg) = if index == cursor { cursor_drawn = true; (BG, FG) } else { (FG, BG) };
             if row < VIEW_ROWS - 2 && col < VIEW_COLUMNS - 1 {
                 text::set_cell((VIEW_TOP + row) * text::TEXT_COLUMNS + VIEW_LEFT + col, byte, fg, bg);
             }
@@ -129,7 +136,7 @@ fn draw(bytes: &[u8], cursor: usize, saved: bool) {
             if col >= VIEW_COLUMNS - 2 { row += 1; col = 2; }
         }
     }
-    if cursor == bytes.len() && row < VIEW_ROWS - 2 && col < VIEW_COLUMNS - 1 {
+    if !cursor_drawn && cursor == bytes.len() && row < VIEW_ROWS - 2 && col < VIEW_COLUMNS - 1 {
         text::set_cell((VIEW_TOP + row) * text::TEXT_COLUMNS + VIEW_LEFT + col, b' ', BG, FG);
     }
     let status = if saved { b"Saved. Restarting..." as &[u8] } else { b"F10 saves; Esc discards changes." as &[u8] };
