@@ -18,6 +18,7 @@ const FILE_NAME_FG: u32 = 0xBDFFFF;
 const ACCENT: u32 = 0x5ABAFF;
 const STATUS_RO: u32 = 0xFFBA00;
 const STATUS_RW: u32 = 0x7BFBFF;
+const STATUS_BAD: u32 = 0xFF3030;
 
 const HORIZONTAL: u8 = 0x01;
 const VERTICAL: u8 = 0x02;
@@ -120,11 +121,13 @@ fn draw_storage_panel(images: Option<&crate::dvk_disk::DiskImages>) {
         let row = TOP + 4 + unit as usize * 2;
         let mut name_buffer = [b' '; 18];
         let mut mode: &[u8] = b"EMPTY";
-        if let Some((name, read_only)) = images.and_then(|disk| disk.image_status(unit)) {
+        let mut valid = false;
+        if let Some((name, read_only, available)) = images.and_then(|disk| disk.image_status(unit)) {
+            valid = available;
             let bytes = name.as_bytes();
             let count = bytes.len().min(name_buffer.len());
             name_buffer[..count].copy_from_slice(&bytes[..count]);
-            mode = if read_only { b"RO" } else { b"RW" };
+            mode = if !available { b"NA" } else if read_only { b"RO" } else { b"RW" };
         }
         let prefix: &[u8] = match unit {
             0 => b"MY0: ",
@@ -133,11 +136,12 @@ fn draw_storage_panel(images: Option<&crate::dvk_disk::DiskImages>) {
             _ => b"MY3: ",
         };
         draw_text(row, COLUMN, prefix, ACCENT, PANEL_BG);
-        let name_color = if mode == b"EMPTY" { TEXT_MUTED } else { FILE_NAME_FG };
+        let name_color = if mode == b"EMPTY" { TEXT_MUTED } else if !valid { STATUS_BAD } else { FILE_NAME_FG };
         draw_text(row, COLUMN + 5, &name_buffer, name_color, PANEL_BG);
         let mode_color = match mode {
             b"RO" => STATUS_RO,
             b"RW" => STATUS_RW,
+            b"NA" => STATUS_BAD,
             _ => TEXT_MUTED,
         };
         let mut mode_field = [b' '; 5];
@@ -150,19 +154,22 @@ fn draw_storage_panel(images: Option<&crate::dvk_disk::DiskImages>) {
     draw_text(dw_row, COLUMN, b"DW: ", ACCENT, PANEL_BG);
     let mut dw_name = [b' '; 18];
     let mut dw_mode: &[u8] = b"EMPTY";
-    if let Some((name, read_only, _cylinders)) = images.and_then(|disk| disk.dw_image_status()) {
+    let mut dw_valid = false;
+    if let Some((name, read_only, available, _cylinders)) = images.and_then(|disk| disk.dw_image_status()) {
+        dw_valid = available;
         let bytes = name.as_bytes();
         let count = bytes.len().min(dw_name.len());
         dw_name[..count].copy_from_slice(&bytes[..count]);
-        dw_mode = if read_only { b"RO" } else { b"RW" };
+        dw_mode = if !available { b"NA" } else if read_only { b"RO" } else { b"RW" };
     }
-    let dw_name_color = if dw_mode == b"EMPTY" { TEXT_MUTED } else { FILE_NAME_FG };
+    let dw_name_color = if dw_mode == b"EMPTY" { TEXT_MUTED } else if !dw_valid { STATUS_BAD } else { FILE_NAME_FG };
     draw_text(dw_row, COLUMN + 5, &dw_name, dw_name_color, PANEL_BG);
     let mut dw_mode_field = [b' '; 5];
     dw_mode_field[..dw_mode.len()].copy_from_slice(dw_mode);
     let dw_mode_color = match dw_mode {
         b"RO" => STATUS_RO,
         b"RW" => STATUS_RW,
+        b"NA" => STATUS_BAD,
         _ => TEXT_MUTED,
     };
     draw_text(dw_row, COLUMN + 25, &dw_mode_field, dw_mode_color, PANEL_BG);
