@@ -221,7 +221,7 @@ fn service_keyboard_input(terminal: &mut crate::dvk_terminal::Terminal) -> bool 
                 terminal.set_keyboard_layout(false);
                 queue_console_byte(0x0F);
             }
-            crate::ps2_keyboard::KEY_PS => queue_console_byte(0x0A), // LF, not normalized to CR.
+            crate::ps2_keyboard::KEY_PS | crate::ps2_keyboard::KEY_SAVE => queue_console_byte(0x0A), // LF, not normalized to CR.
             crate::ps2_keyboard::KEY_C1 => queue_console_byte(0x01), // С1: SOH.
             byte if byte <= 0xFF => {
                 let mut byte = byte as u8;
