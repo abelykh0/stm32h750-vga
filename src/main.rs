@@ -32,26 +32,31 @@ use stm32h7xx_hal::pac;
 /// R2 mirrors R7 and B2 mirrors B7; green retains six independent bits.
 fn draw_rgb565_wire_diagnostic() {
     const START_COLUMN: usize = 8;
-    const SWATCH_WIDTH: usize = 8;
-    const WIRES: [(&[u8], u32); 18] = [
+    // Six columns per swatch fit all 18 wire tests and four references on one row.
+    const SWATCH_WIDTH: usize = 6;
+    const TESTS: [(&[u8], u32); 22] = [
         (b"R2", 0x800000), // mirrors R7
         (b"R3", 0x080000),
         (b"R4", 0x100000),
         (b"R5", 0x200000),
         (b"R6", 0x400000),
         (b"R7", 0x800000),
+        (b"R FULL", 0xFF0000),
         (b"G2", 0x000400),
         (b"G3", 0x000800),
         (b"G4", 0x001000),
         (b"G5", 0x002000),
         (b"G6", 0x004000),
         (b"G7", 0x008000),
+        (b"G FULL", 0x00FF00),
         (b"B2", 0x000080), // mirrors B7
         (b"B3", 0x000008),
         (b"B4", 0x000010),
         (b"B5", 0x000020),
         (b"B6", 0x000040),
         (b"B7", 0x000080),
+        (b"B FULL", 0x0000FF),
+        (b"WHITE", 0xFFFFFF),
     ];
 
     let title = b"RGB565 DATA-LINE TEST";
@@ -59,7 +64,7 @@ fn draw_rgb565_wire_diagnostic() {
         text::set_cell(4 * text::TEXT_COLUMNS + column + START_COLUMN, byte, 0xFFFFFF, 0x0000BD);
     }
 
-    for (index, (label, color)) in WIRES.iter().copied().enumerate() {
+    for (index, (label, color)) in TESTS.iter().copied().enumerate() {
         let left = START_COLUMN + index * SWATCH_WIDTH;
         for offset in 0..SWATCH_WIDTH {
             text::set_cell(
@@ -73,36 +78,6 @@ fn draw_rgb565_wire_diagnostic() {
         for (offset, byte) in label.iter().copied().enumerate() {
             text::set_cell(
                 6 * text::TEXT_COLUMNS + label_column + offset,
-                byte,
-                0xFFFFFF,
-                0x0000BD,
-            );
-        }
-    }
-
-    // Full-intensity references make channel-level faults visible even when
-    // individual low-order RGB565 bits are too dim to distinguish from black.
-    const REFERENCES: [(&[u8], u32); 4] = [
-        (b"FULL RED", 0xFF0000),
-        (b"FULL GREEN", 0x00FF00),
-        (b"FULL BLUE", 0x0000FF),
-        (b"FULL WHITE", 0xFFFFFF),
-    ];
-    const REFERENCE_WIDTH: usize = 12;
-    const REFERENCE_START: usize = START_COLUMN;
-    for (index, (label, color)) in REFERENCES.iter().copied().enumerate() {
-        let left = REFERENCE_START + index * REFERENCE_WIDTH;
-        for offset in 0..REFERENCE_WIDTH {
-            text::set_cell(
-                7 * text::TEXT_COLUMNS + left + offset,
-                b' ',
-                color,
-                color,
-            );
-        }
-        for (offset, byte) in label.iter().copied().enumerate() {
-            text::set_cell(
-                8 * text::TEXT_COLUMNS + left + offset,
                 byte,
                 0xFFFFFF,
                 0x0000BD,
