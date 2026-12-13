@@ -263,6 +263,16 @@ fn show_reset_error(message: &[u8]) {
     }
 }
 
+/// A stopped guest keeps the host settings hotkey alive.
+fn wait_for_host_settings() {
+    loop {
+        if crate::ps2_keyboard::take_settings_request() {
+            return;
+        }
+        core::hint::spin_loop();
+    }
+}
+
 /// Run bounded PDP-11 slices, service KMD/DW storage, and republish device interrupts.
 /// SDMMC/FatFs access stays in this foreground loop, never in an ISR.
 pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk + crate::dvk_dw::DwDisk>(
@@ -301,9 +311,8 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk + crate::dvk_dw::DwDisk>(
                     0x0000FF,
                 );
             }
-            loop {
-                core::hint::spin_loop();
-            }
+            wait_for_host_settings();
+            return HostAction::Settings;
         }
 
         if crate::dvk_qbus::take_clock_restart() {
@@ -330,12 +339,14 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk + crate::dvk_dw::DwDisk>(
             // boot sector so F5 restarts the guest from its disk bootstrap.
             if !initialize() {
                 show_reset_error(b"PDP RESET: CPU FAIL");
-                loop { core::hint::spin_loop(); }
+                wait_for_host_settings();
+                return HostAction::Settings;
             }
             crate::dvk_qbus::reset_for_boot();
             if !load_boot_sector(disks, crate::dvk_disk::configured_boot_unit()) {
                 show_reset_error(b"PDP RESET: DISK FAIL");
-                loop { core::hint::spin_loop(); }
+                wait_for_host_settings();
+                return HostAction::Settings;
             }
             AR2_PENDING.store(0, core::sync::atomic::Ordering::Relaxed);
             next_clock_tick = now.wrapping_add(CLOCK_PERIOD_CYCLES);
