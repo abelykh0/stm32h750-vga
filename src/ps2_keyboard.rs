@@ -32,6 +32,8 @@ pub(crate) const KEY_REMOVE: u16 = 0x115;
 pub(crate) const KEY_SELECT: u16 = 0x116;
 pub(crate) const KEY_PREV: u16 = 0x117;
 pub(crate) const KEY_NEXT: u16 = 0x118;
+pub(crate) const KEY_SETTINGS: u16 = 0x119;
+pub(crate) const KEY_ESCAPE: u16 = 0x11A;
 const QUEUE_MASK: u8 = QUEUE_CAPACITY - 1;
 
 // APB1 timer clock is 240 MHz (PCLK1=120 MHz, timer clock doubled).
@@ -218,6 +220,8 @@ fn handle_scan_code(code: u8) {
         }
         return;
     }
+    if code == 0x06 { if !released { queue_key(KEY_SETTINGS); } return; } // F2 -> host settings
+    if code == 0x76 { if !released { queue_key(KEY_ESCAPE); } return; } // Escape
     if code == 0x03 { if !released { queue_key(KEY_RESET); } return; } // F5 -> guest reset
     if code == 0x07 { if !released { queue_key(KEY_STOP); } return; } // F12 -> STOP
     if code == 0x09 { if !released { queue_key(KEY_PS); } return; } // F10 -> line feed
