@@ -379,12 +379,20 @@ pub(crate) enum MonitorRomStatus {
 const MONITOR_ROM_IMAGE: &str = "055.ROM";
 const MONITOR_ROM_SIZE: usize = 8 * 1024;
 
+
+/// Open and validate one configured 1.2 MB KMD image independently.
+fn open_kmd_image(fs: &'static FatFileSystem, name: &str) -> (Option<core::cell::RefCell<KmdFile>>, bool) {
+    let read_only = image_is_read_only(fs, name).unwrap_or(false);
+    let Some(mut file) = fs.root_dir().open_file(name).ok() else { return (None, read_only); };
+    if file.seek(SeekFrom::End(0)).ok() != Some(IMAGE_SIZE) { return (None, read_only); }
+    (Some(core::cell::RefCell::new(file)), read_only)
+}
 /// Mounted FAT volume and four persistent KMD image handles.
 pub(crate) struct DiskImages {
-    file0: core::cell::RefCell<KmdFile>,
-    file1: core::cell::RefCell<KmdFile>,
-    file2: core::cell::RefCell<KmdFile>,
-    file3: core::cell::RefCell<KmdFile>,
+    file0: Option<core::cell::RefCell<KmdFile>>,
+    file1: Option<core::cell::RefCell<KmdFile>>,
+    file2: Option<core::cell::RefCell<KmdFile>>,
+    file3: Option<core::cell::RefCell<KmdFile>>,
     read_only0: bool,
     read_only1: bool,
     read_only2: bool,
@@ -396,131 +404,63 @@ pub(crate) struct DiskImages {
 }
 
 impl DiskImages {
-    /// Mount the FAT volume. The SD card must already have been initialized.
-    pub(crate) fn mount(
-        sdmmc: Sdmmc<pac::SDMMC1, SdCard>,
-    ) -> Result<Self, ()> {
-        // SAFETY: the firmware mounts this volume exactly once, before the
-        // emulator starts. Keeping it in static storage gives the retained
-        // File handle a stable 'static borrow; it is never moved or unmounted.
+    /// Mount the FAT volume. Invalid individual images are recorded as unavailable;
+    /// they do not prevent the other configured drives from being used.
+    pub(crate) fn mount(sdmmc: Sdmmc<pac::SDMMC1, SdCard>) -> Result<Self, ()> {
         unsafe {
-            if *core::ptr::addr_of!(FILESYSTEM_MOUNTED) {
-                return Err(());
-            }
+            if *core::ptr::addr_of!(FILESYSTEM_MOUNTED) { return Err(()); }
             let stream = SdCardStream::new(sdmmc);
-            let filesystem = fatfs::FileSystem::new(
-                stream,
+            let filesystem = fatfs::FileSystem::new(stream,
                 fatfs::FsOptions::new().oem_cp_converter(ImageNameConverter),
             ).map_err(|_| ())?;
             let fs_ptr = core::ptr::addr_of_mut!(FILESYSTEM).cast::<FatFileSystem>();
             fs_ptr.write(filesystem);
-            // Mark storage initialized before creating the borrowed file handle;
-            // even a later open/validation failure must not reinitialize it.
             *core::ptr::addr_of_mut!(FILESYSTEM_MOUNTED) = true;
             let fs: &'static FatFileSystem = &*fs_ptr;
-            let config = EmulatorConfig::load(fs);
-            BOOT_UNIT.store(config.boot_unit, core::sync::atomic::Ordering::Relaxed);
-            let read_only0 = image_is_read_only(fs, config.image_name(0))?;
-            let read_only1 = image_is_read_only(fs, config.image_name(1))?;
-            let read_only2 = image_is_read_only(fs, config.image_name(2))?;
-            let read_only3 = image_is_read_only(fs, config.image_name(3))?;
-            let file0 = fs.root_dir().open_file(config.image_name(0)).map_err(|_| ())?;
-            let file1 = fs.root_dir().open_file(config.image_name(1)).map_err(|_| ())?;
-            let file2 = fs.root_dir().open_file(config.image_name(2)).map_err(|_| ())?;
-            let file3 = fs.root_dir().open_file(config.image_name(3)).map_err(|_| ())?;
-
-            // Optional DW hard disk: default 4 heads, 16 sectors, 512 bytes.
-            let dw_read_only = image_is_read_only(fs, config.image_name(4)).unwrap_or(false);
-            let dw_open = fs.root_dir().open_file(config.image_name(4)).ok().and_then(|mut file| {
-                let bytes = file.seek(SeekFrom::End(0)).ok()?;
-                let cylinders = bytes / DW_TRACK_BYTES;
-                if cylinders == 0 || cylinders > 1024 { return None; }
-                Some((core::cell::RefCell::new(file), cylinders as u16))
-            });
-            let (dw_file, dw_cylinders) = match dw_open {
-                Some((file, cylinders)) => (Some(file), cylinders),
-                None => (None, 0),
-            };
-            let result = Self {
-                file0: core::cell::RefCell::new(file0),
-                file1: core::cell::RefCell::new(file1),
-                file2: core::cell::RefCell::new(file2),
-                file3: core::cell::RefCell::new(file3),
-                read_only0,
-                read_only1,
-                read_only2,
-                read_only3,
-                dw_file,
-                dw_cylinders,
-                dw_read_only,
-                config,
-            };
-            for unit in 0..=3 {
-                let image_length = result.file_mut(unit)?.seek(SeekFrom::End(0)).map_err(|_| ())?;
-                if image_length != IMAGE_SIZE {
-                    return Err(());
-                }
-            }
-            Ok(result)
+            Ok(Self::open_configured_images(fs))
         }
     }
 
-    /// Reopen emulator image handles against the already-mounted FAT volume.
-    /// This is used after leaving the settings editor; SDMMC and FAT are not remounted.
+    /// Reopen configured image handles without remounting SDMMC/FAT.
     pub(crate) fn reopen_from_mounted() -> Result<Self, ()> {
         unsafe {
-            if !*core::ptr::addr_of!(FILESYSTEM_MOUNTED) {
-                return Err(());
-            }
-            let fs_ptr = core::ptr::addr_of!(FILESYSTEM).cast::<FatFileSystem>();
-            let fs: &'static FatFileSystem = &*fs_ptr;
-            let config = EmulatorConfig::load(fs);
-            BOOT_UNIT.store(config.boot_unit, core::sync::atomic::Ordering::Relaxed);
-            let read_only0 = image_is_read_only(fs, config.image_name(0))?;
-            let read_only1 = image_is_read_only(fs, config.image_name(1))?;
-            let read_only2 = image_is_read_only(fs, config.image_name(2))?;
-            let read_only3 = image_is_read_only(fs, config.image_name(3))?;
-            let file0 = fs.root_dir().open_file(config.image_name(0)).map_err(|_| ())?;
-            let file1 = fs.root_dir().open_file(config.image_name(1)).map_err(|_| ())?;
-            let file2 = fs.root_dir().open_file(config.image_name(2)).map_err(|_| ())?;
-            let file3 = fs.root_dir().open_file(config.image_name(3)).map_err(|_| ())?;
-            let dw_read_only = image_is_read_only(fs, config.image_name(4)).unwrap_or(false);
-            let dw_open = fs.root_dir().open_file(config.image_name(4)).ok().and_then(|mut file| {
-                let bytes = file.seek(SeekFrom::End(0)).ok()?;
-                let cylinders = bytes / DW_TRACK_BYTES;
-                if cylinders == 0 || cylinders > 1024 { return None; }
-                Some((core::cell::RefCell::new(file), cylinders as u16))
-            });
-            let (dw_file, dw_cylinders) = match dw_open {
-                Some((file, cylinders)) => (Some(file), cylinders),
-                None => (None, 0),
-            };
-            let result = Self {
-                file0: core::cell::RefCell::new(file0),
-                file1: core::cell::RefCell::new(file1),
-                file2: core::cell::RefCell::new(file2),
-                file3: core::cell::RefCell::new(file3),
-                read_only0, read_only1, read_only2, read_only3,
-                dw_file, dw_cylinders, dw_read_only, config,
-            };
-            for unit in 0..=3 {
-                let image_length = result.file_mut(unit)?.seek(SeekFrom::End(0)).map_err(|_| ())?;
-                if image_length != IMAGE_SIZE { return Err(()); }
-            }
-            Ok(result)
+            if !*core::ptr::addr_of!(FILESYSTEM_MOUNTED) { return Err(()); }
+            let fs = &*core::ptr::addr_of!(FILESYSTEM).cast::<FatFileSystem>();
+            Ok(Self::open_configured_images(fs))
         }
     }
 
+    fn open_configured_images(fs: &'static FatFileSystem) -> Self {
+        let config = EmulatorConfig::load(fs);
+        BOOT_UNIT.store(config.boot_unit, core::sync::atomic::Ordering::Relaxed);
+        let (file0, read_only0) = open_kmd_image(fs, config.image_name(0));
+        let (file1, read_only1) = open_kmd_image(fs, config.image_name(1));
+        let (file2, read_only2) = open_kmd_image(fs, config.image_name(2));
+        let (file3, read_only3) = open_kmd_image(fs, config.image_name(3));
+        let dw_read_only = image_is_read_only(fs, config.image_name(4)).unwrap_or(false);
+        let dw_open = fs.root_dir().open_file(config.image_name(4)).ok().and_then(|mut file| {
+            let bytes = file.seek(SeekFrom::End(0)).ok()?;
+            let cylinders = bytes / DW_TRACK_BYTES;
+            if cylinders == 0 || cylinders > 1024 { return None; }
+            Some((core::cell::RefCell::new(file), cylinders as u16))
+        });
+        let (dw_file, dw_cylinders) = match dw_open {
+            Some((file, cylinders)) => (Some(file), cylinders),
+            None => (None, 0),
+        };
+        Self { file0, file1, file2, file3, read_only0, read_only1, read_only2, read_only3,
+            dw_file, dw_cylinders, dw_read_only, config }
+    }
     /// Access the retained file handle. All disk service is serialized in the
     /// foreground emulator loop; no ISR or concurrent caller may access it.
     fn file_mut(&self, unit: u8) -> Result<core::cell::RefMut<'_, KmdFile>, ()> {
         // KMD storage is foreground-only. RefCell also detects accidental
         // reentrant access instead of permitting aliased mutable file handles.
         match unit {
-            0 => self.file0.try_borrow_mut().map_err(|_| ()),
-            1 => self.file1.try_borrow_mut().map_err(|_| ()),
-            2 => self.file2.try_borrow_mut().map_err(|_| ()),
-            3 => self.file3.try_borrow_mut().map_err(|_| ()),
+            0 => self.file0.as_ref().ok_or(())?.try_borrow_mut().map_err(|_| ()),
+            1 => self.file1.as_ref().ok_or(())?.try_borrow_mut().map_err(|_| ()),
+            2 => self.file2.as_ref().ok_or(())?.try_borrow_mut().map_err(|_| ()),
+            3 => self.file3.as_ref().ok_or(())?.try_borrow_mut().map_err(|_| ()),
             _ => Err(()),
         }
     }
@@ -562,19 +502,23 @@ impl DiskImages {
     /// Return the configured image name and its FAT read-only state.
     pub(crate) fn config(&self)->EmulatorConfig{self.config}
 
-    pub(crate) fn image_status(&self, unit: u8) -> Option<(&str, bool)> {
-        match unit {
-            0 => Some((self.config.image_name(0), self.read_only0)),
-            1 => Some((self.config.image_name(1), self.read_only1)),
-            2 => Some((self.config.image_name(2), self.read_only2)),
-            3 => Some((self.config.image_name(3), self.read_only3)),
-            _ => None,
-        }
+    /// Configured KMD image name, read-only flag, and validity.
+    pub(crate) fn image_status(&self, unit: u8) -> Option<(&str, bool, bool)> {
+        let (file, read_only) = match unit {
+            0 => (&self.file0, self.read_only0),
+            1 => (&self.file1, self.read_only1),
+            2 => (&self.file2, self.read_only2),
+            3 => (&self.file3, self.read_only3),
+            _ => return None,
+        };
+        Some((self.config.image_name(unit as usize), read_only, file.is_some()))
     }
 
-    /// Optional DW image status: file name, write protection, cylinder count.
-    pub(crate) fn dw_image_status(&self) -> Option<(&str, bool, u16)> {
-        self.dw_file.as_ref().map(|_| (self.config.image_name(4), self.dw_read_only, self.dw_cylinders))
+    /// Configured DW image name, read-only flag, and validity.
+    pub(crate) fn dw_image_status(&self) -> Option<(&str, bool, bool, u16)> {
+        (!self.config.image_name(4).is_empty()).then_some((
+            self.config.image_name(4), self.dw_read_only, self.dw_file.is_some(), self.dw_cylinders
+        ))
     }
 
     fn dw_file_mut(&self) -> Result<core::cell::RefMut<'_, KmdFile>, ()> {
@@ -660,10 +604,10 @@ impl DiskImages {
 impl crate::dvk_kmd::KmdDisk for DiskImages {
     fn is_read_only(&self, unit: u8) -> bool {
         match unit {
-            0 => self.read_only0,
-            1 => self.read_only1,
-            2 => self.read_only2,
-            3 => self.read_only3,
+            0 => self.file0.is_none() || self.read_only0,
+            1 => self.file1.is_none() || self.read_only1,
+            2 => self.file2.is_none() || self.read_only2,
+            3 => self.file3.is_none() || self.read_only3,
             _ => true,
         }
     }
