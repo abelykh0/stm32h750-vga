@@ -211,8 +211,9 @@ impl FatSeek for SdCardStream {
     }
 }
 
-/// Read the FAT READ_ONLY attribute from the root-directory LFN entry.
-/// Both configured KMD image names require long-filename entries.
+/// Read the FAT READ_ONLY attribute from a root-directory entry.
+/// Match either its long filename or its 8.3 short filename: images such as
+/// MY2.DSK and MY3.DSK may have no LFN entry at all.
 fn image_is_read_only(
     filesystem: &FatFileSystem,
     target_name: &str,
@@ -220,14 +221,21 @@ fn image_is_read_only(
     let target = target_name.as_bytes();
     for result in filesystem.root_dir().iter() {
         let entry = result.map_err(|_| ())?;
-        let Some(name) = entry.long_file_name_as_ucs2_units() else {
-            continue;
-        };
-        if name.len() == target.len()
-            && name.iter().zip(target.iter()).all(|(unit, byte)| {
-                *unit <= 0x7f && (*unit as u8).eq_ignore_ascii_case(byte)
-            })
-        {
+
+        let long_name_matches = entry.long_file_name_as_ucs2_units().is_some_and(|name| {
+            name.len() == target.len()
+                && name.iter().zip(target.iter()).all(|(unit, byte)| {
+                    *unit <= 0x7f && (*unit as u8).eq_ignore_ascii_case(byte)
+                })
+        });
+        let short_name = entry.short_file_name_as_bytes();
+        let short_name_matches = short_name.len() == target.len()
+            && short_name
+                .iter()
+                .zip(target.iter())
+                .all(|(byte, expected)| byte.eq_ignore_ascii_case(expected));
+
+        if long_name_matches || short_name_matches {
             return Ok(entry.attributes().bits() & 0x01 != 0);
         }
     }
