@@ -1,0 +1,108 @@
+//! Minimal fixed-buffer editor for the root dvk3.ini file.
+
+use crate::{dvk_disk, ps2_keyboard, text};
+
+const CAPACITY: usize = 1024;
+const FG: u32 = 0xFFFFFF;
+const BG: u32 = 0x101418;
+const ACCENT: u32 = 0x5ABAFF;
+
+/// Edit dvk3.ini. Returns true only when F10 saved successfully.
+/// Escape exits without writing; both paths return to the caller for a guest restart.
+pub(crate) fn run() -> bool {
+    let mut buffer = [0u8; CAPACITY];
+    let mut length = match dvk_disk::read_settings_text(&mut buffer) {
+        Ok(n) => n,
+        Err(_) => {
+            let default = b"[storage]\r\nMY0=MY80_System.DSK\r\nMY1=MIX_SC_KCGD_MY.DSK\r\nMY2=MY2.DSK\r\nMY3=MY3.DSK\r\nDW=rt11-dw.dsk\r\nBOOT=MY0\r\n\r\n[system]\r\nBAUD=9600\r\nCPU=8000000\r\n";
+            buffer[..default.len()].copy_from_slice(default);
+            default.len()
+        }
+    };
+    let mut cursor = length;
+    let mut saved = false;
+    loop {
+        draw(&buffer[..length], cursor, saved);
+        let Some(key) = ps2_keyboard::take_key_event() else {
+            core::hint::spin_loop();
+            continue;
+        };
+        match key {
+            ps2_keyboard::KEY_ESCAPE => return false,
+            ps2_keyboard::KEY_SAVE => {
+                if dvk_disk::write_settings_text(&buffer[..length]).is_ok() {
+                    saved = true;
+                    draw(&buffer[..length], cursor, saved);
+                    return true;
+                }
+                saved = false;
+            }
+            ps2_keyboard::KEY_LEFT => cursor = cursor.saturating_sub(1),
+            ps2_keyboard::KEY_RIGHT => cursor = (cursor + 1).min(length),
+            ps2_keyboard::KEY_HOME => {},
+            ps2_keyboard::KEY_ENTER => insert(&mut buffer, &mut length, &mut cursor, b'\n'),
+            0x08 | 0x7F => {
+                if cursor > 0 {
+                    cursor -= 1;
+                    remove(&mut buffer, &mut length, cursor);
+                }
+            }
+            ps2_keyboard::KEY_DELETE => remove(&mut buffer, &mut length, cursor),
+            byte if byte <= 0x7E && byte >= 0x20 => insert(&mut buffer, &mut length, &mut cursor, byte as u8),
+            _ => {}
+        }
+    }
+}
+
+fn insert(buffer: &mut [u8; CAPACITY], length: &mut usize, cursor: &mut usize, byte: u8) {
+    if *length >= CAPACITY { return; }
+    buffer.copy_within(*cursor..*length, *cursor + 1);
+    buffer[*cursor] = byte;
+    *cursor += 1;
+    *length += 1;
+}
+
+fn remove(buffer: &mut [u8; CAPACITY], length: &mut usize, cursor: usize) {
+    if cursor >= *length { return; }
+    buffer.copy_within(cursor + 1..*length, cursor);
+    *length -= 1;
+}
+
+fn draw(bytes: &[u8], cursor: usize, saved: bool) {
+    for i in 0..(text::TEXT_COLUMNS * text::TEXT_ROWS) {
+        text::set_cell(i, b' ', FG, BG);
+    }
+    text::set_cell(2 * text::TEXT_COLUMNS + 3, b' ', FG, BG);
+    put(2, 3, b" SETTINGS / dvk3.ini ", ACCENT, BG);
+    put(3, 3, b"Arrows: move   Enter: newline   Backspace/Delete: edit", FG, BG);
+    put(4, 3, b"F10: save and restart   Esc: discard and restart", FG, BG);
+    let mut row = 6usize;
+    let mut col = 3usize;
+    for (index, byte) in bytes.iter().copied().enumerate() {
+        if byte == b'\n' {
+            row += 1;
+            col = 3;
+        } else if byte != b'\r' {
+            let (fg, bg) = if index == cursor { (BG, ACCENT) } else { (FG, BG) };
+            if row < text::TEXT_ROWS - 3 && col < text::TEXT_COLUMNS - 2 {
+                text::set_cell(row * text::TEXT_COLUMNS + col, byte, fg, bg);
+            }
+            col += 1;
+            if col >= text::TEXT_COLUMNS - 3 { row += 1; col = 3; }
+        }
+    }
+    if cursor == bytes.len() && row < text::TEXT_ROWS - 3 && col < text::TEXT_COLUMNS - 2 {
+        text::set_cell(row * text::TEXT_COLUMNS + col, b' ', BG, ACCENT);
+    }
+    let status = if saved { b"Saved. Restarting..." as &[u8] } else { b"F10 saves; Esc discards changes." as &[u8] };
+    put(text::TEXT_ROWS - 2, 3, status, ACCENT, BG);
+}
+
+fn put(row: usize, col: usize, bytes: &[u8], fg: u32, bg: u32) {
+    for (offset, byte) in bytes.iter().copied().enumerate() {
+        let x = col + offset;
+        if row < text::TEXT_ROWS && x < text::TEXT_COLUMNS {
+            text::set_cell(row * text::TEXT_COLUMNS + x, byte, fg, bg);
+        }
+    }
+}
