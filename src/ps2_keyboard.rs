@@ -22,6 +22,12 @@ pub(crate) const KEY_RUS: u16 = 0x10A;
 pub(crate) const KEY_LAT: u16 = 0x10B;
 pub(crate) const KEY_PS: u16 = 0x10C;
 pub(crate) const KEY_C1: u16 = 0x10D;
+pub(crate) const KEY_FIND: u16 = 0x10E;
+pub(crate) const KEY_INSERT: u16 = 0x10F;
+pub(crate) const KEY_REMOVE: u16 = 0x110;
+pub(crate) const KEY_SELECT: u16 = 0x111;
+pub(crate) const KEY_PREV: u16 = 0x112;
+pub(crate) const KEY_NEXT: u16 = 0x113;
 const QUEUE_MASK: u8 = QUEUE_CAPACITY - 1;
 
 // APB1 timer clock is 240 MHz (PCLK1=120 MHz, timer clock doubled).
@@ -195,6 +201,12 @@ fn handle_scan_code(code: u8) {
             0x74 => Some(KEY_RIGHT),
             0x1F => Some(KEY_RUS), // Left GUI / Left Windows
             0x2F => Some(KEY_LAT), // Right-side Application / Menu key (ЛАТ)
+            0x6C => Some(KEY_FIND),   // Home -> MS7004 НТ / Find
+            0x70 => Some(KEY_INSERT), // Insert -> MS7004 ВСТ
+            0x71 => Some(KEY_REMOVE), // Delete -> MS7004 УДАЛ
+            0x69 => Some(KEY_SELECT), // End -> MS7004 ВЫБР
+            0x7D => Some(KEY_PREV),   // Page Up -> MS7004 ПРЕД КАДР
+            0x7A => Some(KEY_NEXT),   // Page Down -> MS7004 СЛЕД КАДР
             _ => None,
         };
         if !released {
