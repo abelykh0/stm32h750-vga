@@ -18,6 +18,7 @@ mod dvk_qbus;
 mod dvk_disk;
 mod dvk_terminal;
 mod dvk_shell;
+mod dvk_settings;
 mod ps2_keyboard;
 #[cfg(feature = "cpu-measurement")]
 mod cpu;
@@ -87,7 +88,7 @@ fn main() -> ! {
     }
 
     // Mount the FAT volume and retain the KMD and optional DW image handles.
-    let disk_images = if cpu_ready {
+    let mut disk_images = if cpu_ready {
         dvk_disk::DiskImages::mount(sdmmc).ok()
     } else {
         None
@@ -140,8 +141,35 @@ fn main() -> ! {
     // The foreground loop executes bounded CPU slices and services KMD requests.
     #[cfg(not(feature = "cpu-measurement"))]
     if boot_loaded {
-        if let Some(images) = disk_images.as_ref() {
-            dvk_cpu::run_boot_loop(images, &mut terminal);
+        loop {
+            let Some(images) = disk_images.as_ref() else { break; };
+            match dvk_cpu::run_boot_loop(images, &mut terminal) {
+                dvk_cpu::HostAction::Settings => {
+                    // Release every KMD/DW file handle before the editor opens dvk3.ini.
+                    drop(disk_images.take());
+                    let _saved = dvk_settings::run();
+
+                    // Both F10 and Escape return through the same F5-equivalent restart.
+                    disk_images = dvk_disk::DiskImages::reopen_from_mounted().ok();
+                    let Some(images) = disk_images.as_ref() else {
+                        for (column, byte) in b"SETTINGS: DISK REOPEN FAIL".iter().copied().enumerate() {
+                            text::set_cell(3 * text::TEXT_COLUMNS + column, byte, 0xFF0000, 0x0000BD);
+                        }
+                        break;
+                    };
+                    let config = images.config();
+                    dvk_cpu::configure_clock(config.cpu_hz);
+                    dvk_qbus::configure_terminal_baud(config.baud);
+                    terminal.reset_for_guest_restart();
+                    if !dvk_cpu::initialize() {
+                        break;
+                    }
+                    dvk_qbus::reset_for_boot();
+                    if !dvk_cpu::load_boot_sector(images, config.boot_unit) {
+                        break;
+                    }
+                }
+            }
         }
     }
 
