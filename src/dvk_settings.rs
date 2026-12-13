@@ -39,7 +39,7 @@ pub(crate) fn run() -> bool {
             }
             ps2_keyboard::KEY_LEFT => cursor = cursor.saturating_sub(1),
             ps2_keyboard::KEY_RIGHT => cursor = (cursor + 1).min(length),
-            ps2_keyboard::KEY_HOME => {},
+            ps2_keyboard::KEY_FIND => cursor = cursor.saturating_sub(1),
             ps2_keyboard::KEY_ENTER => insert(&mut buffer, &mut length, &mut cursor, b'\n'),
             0x08 | 0x7F => {
                 if cursor > 0 {
@@ -47,7 +47,7 @@ pub(crate) fn run() -> bool {
                     remove(&mut buffer, &mut length, cursor);
                 }
             }
-            ps2_keyboard::KEY_DELETE => remove(&mut buffer, &mut length, cursor),
+            ps2_keyboard::KEY_REMOVE => remove(&mut buffer, &mut length, cursor),
             byte if byte <= 0x7E && byte >= 0x20 => insert(&mut buffer, &mut length, &mut cursor, byte as u8),
             _ => {}
         }
