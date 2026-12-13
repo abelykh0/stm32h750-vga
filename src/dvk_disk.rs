@@ -428,6 +428,52 @@ impl DiskImages {
         }
     }
 
+    /// Reopen emulator image handles against the already-mounted FAT volume.
+    /// This is used after leaving the settings editor; SDMMC and FAT are not remounted.
+    pub(crate) fn reopen_from_mounted() -> Result<Self, ()> {
+        unsafe {
+            if !*core::ptr::addr_of!(FILESYSTEM_MOUNTED) {
+                return Err(());
+            }
+            let fs_ptr = core::ptr::addr_of!(FILESYSTEM).cast::<FatFileSystem>();
+            let fs: &'static FatFileSystem = &*fs_ptr;
+            let config = EmulatorConfig::load(fs);
+            BOOT_UNIT.store(config.boot_unit, core::sync::atomic::Ordering::Relaxed);
+            let read_only0 = image_is_read_only(fs, config.image_name(0))?;
+            let read_only1 = image_is_read_only(fs, config.image_name(1))?;
+            let read_only2 = image_is_read_only(fs, config.image_name(2))?;
+            let read_only3 = image_is_read_only(fs, config.image_name(3))?;
+            let file0 = fs.root_dir().open_file(config.image_name(0)).map_err(|_| ())?;
+            let file1 = fs.root_dir().open_file(config.image_name(1)).map_err(|_| ())?;
+            let file2 = fs.root_dir().open_file(config.image_name(2)).map_err(|_| ())?;
+            let file3 = fs.root_dir().open_file(config.image_name(3)).map_err(|_| ())?;
+            let dw_read_only = image_is_read_only(fs, config.image_name(4)).unwrap_or(false);
+            let dw_open = fs.root_dir().open_file(config.image_name(4)).ok().and_then(|mut file| {
+                let bytes = file.seek(SeekFrom::End(0)).ok()?;
+                let cylinders = bytes / DW_TRACK_BYTES;
+                if cylinders == 0 || cylinders > 1024 { return None; }
+                Some((core::cell::RefCell::new(file), cylinders as u16))
+            });
+            let (dw_file, dw_cylinders) = match dw_open {
+                Some((file, cylinders)) => (Some(file), cylinders),
+                None => (None, 0),
+            };
+            let result = Self {
+                file0: core::cell::RefCell::new(file0),
+                file1: core::cell::RefCell::new(file1),
+                file2: core::cell::RefCell::new(file2),
+                file3: core::cell::RefCell::new(file3),
+                read_only0, read_only1, read_only2, read_only3,
+                dw_file, dw_cylinders, dw_read_only, config,
+            };
+            for unit in 0..=3 {
+                let image_length = result.file_mut(unit)?.seek(SeekFrom::End(0)).map_err(|_| ())?;
+                if image_length != IMAGE_SIZE { return Err(()); }
+            }
+            Ok(result)
+        }
+    }
+
     /// Access the retained file handle. All disk service is serialized in the
     /// foreground emulator loop; no ISR or concurrent caller may access it.
     fn file_mut(&self, unit: u8) -> Result<core::cell::RefMut<'_, KmdFile>, ()> {
