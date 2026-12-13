@@ -13,6 +13,7 @@ mod dvk_cpu_ram;
 mod dvk_cpu;
 mod dvk_cpu_memory;
 mod dvk_kmd;
+mod dvk_dw;
 mod dvk_qbus;
 mod dvk_disk;
 mod dvk_terminal;
