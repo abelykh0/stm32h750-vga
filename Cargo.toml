@@ -23,7 +23,7 @@ embedded-display-controller = "0.2.0"
 codegen-units = 1
 debug = 1
 lto = true
-opt-level = 3
+opt-level = "s"
 panic = "abort"
 
 [profile.dev]
