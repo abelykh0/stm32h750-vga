@@ -39,7 +39,10 @@ pub(crate) fn run() -> bool {
             }
             ps2_keyboard::KEY_LEFT => cursor = cursor.saturating_sub(1),
             ps2_keyboard::KEY_RIGHT => cursor = (cursor + 1).min(length),
-            ps2_keyboard::KEY_FIND => cursor = cursor.saturating_sub(1),
+            ps2_keyboard::KEY_FIND => cursor = line_start(&buffer, cursor),
+            ps2_keyboard::KEY_SELECT => cursor = line_end(&buffer, length, cursor),
+            ps2_keyboard::KEY_UP => cursor = move_vertical(&buffer, length, cursor, false),
+            ps2_keyboard::KEY_DOWN => cursor = move_vertical(&buffer, length, cursor, true),
             ps2_keyboard::KEY_ENTER => insert(&mut buffer, &mut length, &mut cursor, b'\n'),
             0x08 | 0x7F => {
                 if cursor > 0 {
@@ -51,6 +54,36 @@ pub(crate) fn run() -> bool {
             byte if byte <= 0x7E && byte >= 0x20 => insert(&mut buffer, &mut length, &mut cursor, byte as u8),
             _ => {}
         }
+    }
+}
+
+fn line_start(buffer: &[u8; CAPACITY], cursor: usize) -> usize {
+    let mut pos = cursor.min(CAPACITY);
+    while pos > 0 && buffer[pos - 1] != b'\\n' { pos -= 1; }
+    pos
+}
+
+fn line_end(buffer: &[u8; CAPACITY], length: usize, cursor: usize) -> usize {
+    let mut pos = cursor.min(length);
+    while pos < length && buffer[pos] != b'\\n' { pos += 1; }
+    pos
+}
+
+fn move_vertical(buffer: &[u8; CAPACITY], length: usize, cursor: usize, down: bool) -> usize {
+    let start = line_start(buffer, cursor);
+    let column = cursor - start;
+    if down {
+        let end = line_end(buffer, length, cursor);
+        if end == length { return cursor; }
+        let next_start = end + 1;
+        let next_end = line_end(buffer, length, next_start);
+        next_start + column.min(next_end - next_start)
+    } else {
+        if start == 0 { return cursor; }
+        let previous_end = start - 1;
+        let mut previous_start = previous_end;
+        while previous_start > 0 && buffer[previous_start - 1] != b'\\n' { previous_start -= 1; }
+        previous_start + column.min(previous_end - previous_start)
     }
 }
 
