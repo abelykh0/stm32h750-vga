@@ -118,7 +118,7 @@ fn draw_storage_panel(
 ) {
     const COLUMN: usize = 4;
     draw_block(2, TOP, 34, 14, ACCENT, PANEL_BG);
-    draw_text(TOP, COLUMN - 1, b" STORAGE / KMD ", ACCENT, SHELL_BG);
+    draw_text(TOP, COLUMN - 1, b" STORAGE / KMD + DW ", ACCENT, SHELL_BG);
     draw_text(TOP + 2, COLUMN + 5, b"IMAGE", TEXT_MUTED, PANEL_BG);
     draw_text(TOP + 2, COLUMN + 25, b"MODE", TEXT_MUTED, PANEL_BG);
 
@@ -151,7 +151,29 @@ fn draw_storage_panel(
         draw_text(row, COLUMN + 25, &mode_field, mode_color, PANEL_BG);
     }
 
-    // Dedicated fifth STORAGE row for the CPU monitor ROM (not a KMD unit).
+    // Optional DW hard disk uses its own controller, not a KMD floppy unit.
+    let dw_row = TOP + 11;
+    draw_text(dw_row, COLUMN, b"DW: ", ACCENT, PANEL_BG);
+    let mut dw_name = [b' '; 18];
+    let mut dw_mode: &[u8] = b"EMPTY";
+    if let Some((name, read_only, _cylinders)) = images.and_then(|disk| disk.dw_image_status()) {
+        let bytes = name.as_bytes();
+        let count = bytes.len().min(dw_name.len());
+        dw_name[..count].copy_from_slice(&bytes[..count]);
+        dw_mode = if read_only { b"RO" } else { b"RW" };
+    }
+    let dw_name_color = if dw_mode == b"EMPTY" { TEXT_MUTED } else { FILE_NAME_FG };
+    draw_text(dw_row, COLUMN + 4, &dw_name, dw_name_color, PANEL_BG);
+    let mut dw_mode_field = [b' '; 5];
+    dw_mode_field[..dw_mode.len()].copy_from_slice(dw_mode);
+    let dw_mode_color = match dw_mode {
+        b"RO" => STATUS_RO,
+        b"RW" => STATUS_RW,
+        _ => TEXT_MUTED,
+    };
+    draw_text(dw_row, COLUMN + 25, &dw_mode_field, dw_mode_color, PANEL_BG);
+
+    // Dedicated STORAGE row for the CPU monitor ROM (not a disk unit).
     let rom_row = TOP + 12;
     draw_text(rom_row, COLUMN, b"ROM: ", ACCENT, PANEL_BG);
     draw_text(rom_row, COLUMN + 5, b"055.ROM", FILE_NAME_FG, PANEL_BG);
