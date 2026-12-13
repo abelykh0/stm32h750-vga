@@ -190,7 +190,8 @@ impl Dw {
             || !Self::due(now, self.event_deadline) { return; }
         let event = self.event;
         self.event = Event::None;
-        let Some(geometry) = disks.dw_geometry() else { self.fail(); return; };
+        let Some(geometry) = disks.dw_geometry() else { self.si &= !SI_SMALL; self.fail(); return; };
+        if geometry.0 <= 153 { self.si |= SI_SMALL; } else { self.si &= !SI_SMALL; }
         let Some(lba) = self.lba(geometry) else { self.fail(); return; };
 
         match event {
