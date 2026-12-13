@@ -130,6 +130,7 @@ impl Qbus {
         Some(Self {
             kmd_base,
             kmd: Kmd::new(),
+            dw: Dw::new(),
             console_queue: [0; 256],
             console_head: 0,
             console_tail: 0,
