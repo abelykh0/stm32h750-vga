@@ -157,8 +157,12 @@ impl Qbus {
     /// CSR versus RBUF with address bit 1; address bit 0 and access width do
     /// not select a separate byte lane. It returns the full 16-bit register.
     pub(crate) fn read(&mut self, address: u32, access: i32) -> Option<u16> {
-        if access == ACCESS_READ {
-            if let Some(value) = self.dw.read(address, cortex_m::peripheral::DWT::cycle_count()) { return Some(value); }
+        if access == ACCESS_READ
+            && (crate::dvk_dw::REGISTER_BASE..crate::dvk_dw::REGISTER_BASE + crate::dvk_dw::REGISTER_WINDOW_BYTES).contains(&address)
+        {
+            if let Some(value) = self.dw.read(address, cortex_m::peripheral::DWT::cycle_count()) {
+                return Some(value);
+            }
         }
         if (KW11L_CSR..=KW11L_CSR + 1).contains(&address) {
             // Reading LKS returns CLOCK/IE and clears the CLOCK monitor bit.
@@ -570,7 +574,12 @@ pub extern "C" fn iopageR(data: *mut i32, address: u32, access: i32) -> i32 {
 /// This only updates KMD registers and queues work. It never accesses FatFs.
 #[unsafe(no_mangle)]
 pub extern "C" fn iopageW(data: i32, address: u32, access: i32) -> i32 {
-    let now = cortex_m::peripheral::DWT::cycle_count();
+    let is_dw = (crate::dvk_dw::REGISTER_BASE..crate::dvk_dw::REGISTER_BASE + crate::dvk_dw::REGISTER_WINDOW_BYTES).contains(&address);
+    let now = if is_dw || address == DL11_XBUF {
+        cortex_m::peripheral::DWT::cycle_count()
+    } else {
+        0
+    };
     let handled = {
         EMBEDDED_QBUS.0.borrow_mut().write_at(address, data as u16, access, now)
     };
