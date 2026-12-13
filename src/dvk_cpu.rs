@@ -240,7 +240,7 @@ fn show_reset_error(message: &[u8]) {
 
 /// Run bounded PDP-11 slices, then service storage and republish the KMD IRQ.
 /// SDMMC/FatFs access stays in this foreground loop, never in an ISR.
-pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk>(
+pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk + crate::dvk_dw::DwDisk>(
     disks: &D,
     terminal: &mut crate::dvk_terminal::Terminal,
 ) -> ! {
