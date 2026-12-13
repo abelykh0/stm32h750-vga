@@ -356,6 +356,9 @@ pub(crate) fn write_settings_text(bytes: &[u8]) -> Result<(), ()> {
         if !*core::ptr::addr_of!(FILESYSTEM_MOUNTED) { return Err(()); }
         let fs = &*core::ptr::addr_of!(FILESYSTEM).cast::<FatFileSystem>();
         let mut file = fs.root_dir().create_file(CONFIG_IMAGE).map_err(|_| ())?;
+        // create_file() opens an existing file without truncating it. Clear the
+        // old contents at offset zero so a shorter INI cannot retain stale bytes.
+        file.truncate().map_err(|_| ())?;
         let mut offset = 0usize;
         while offset < bytes.len() {
             let count = file.write(&bytes[offset..]).map_err(|_| ())?;
