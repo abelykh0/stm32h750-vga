@@ -56,18 +56,27 @@ pub(crate) fn run_slice(cycles: u32) -> i32 {
 }
 
 
-/// Load KMD unit 0's boot sector at physical address zero and prepare the
-/// CPU exactly as SIMH's KMD boot routine does.
-pub(crate) fn load_boot_sector<D: crate::dvk_kmd::KmdDisk>(disks: &D, unit: u8) -> bool {
+/// Load the selected disk's boot block at physical address zero.
+/// Unit 4 selects DW0; units 0-3 select the corresponding KMD image.
+pub(crate) fn load_boot_sector<
+    D: crate::dvk_kmd::KmdDisk + crate::dvk_dw::DwDisk,
+>(disks: &D, unit: u8) -> bool {
     let mut sector = [0u8; 512];
-    if disks.read_sector(unit, 0, &mut sector).is_err() {
+    let read_ok = if unit == 4 {
+        disks.dw_read_sector(0, &mut sector)
+    } else {
+        disks.read_sector(unit, 0, &mut sector)
+    };
+    if read_ok.is_err() {
         return false;
     }
 
-    // The sector is copied only after the complete disk read succeeds.
+    // DW's RT-11 boot block is installed by COPY/BOOT:DW in LBA 0.
+    // Start it at address zero with drive number zero in the bootstrap register.
+    let boot_register = if unit == 4 { 0 } else { unit as u16 };
     unsafe {
         pdp11_embedded_write_bytes(0, sector.as_ptr(), sector.len() as u32) == 1
-            && pdp11_embedded_prepare_boot(unit as u16) == 1
+            && pdp11_embedded_prepare_boot(boot_register) == 1
     }
 }
 
