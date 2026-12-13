@@ -92,11 +92,14 @@ macro_rules! win1251 {
 }
 
 /// Draw the host shell once, before constructing the guest terminal viewport.
-pub(crate) fn draw(images: Option<&crate::dvk_disk::DiskImages>) {
+pub(crate) fn draw(
+    images: Option<&crate::dvk_disk::DiskImages>,
+    rom_status: crate::dvk_disk::MonitorRomStatus,
+) {
     draw_shell_background();
     draw_outer_frame();
     draw_header();
-    draw_storage_panel(images);
+    draw_storage_panel(images, rom_status);
     draw_system_panel(false);
     draw_keyboard_panel();
     draw_host_footer();
@@ -109,7 +112,10 @@ pub(crate) fn set_keyboard_layout(russian: bool) {
     draw_text(row, 12, layout, INFO_AMBER, PANEL_BG);
 }
 
-fn draw_storage_panel(images: Option<&crate::dvk_disk::DiskImages>) {
+fn draw_storage_panel(
+    images: Option<&crate::dvk_disk::DiskImages>,
+    rom_status: crate::dvk_disk::MonitorRomStatus,
+) {
     const COLUMN: usize = 4;
     draw_block(2, TOP, 34, 14, ACCENT, PANEL_BG);
     draw_text(TOP, COLUMN - 1, b" STORAGE / KMD ", ACCENT, SHELL_BG);
@@ -144,6 +150,19 @@ fn draw_storage_panel(images: Option<&crate::dvk_disk::DiskImages>) {
         mode_field[..mode.len()].copy_from_slice(mode);
         draw_text(row, COLUMN + 25, &mode_field, mode_color, PANEL_BG);
     }
+
+    // Dedicated fifth STORAGE row for the CPU monitor ROM (not a KMD unit).
+    let rom_row = TOP + 12;
+    draw_text(rom_row, COLUMN, b"ROM: ", ACCENT, PANEL_BG);
+    draw_text(rom_row, COLUMN + 5, b"055.ROM", FILE_NAME_FG, PANEL_BG);
+    let (rom_label, rom_color): (&[u8], u32) = match rom_status {
+        crate::dvk_disk::MonitorRomStatus::Loaded => (b"LOADED", STATUS_RW),
+        crate::dvk_disk::MonitorRomStatus::Missing => (b"MISSING", 0xFF4040),
+        crate::dvk_disk::MonitorRomStatus::InvalidSize => (b"BAD SIZE", 0xFF4040),
+        crate::dvk_disk::MonitorRomStatus::ReadError => (b"READ ERR", 0xFF4040),
+        crate::dvk_disk::MonitorRomStatus::StorageUnavailable => (b"NO SD", TEXT_MUTED),
+    };
+    draw_text(rom_row, COLUMN + 22, rom_label, rom_color, PANEL_BG);
 }
 
 fn draw_system_panel(russian: bool) {
