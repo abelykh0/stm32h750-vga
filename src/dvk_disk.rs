@@ -15,11 +15,20 @@ use fatfs::{
 const SECTOR_SIZE: usize = 512;
 const IMAGE_SECTORS: u16 = 80 * 2 * 10;
 const IMAGE_SIZE: u64 = IMAGE_SECTORS as u64 * SECTOR_SIZE as u64;
-const KMD0_IMAGE: &str = "MY80_System.DSK";
-const KMD1_IMAGE: &str = "MIX_SC_KCGD_MY.DSK";
-const KMD2_IMAGE: &str = "MY2.DSK";
-const KMD3_IMAGE: &str = "MY3.DSK";
-const DW_IMAGE: &str = "rt11-dw.dsk";
+
+const CONFIG_IMAGE: &str = "dvk3.ini";
+static BOOT_UNIT: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
+pub(crate) fn configured_boot_unit()->u8{BOOT_UNIT.load(core::sync::atomic::Ordering::Relaxed)}
+const NAME_CAP:usize=64;
+#[derive(Clone,Copy)]
+pub(crate) struct EmulatorConfig{names:[[u8;NAME_CAP];5],lens:[u8;5],pub(crate) boot_unit:u8,pub(crate) baud:u32,pub(crate) cpu_hz:u32}
+impl EmulatorConfig{
+ fn defaults()->Self{let mut c=Self{names:[[0;NAME_CAP];5],lens:[0;5],boot_unit:0,baud:9600,cpu_hz:8_000_000};c.name(0,"MY80_System.DSK");c.name(1,"MIX_SC_KCGD_MY.DSK");c.name(2,"MY2.DSK");c.name(3,"MY3.DSK");c.name(4,"rt11-dw.dsk");c}
+ fn name(&mut self,i:usize,s:&str){if i>=5||s.is_empty()||s.len()>=NAME_CAP||!s.is_ascii()||s.bytes().any(|b|b==47||b==92||b==58){return;}self.names[i]=[0;NAME_CAP];self.names[i][..s.len()].copy_from_slice(s.as_bytes());self.lens[i]=s.len()as u8;}
+ pub(crate) fn image_name(&self,i:usize)->&str{core::str::from_utf8(&self.names[i][..self.lens[i]as usize]).unwrap_or("")}
+ fn load(fs:&FatFileSystem)->Self{let mut c=Self::defaults();let Ok(mut file)=fs.root_dir().open_file(CONFIG_IMAGE)else{return c;};let mut b=[0u8;1024];let Ok(n)=file.read(&mut b)else{return c;};drop(file);let Ok(src)=core::str::from_utf8(&b[..n])else{return c;};let mut sec="";for raw in src.lines(){let l=raw.trim();if l.is_empty()||l.starts_with(';')||l.starts_with('#'){continue;}if l.starts_with('[')&&l.ends_with(']'){sec=l[1..l.len()-1].trim();continue;}let Some((k,v))=l.split_once('=')else{continue;};let(k,v)=(k.trim(),v.trim());if sec.eq_ignore_ascii_case("storage"){if k.eq_ignore_ascii_case("MY0"){c.name(0,v)}else if k.eq_ignore_ascii_case("MY1"){c.name(1,v)}else if k.eq_ignore_ascii_case("MY2"){c.name(2,v)}else if k.eq_ignore_ascii_case("MY3"){c.name(3,v)}else if k.eq_ignore_ascii_case("DW"){c.name(4,v)}else if k.eq_ignore_ascii_case("BOOT"){if v.eq_ignore_ascii_case("MY0"){c.boot_unit=0}else if v.eq_ignore_ascii_case("MY1"){c.boot_unit=1}else if v.eq_ignore_ascii_case("MY2"){c.boot_unit=2}else if v.eq_ignore_ascii_case("MY3"){c.boot_unit=3}}}else if sec.eq_ignore_ascii_case("system"){if let Some(x)=decimal(v){if k.eq_ignore_ascii_case("BAUD")&&(300..=115200).contains(&x){c.baud=x}if k.eq_ignore_ascii_case("CPU")&&(100000..=100000000).contains(&x){c.cpu_hz=x}}}}}c}
+}
+fn decimal(s:&str)->Option<u32>{if s.is_empty(){return None;}let mut n=0u32;for b in s.bytes(){if !b.is_ascii_digit(){return None;}n=n.checked_mul(10)?.checked_add((b-b'0')as u32)?;}Some(n)}
 const DW_HEADS: u8 = 4;
 const DW_SECTORS: u8 = 16;
 const DW_TRACK_BYTES: u64 = DW_HEADS as u64 * DW_SECTORS as u64 * SECTOR_SIZE as u64;
@@ -284,6 +293,7 @@ pub(crate) struct DiskImages {
     dw_file: Option<core::cell::RefCell<KmdFile>>,
     dw_cylinders: u16,
     dw_read_only: bool,
+    config: EmulatorConfig,
 }
 
 impl DiskImages {
@@ -309,18 +319,20 @@ impl DiskImages {
             // even a later open/validation failure must not reinitialize it.
             *core::ptr::addr_of_mut!(FILESYSTEM_MOUNTED) = true;
             let fs: &'static FatFileSystem = &*fs_ptr;
-            let read_only0 = image_is_read_only(fs, KMD0_IMAGE)?;
-            let read_only1 = image_is_read_only(fs, KMD1_IMAGE)?;
-            let read_only2 = image_is_read_only(fs, KMD2_IMAGE)?;
-            let read_only3 = image_is_read_only(fs, KMD3_IMAGE)?;
-            let file0 = fs.root_dir().open_file(KMD0_IMAGE).map_err(|_| ())?;
-            let file1 = fs.root_dir().open_file(KMD1_IMAGE).map_err(|_| ())?;
-            let file2 = fs.root_dir().open_file(KMD2_IMAGE).map_err(|_| ())?;
-            let file3 = fs.root_dir().open_file(KMD3_IMAGE).map_err(|_| ())?;
+            let config = EmulatorConfig::load(fs);
+            BOOT_UNIT.store(config.boot_unit, core::sync::atomic::Ordering::Relaxed);
+            let read_only0 = image_is_read_only(fs, config.image_name(0))?;
+            let read_only1 = image_is_read_only(fs, config.image_name(1))?;
+            let read_only2 = image_is_read_only(fs, config.image_name(2))?;
+            let read_only3 = image_is_read_only(fs, config.image_name(3))?;
+            let file0 = fs.root_dir().open_file(config.image_name(0)).map_err(|_| ())?;
+            let file1 = fs.root_dir().open_file(config.image_name(1)).map_err(|_| ())?;
+            let file2 = fs.root_dir().open_file(config.image_name(2)).map_err(|_| ())?;
+            let file3 = fs.root_dir().open_file(config.image_name(3)).map_err(|_| ())?;
 
             // Optional DW hard disk: default 4 heads, 16 sectors, 512 bytes.
-            let dw_read_only = image_is_read_only(fs, DW_IMAGE).unwrap_or(false);
-            let dw_open = fs.root_dir().open_file(DW_IMAGE).ok().and_then(|mut file| {
+            let dw_read_only = image_is_read_only(fs, config.image_name(4)).unwrap_or(false);
+            let dw_open = fs.root_dir().open_file(config.image_name(4)).ok().and_then(|mut file| {
                 let bytes = file.seek(SeekFrom::End(0)).ok()?;
                 let cylinders = bytes / DW_TRACK_BYTES;
                 if cylinders == 0 || cylinders > 1024 { return None; }
@@ -342,6 +354,7 @@ impl DiskImages {
                 dw_file,
                 dw_cylinders,
                 dw_read_only,
+                config,
             };
             for unit in 0..=3 {
                 let image_length = result.file_mut(unit)?.seek(SeekFrom::End(0)).map_err(|_| ())?;
@@ -402,19 +415,21 @@ impl DiskImages {
     }
 
     /// Return the configured image name and its FAT read-only state.
-    pub(crate) fn image_status(&self, unit: u8) -> Option<(&'static str, bool)> {
+    pub(crate) fn config(&self)->EmulatorConfig{self.config}
+
+    pub(crate) fn image_status(&self, unit: u8) -> Option<(&str, bool)> {
         match unit {
-            0 => Some((KMD0_IMAGE, self.read_only0)),
-            1 => Some((KMD1_IMAGE, self.read_only1)),
-            2 => Some((KMD2_IMAGE, self.read_only2)),
-            3 => Some((KMD3_IMAGE, self.read_only3)),
+            0 => Some((self.config.image_name(0), self.read_only0)),
+            1 => Some((self.config.image_name(1), self.read_only1)),
+            2 => Some((self.config.image_name(2), self.read_only2)),
+            3 => Some((self.config.image_name(3), self.read_only3)),
             _ => None,
         }
     }
 
     /// Optional DW image status: file name, write protection, cylinder count.
-    pub(crate) fn dw_image_status(&self) -> Option<(&'static str, bool, u16)> {
-        self.dw_file.as_ref().map(|_| (DW_IMAGE, self.dw_read_only, self.dw_cylinders))
+    pub(crate) fn dw_image_status(&self) -> Option<(&str, bool, u16)> {
+        self.dw_file.as_ref().map(|_| (self.config.image_name(4), self.dw_read_only, self.dw_cylinders))
     }
 
     fn dw_file_mut(&self) -> Result<core::cell::RefMut<'_, KmdFile>, ()> {
