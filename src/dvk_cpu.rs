@@ -146,6 +146,14 @@ fn service_keyboard_input(terminal: &mut crate::dvk_terminal::Terminal) {
             }
         }
         match key {
+            // MS7004/LK201 editing keys are raw one-byte codes, not
+            // ANSI/VT52 escape sequences.
+            crate::ps2_keyboard::KEY_FIND => queue_console_byte(0x8A),
+            crate::ps2_keyboard::KEY_MS_INSERT => queue_console_byte(0x8B),
+            crate::ps2_keyboard::KEY_REMOVE => queue_console_byte(0x8C),
+            crate::ps2_keyboard::KEY_SELECT => queue_console_byte(0x8D),
+            crate::ps2_keyboard::KEY_PREV => queue_console_byte(0x8E),
+            crate::ps2_keyboard::KEY_NEXT => queue_console_byte(0x8F),
             crate::ps2_keyboard::KEY_PAGE_UP => {
                 for byte in [0x1B, b'[', b'5', b'~'] { queue_console_byte(byte); }
             }
