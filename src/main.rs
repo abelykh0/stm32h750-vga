@@ -146,8 +146,10 @@ fn main() -> ! {
             match dvk_cpu::run_boot_loop(images, &mut terminal) {
                 dvk_cpu::HostAction::Settings => {
                     // Release every KMD/DW file handle before the editor opens dvk3.ini.
+                    terminal.set_host_cursor_visible(false);
                     drop(disk_images.take());
                     let _saved = dvk_settings::run();
+                    terminal.set_host_cursor_visible(true);
 
                     // Both F10 and Escape return through the same F5-equivalent restart.
                     disk_images = dvk_disk::DiskImages::reopen_from_mounted().ok();
