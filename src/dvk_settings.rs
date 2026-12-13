@@ -4,8 +4,12 @@ use crate::{dvk_disk, ps2_keyboard, text};
 
 const CAPACITY: usize = 1024;
 const FG: u32 = 0xFFFFFF;
-const BG: u32 = 0x101418;
-const ACCENT: u32 = 0x5ABAFF;
+const BG: u32 = 0x0000BD;
+const ACCENT: u32 = 0xFFFFFF;
+const VIEW_COLUMNS: usize = 80;
+const VIEW_ROWS: usize = 24;
+const VIEW_LEFT: usize = (text::TEXT_COLUMNS - VIEW_COLUMNS) / 2;
+const VIEW_TOP: usize = (text::TEXT_ROWS - (VIEW_ROWS + 2)) / 2 + 1;
 
 /// Edit dvk3.ini. Returns true only when F10 saved successfully.
 /// Escape exits without writing; both paths return to the caller for a guest restart.
@@ -21,8 +25,8 @@ pub(crate) fn run() -> bool {
     };
     let mut cursor = length;
     let mut saved = false;
+    draw(&buffer[..length], cursor, saved);
     loop {
-        draw(&buffer[..length], cursor, saved);
         let Some(key) = ps2_keyboard::take_key_event() else {
             core::hint::spin_loop();
             continue;
@@ -54,6 +58,7 @@ pub(crate) fn run() -> bool {
             byte if byte <= 0x7E && byte >= 0x20 => insert(&mut buffer, &mut length, &mut cursor, byte as u8),
             _ => {}
         }
+        draw(&buffer[..length], cursor, saved);
     }
 }
 
@@ -102,40 +107,40 @@ fn remove(buffer: &mut [u8; CAPACITY], length: &mut usize, cursor: usize) {
 }
 
 fn draw(bytes: &[u8], cursor: usize, saved: bool) {
-    for i in 0..(text::TEXT_COLUMNS * text::TEXT_ROWS) {
-        text::set_cell(i, b' ', FG, BG);
-    }
-    text::set_cell(2 * text::TEXT_COLUMNS + 3, b' ', FG, BG);
-    put(2, 3, b" SETTINGS / dvk3.ini ", ACCENT, BG);
-    put(3, 3, b"Arrows: move   Enter: newline   Backspace/Delete: edit", FG, BG);
-    put(4, 3, b"F10: save and restart   Esc: discard and restart", FG, BG);
-    let mut row = 6usize;
-    let mut col = 3usize;
-    for (index, byte) in bytes.iter().copied().enumerate() {
-        if byte == b'\n' {
-            row += 1;
-            col = 3;
-        } else if byte != b'\r' {
-            let (fg, bg) = if index == cursor { (BG, ACCENT) } else { (FG, BG) };
-            if row < text::TEXT_ROWS - 3 && col < text::TEXT_COLUMNS - 2 {
-                text::set_cell(row * text::TEXT_COLUMNS + col, byte, fg, bg);
-            }
-            col += 1;
-            if col >= text::TEXT_COLUMNS - 3 { row += 1; col = 3; }
+    // Redraw only the 80x24 monitor viewport; leave the surrounding frame intact.
+    for row in 0..VIEW_ROWS {
+        for col in 0..VIEW_COLUMNS {
+            text::set_cell((VIEW_TOP + row) * text::TEXT_COLUMNS + VIEW_LEFT + col, b' ', FG, BG);
         }
     }
-    if cursor == bytes.len() && row < text::TEXT_ROWS - 3 && col < text::TEXT_COLUMNS - 2 {
-        text::set_cell(row * text::TEXT_COLUMNS + col, b' ', BG, ACCENT);
+    put(0, 2, b" SETTINGS / dvk3.ini ", ACCENT, BG);
+    put(2, 2, b"Arrows: move   Enter: newline   Backspace/Delete: edit", FG, BG);
+    put(3, 2, b"F10: save and restart   Esc: discard and restart", FG, BG);
+    let mut row = 5usize;
+    let mut col = 2usize;
+    for (index, byte) in bytes.iter().copied().enumerate() {
+        if byte == b'\n' { row += 1; col = 2; }
+        else if byte != b'\r' {
+            let (fg, bg) = if index == cursor { (BG, FG) } else { (FG, BG) };
+            if row < VIEW_ROWS - 2 && col < VIEW_COLUMNS - 1 {
+                text::set_cell((VIEW_TOP + row) * text::TEXT_COLUMNS + VIEW_LEFT + col, byte, fg, bg);
+            }
+            col += 1;
+            if col >= VIEW_COLUMNS - 2 { row += 1; col = 2; }
+        }
+    }
+    if cursor == bytes.len() && row < VIEW_ROWS - 2 && col < VIEW_COLUMNS - 1 {
+        text::set_cell((VIEW_TOP + row) * text::TEXT_COLUMNS + VIEW_LEFT + col, b' ', BG, FG);
     }
     let status = if saved { b"Saved. Restarting..." as &[u8] } else { b"F10 saves; Esc discards changes." as &[u8] };
-    put(text::TEXT_ROWS - 2, 3, status, ACCENT, BG);
+    put(VIEW_ROWS - 1, 2, status, ACCENT, BG);
 }
 
 fn put(row: usize, col: usize, bytes: &[u8], fg: u32, bg: u32) {
     for (offset, byte) in bytes.iter().copied().enumerate() {
         let x = col + offset;
-        if row < text::TEXT_ROWS && x < text::TEXT_COLUMNS {
-            text::set_cell(row * text::TEXT_COLUMNS + x, byte, fg, bg);
+        if row < VIEW_ROWS && x < VIEW_COLUMNS {
+            text::set_cell((VIEW_TOP + row) * text::TEXT_COLUMNS + VIEW_LEFT + x, byte, fg, bg);
         }
     }
 }
