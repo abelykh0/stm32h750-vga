@@ -521,7 +521,9 @@ impl DiskImages {
             3 => (&self.file3, self.read_only3),
             _ => return None,
         };
-        Some((self.config.image_name(unit as usize), read_only, file.is_some()))
+        let name = self.config.image_name(unit as usize);
+        if name.is_empty() { return None; }
+        Some((name, read_only, file.is_some()))
     }
 
     /// Configured DW image name, read-only flag, and validity.
