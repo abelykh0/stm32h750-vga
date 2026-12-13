@@ -140,6 +140,11 @@ fn main() -> ! {
     // Initialize guest RAM and reset the PDP-11 core; skip startup smoke tests.
     dvk_cpu_ram::initialize();
     let cpu_ready = dvk_cpu::initialize();
+    if cpu_ready {
+        // Initialize all Qbus devices, including the DW controller's timed
+        // power-on seek, before loading the guest bootstrap sector.
+        dvk_qbus::reset_for_boot();
+    }
 
     // Mount the FAT volume and retain the KMD and optional DW image handles.
     let disk_images = if cpu_ready {
