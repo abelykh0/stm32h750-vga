@@ -25,6 +25,67 @@ use cortex_m_rt::entry;
 use panic_halt as _;
 use stm32h7xx_hal::pac;
 
+
+/// Show which physical RGB data lines are driven by the RGB565 scanout.
+///
+/// RGB565 expands five-bit red/blue channels by bit replication. Therefore
+/// R2 mirrors R7 and B2 mirrors B7; green retains six independent bits.
+fn draw_rgb565_wire_diagnostic() {
+    const START_COLUMN: usize = 8;
+    const SWATCH_WIDTH: usize = 8;
+    const WIRES: [(&[u8], u32); 18] = [
+        (b"R2", 0x800000), // mirrors R7
+        (b"R3", 0x080000),
+        (b"R4", 0x100000),
+        (b"R5", 0x200000),
+        (b"R6", 0x400000),
+        (b"R7", 0x800000),
+        (b"G2", 0x000004),
+        (b"G3", 0x000008),
+        (b"G4", 0x000010),
+        (b"G5", 0x000020),
+        (b"G6", 0x000040),
+        (b"G7", 0x000080),
+        (b"B2", 0x000080), // mirrors B7
+        (b"B3", 0x000008),
+        (b"B4", 0x000010),
+        (b"B5", 0x000020),
+        (b"B6", 0x000040),
+        (b"B7", 0x000080),
+    ];
+
+    let title = b"RGB565 DATA-LINE TEST";
+    for (column, byte) in title.iter().copied().enumerate() {
+        text::set_cell(4 * text::TEXT_COLUMNS + column + START_COLUMN, byte, 0xFFFFFF, 0x0000BD);
+    }
+
+    for (index, (label, color)) in WIRES.iter().copied().enumerate() {
+        let left = START_COLUMN + index * SWATCH_WIDTH;
+        for offset in 0..SWATCH_WIDTH {
+            text::set_cell(
+                5 * text::TEXT_COLUMNS + left + offset,
+                b' ',
+                color,
+                color,
+            );
+        }
+        let label_column = left + (SWATCH_WIDTH - label.len()) / 2;
+        for (offset, byte) in label.iter().copied().enumerate() {
+            text::set_cell(
+                6 * text::TEXT_COLUMNS + label_column + offset,
+                byte,
+                0xFFFFFF,
+                0x0000BD,
+            );
+        }
+    }
+
+    let note = b"R2=R7   B2=B7 (RGB565 bit replication)";
+    for (column, byte) in note.iter().copied().enumerate() {
+        text::set_cell(7 * text::TEXT_COLUMNS + column + START_COLUMN, byte, 0xFFFFFF, 0x0000BD);
+    }
+}
+
 #[entry]
 fn main() -> ! {
     let dp = pac::Peripherals::take().unwrap();
@@ -120,6 +181,7 @@ fn main() -> ! {
 
     // Draw host shell first, then place the independent guest terminal viewport over it.
     dvk_shell::draw(disk_images.as_ref());
+    draw_rgb565_wire_diagnostic();
     let mut terminal = dvk_terminal::Terminal::new();
 
     // Start the guest only after the boot sector has been copied successfully.
