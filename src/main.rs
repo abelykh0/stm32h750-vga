@@ -154,6 +154,7 @@ fn main() -> ! {
     };
     // Mount validates all four configured KMD images; the DW image is optional.
     let image_valid = disk_images.is_some();
+    if let Some(images) = disk_images.as_ref() { let cfg=images.config(); dvk_cpu::configure_clock(cfg.cpu_hz); dvk_qbus::configure_terminal_baud(cfg.baud); }
 
     // Read the raw 8 KiB MC1201.02 monitor image once, then close its file.
     // The ROM buffer is separate from guest RAM and is not modified afterward.
@@ -167,7 +168,7 @@ fn main() -> ! {
     // Load the KMD bootstrap sector directly; no startup CPU/QBUS/DL11 tests.
     let boot_loaded = if image_valid {
         if let Some(images) = disk_images.as_ref() {
-            dvk_cpu::load_boot_sector(images, 0)
+            dvk_cpu::load_boot_sector(images, images.config().boot_unit)
         } else {
             false
         }
