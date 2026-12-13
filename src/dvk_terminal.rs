@@ -484,23 +484,31 @@ impl Terminal {
     }
 
     fn draw_frame(&self) {
+        const HORIZONTAL: u8 = 0x01;
+        const VERTICAL: u8 = 0x02;
+        const TOP_LEFT: u8 = 0x1E;
+        const TOP_RIGHT: u8 = 0x1F;
+        const BOTTOM_LEFT: u8 = 0x07;
+        const BOTTOM_RIGHT: u8 = 0x08;
         let right = LEFT + COLS + 1;
         let bottom = TOP + ROWS + 1;
-
-        // A solid, one-cell blue spacer border around the guest monitor.
-        for col in LEFT..=right {
-            self.set_frame_cell(TOP, col);
-            self.set_frame_cell(bottom, col);
+        self.set_frame_cell(TOP, LEFT, TOP_LEFT);
+        self.set_frame_cell(TOP, right, TOP_RIGHT);
+        self.set_frame_cell(bottom, LEFT, BOTTOM_LEFT);
+        self.set_frame_cell(bottom, right, BOTTOM_RIGHT);
+        for col in (LEFT + 1)..right {
+            self.set_frame_cell(TOP, col, HORIZONTAL);
+            self.set_frame_cell(bottom, col, HORIZONTAL);
         }
         for row in (TOP + 1)..bottom {
-            self.set_frame_cell(row, LEFT);
-            self.set_frame_cell(row, right);
+            self.set_frame_cell(row, LEFT, VERTICAL);
+            self.set_frame_cell(row, right, VERTICAL);
         }
     }
 
     #[inline]
-    fn set_frame_cell(&self, row: usize, col: usize) {
-        text::set_cell(row * TEXT_COLUMNS + col, b' ', 0x5ABAFF, 0x101418);
+    fn set_frame_cell(&self, row: usize, col: usize, character: u8) {
+        text::set_cell(row * TEXT_COLUMNS + col, character, 0x5ABAFF, 0x101418);
     }
     fn clear_and_home(&mut self) {
         for row in 0..ROWS {
