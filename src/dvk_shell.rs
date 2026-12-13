@@ -216,7 +216,7 @@ fn draw_system_panel(russian: bool) {
     draw_text(
         top + 9,
         COLUMN,
-        win1251!("КМ1801ВМ2  8 MHz  56 KB RAM"),
+        win1251!("КМ1801ВМ2  56 KB RAM"),
         FILE_NAME_FG,
         PANEL_BG,
     );
