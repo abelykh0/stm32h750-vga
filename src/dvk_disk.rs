@@ -19,6 +19,10 @@ const KMD0_IMAGE: &str = "MY80_System.DSK";
 const KMD1_IMAGE: &str = "MIX_SC_KCGD_MY.DSK";
 const KMD2_IMAGE: &str = "MY2.DSK";
 const KMD3_IMAGE: &str = "MY3.DSK";
+const DW_IMAGE: &str = "rt11-dw.dsk";
+const DW_HEADS: u8 = 4;
+const DW_SECTORS: u8 = 16;
+const DW_TRACK_BYTES: u64 = DW_HEADS as u64 * DW_SECTORS as u64 * SECTOR_SIZE as u64;
 
 /// ASCII-compatible OEM conversion is sufficient for the fixed image filename.
 #[derive(Clone, Copy, Debug)]
@@ -277,6 +281,9 @@ pub(crate) struct DiskImages {
     read_only1: bool,
     read_only2: bool,
     read_only3: bool,
+    dw_file: Option<core::cell::RefCell<KmdFile>>,
+    dw_cylinders: u16,
+    dw_read_only: bool,
 }
 
 impl DiskImages {
@@ -310,6 +317,19 @@ impl DiskImages {
             let file1 = fs.root_dir().open_file(KMD1_IMAGE).map_err(|_| ())?;
             let file2 = fs.root_dir().open_file(KMD2_IMAGE).map_err(|_| ())?;
             let file3 = fs.root_dir().open_file(KMD3_IMAGE).map_err(|_| ())?;
+
+            // Optional DW hard disk: default 4 heads, 16 sectors, 512 bytes.
+            let dw_read_only = image_is_read_only(fs, DW_IMAGE).unwrap_or(false);
+            let dw_open = fs.root_dir().open_file(DW_IMAGE).ok().and_then(|mut file| {
+                let bytes = file.seek(SeekFrom::End(0)).ok()?;
+                let cylinders = bytes / DW_TRACK_BYTES;
+                if cylinders == 0 || cylinders > 1024 { return None; }
+                Some((core::cell::RefCell::new(file), cylinders as u16))
+            });
+            let (dw_file, dw_cylinders) = match dw_open {
+                Some((file, cylinders)) => (Some(file), cylinders),
+                None => (None, 0),
+            };
             let result = Self {
                 file0: core::cell::RefCell::new(file0),
                 file1: core::cell::RefCell::new(file1),
@@ -319,6 +339,9 @@ impl DiskImages {
                 read_only1,
                 read_only2,
                 read_only3,
+                dw_file,
+                dw_cylinders,
+                dw_read_only,
             };
             for unit in 0..=3 {
                 let image_length = result.file_mut(unit)?.seek(SeekFrom::End(0)).map_err(|_| ())?;
@@ -387,6 +410,37 @@ impl DiskImages {
             3 => Some((KMD3_IMAGE, self.read_only3)),
             _ => None,
         }
+    }
+
+    /// Optional DW image status: file name, write protection, cylinder count.
+    pub(crate) fn dw_image_status(&self) -> Option<(&'static str, bool, u16)> {
+        self.dw_file.as_ref().map(|_| (DW_IMAGE, self.dw_read_only, self.dw_cylinders))
+    }
+
+    fn dw_file_mut(&self) -> Result<core::cell::RefMut<'_, KmdFile>, ()> {
+        self.dw_file.as_ref().ok_or(())?.try_borrow_mut().map_err(|_| ())
+    }
+
+    pub(crate) fn read_dw_sector(&self, lba: u32, buffer: &mut [u8; SECTOR_SIZE]) -> Result<(), ()> {
+        if lba >= u32::from(self.dw_cylinders) * u32::from(DW_HEADS) * u32::from(DW_SECTORS) { return Err(()); }
+        let mut file = self.dw_file_mut()?;
+        file.seek(SeekFrom::Start(u64::from(lba) * SECTOR_SIZE as u64)).map_err(|_| ())?;
+        if file.read(buffer).map_err(|_| ())? != SECTOR_SIZE { return Err(()); }
+        Ok(())
+    }
+
+    pub(crate) fn write_dw_sector(&self, lba: u32, buffer: &[u8; SECTOR_SIZE]) -> Result<(), ()> {
+        if self.dw_read_only || lba >= u32::from(self.dw_cylinders) * u32::from(DW_HEADS) * u32::from(DW_SECTORS) { return Err(()); }
+        let mut file = self.dw_file_mut()?;
+        file.seek(SeekFrom::Start(u64::from(lba) * SECTOR_SIZE as u64)).map_err(|_| ())?;
+        let mut written = 0usize;
+        while written < SECTOR_SIZE {
+            let count = file.write(&buffer[written..]).map_err(|_| ())?;
+            if count == 0 { return Err(()); }
+            written += count;
+        }
+        file.flush().map_err(|_| ())?;
+        Ok(())
     }
 
     /// Read one 512-byte sector from KMD unit 0 or unit 1.
@@ -470,5 +524,18 @@ impl crate::dvk_kmd::KmdDisk for DiskImages {
         buffer: &[u8; 512],
     ) -> Result<(), ()> {
         DiskImages::write_sector(self, unit, sector, buffer)
+    }
+}
+
+
+impl crate::dvk_dw::DwDisk for DiskImages {
+    fn dw_geometry(&self) -> Option<(u16, u8, u8)> {
+        (self.dw_cylinders != 0).then_some((self.dw_cylinders, DW_HEADS, DW_SECTORS))
+    }
+    fn dw_read_sector(&self, lba: u32, buffer: &mut [u8; 512]) -> Result<(), ()> {
+        DiskImages::read_dw_sector(self, lba, buffer)
+    }
+    fn dw_write_sector(&self, lba: u32, buffer: &[u8; 512]) -> Result<(), ()> {
+        DiskImages::write_dw_sector(self, lba, buffer)
     }
 }
