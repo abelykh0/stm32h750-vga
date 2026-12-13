@@ -336,6 +336,13 @@ pub(crate) fn read_settings_text(buffer: &mut [u8]) -> Result<usize, ()> {
         let fs = &*core::ptr::addr_of!(FILESYSTEM).cast::<FatFileSystem>();
         let mut file = fs.root_dir().open_file(CONFIG_IMAGE).map_err(|_| ())?;
         let count = file.read(buffer).map_err(|_| ())?;
+        if count == buffer.len() {
+            let mut extra = [0u8; 1];
+            if file.read(&mut extra).map_err(|_| ())? != 0 {
+                drop(file);
+                return Err(());
+            }
+        }
         drop(file);
         Ok(count)
     }
