@@ -75,6 +75,8 @@ impl EmulatorConfig{
                         c.boot_unit = 2;
                     } else if v.eq_ignore_ascii_case("MY3") {
                         c.boot_unit = 3;
+                    } else if v.eq_ignore_ascii_case("DW") {
+                        c.boot_unit = 4;
                     }
                 }
             } else if sec.eq_ignore_ascii_case("system") {
@@ -437,12 +439,6 @@ impl DiskImages {
         let (file1, read_only1) = open_kmd_image(fs, config.image_name(1));
         let (file2, read_only2) = open_kmd_image(fs, config.image_name(2));
         let (file3, read_only3) = open_kmd_image(fs, config.image_name(3));
-        // If the configured boot unit is unavailable, boot from the first valid KMD image.
-        let boot_available = match config.boot_unit { 0 => file0.is_some(), 1 => file1.is_some(), 2 => file2.is_some(), 3 => file3.is_some(), _ => false };
-        if !boot_available {
-            config.boot_unit = if file0.is_some() { 0 } else if file1.is_some() { 1 } else if file2.is_some() { 2 } else if file3.is_some() { 3 } else { config.boot_unit };
-        }
-        BOOT_UNIT.store(config.boot_unit, core::sync::atomic::Ordering::Relaxed);
         let dw_read_only = !config.image_name(4).is_empty()
             && image_is_read_only(fs, config.image_name(4)).unwrap_or(false);
         let dw_open = (!config.image_name(4).is_empty())
@@ -458,6 +454,25 @@ impl DiskImages {
             Some((file, cylinders)) => (Some(file), cylinders),
             None => (None, 0),
         };
+
+        // BOOT=DW is an explicit choice: never silently substitute a KMD disk
+        // when the configured hard-disk image is unavailable.
+        if config.boot_unit == 4 {
+            if dw_file.is_none() { config.boot_unit = 4; }
+        } else {
+            let boot_available = match config.boot_unit {
+                0 => file0.is_some(), 1 => file1.is_some(),
+                2 => file2.is_some(), 3 => file3.is_some(), _ => false,
+            };
+            if !boot_available {
+                config.boot_unit = if file0.is_some() { 0 }
+                    else if file1.is_some() { 1 }
+                    else if file2.is_some() { 2 }
+                    else if file3.is_some() { 3 }
+                    else { config.boot_unit };
+            }
+        }
+        BOOT_UNIT.store(config.boot_unit, core::sync::atomic::Ordering::Relaxed);
         Self { file0, file1, file2, file3, read_only0, read_only1, read_only2, read_only3,
             dw_file, dw_cylinders, dw_read_only, config }
     }
