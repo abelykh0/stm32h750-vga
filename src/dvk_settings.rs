@@ -106,48 +106,52 @@ fn remove(buffer: &mut [u8; CAPACITY], length: &mut usize, cursor: usize) {
     *length -= 1;
 }
 
-fn draw(bytes: &[u8], cursor: usize, saved: bool) {
-    // Redraw only the 80x24 monitor viewport; leave the surrounding frame intact.
+fn draw(bytes: &[u8], cursor: usize, _saved: bool) {
+    // Put controls on the monitor's top border, outside the 80x24 editing area.
+    let instructions = b" Arrows: move  Enter: newline  Backspace/Delete: edit  F10: save  Esc: discard ";
+    for col in 0..VIEW_COLUMNS {
+        let byte = instructions.get(col).copied().unwrap_or(b' ');
+        text::set_cell((VIEW_TOP - 1) * text::TEXT_COLUMNS + VIEW_LEFT + col, byte, FG, BG);
+    }
+
+    // The complete 80x24 monitor interior is available to the file editor.
     for row in 0..VIEW_ROWS {
         for col in 0..VIEW_COLUMNS {
             text::set_cell((VIEW_TOP + row) * text::TEXT_COLUMNS + VIEW_LEFT + col, b' ', FG, BG);
         }
     }
-    put(0, 2, b" SETTINGS / dvk3.ini ", ACCENT, BG);
-    put(2, 2, b"Arrows: move   Enter: newline   Backspace/Delete: edit", FG, BG);
-    put(3, 2, b"F10: save and restart   Esc: discard and restart", FG, BG);
-    let mut row = 5usize;
-    let mut col = 2usize;
+
+    let mut row = 0usize;
+    let mut col = 0usize;
     let mut cursor_drawn = false;
     for (index, byte) in bytes.iter().copied().enumerate() {
-        if index == cursor && (byte == b'\n' || byte == b'\r') {
-            if row < VIEW_ROWS - 2 && col < VIEW_COLUMNS - 1 {
+        if index == cursor && (byte == b'\\n' || byte == b'\\r') {
+            if row < VIEW_ROWS && col < VIEW_COLUMNS {
                 text::set_cell((VIEW_TOP + row) * text::TEXT_COLUMNS + VIEW_LEFT + col, b' ', BG, FG);
                 cursor_drawn = true;
             }
         }
-        if byte == b'\n' { row += 1; col = 2; }
-        else if byte != b'\r' {
-            let (fg, bg) = if index == cursor { cursor_drawn = true; (BG, FG) } else { (FG, BG) };
-            if row < VIEW_ROWS - 2 && col < VIEW_COLUMNS - 1 {
+        if byte == b'\\n' {
+            row += 1;
+            col = 0;
+        } else if byte != b'\\r' {
+            let (fg, bg) = if index == cursor {
+                cursor_drawn = true;
+                (BG, FG)
+            } else {
+                (FG, BG)
+            };
+            if row < VIEW_ROWS && col < VIEW_COLUMNS {
                 text::set_cell((VIEW_TOP + row) * text::TEXT_COLUMNS + VIEW_LEFT + col, byte, fg, bg);
             }
             col += 1;
-            if col >= VIEW_COLUMNS - 2 { row += 1; col = 2; }
+            if col >= VIEW_COLUMNS {
+                row += 1;
+                col = 0;
+            }
         }
     }
-    if !cursor_drawn && cursor == bytes.len() && row < VIEW_ROWS - 2 && col < VIEW_COLUMNS - 1 {
+    if !cursor_drawn && cursor == bytes.len() && row < VIEW_ROWS && col < VIEW_COLUMNS {
         text::set_cell((VIEW_TOP + row) * text::TEXT_COLUMNS + VIEW_LEFT + col, b' ', BG, FG);
-    }
-    let status = if saved { b"Saved. Restarting..." as &[u8] } else { b"F10 saves; Esc discards changes." as &[u8] };
-    put(VIEW_ROWS - 1, 2, status, ACCENT, BG);
-}
-
-fn put(row: usize, col: usize, bytes: &[u8], fg: u32, bg: u32) {
-    for (offset, byte) in bytes.iter().copied().enumerate() {
-        let x = col + offset;
-        if row < VIEW_ROWS && x < VIEW_COLUMNS {
-            text::set_cell((VIEW_TOP + row) * text::TEXT_COLUMNS + VIEW_LEFT + x, byte, fg, bg);
-        }
     }
 }
