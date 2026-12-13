@@ -160,6 +160,7 @@ fn main() -> ! {
                         break;
                     };
                     let config = images.config();
+                    dvk_shell::draw(Some(images));
                     dvk_cpu::configure_clock(config.cpu_hz);
                     dvk_qbus::configure_terminal_baud(config.baud);
                     terminal.reset_for_guest_restart();
