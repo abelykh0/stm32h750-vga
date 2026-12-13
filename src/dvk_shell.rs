@@ -10,7 +10,7 @@ const ROWS: usize = 24;
 const LEFT: usize = (text::TEXT_COLUMNS - (COLS + 2)) / 2;
 const TOP: usize = (text::TEXT_ROWS - (ROWS + 2)) / 2;
 const SHELL_BG: u32 = 0x101418;
-const OUTER_BG: u32 = 0x101418;
+const OUTER_BG: u32 = 0x0000BD;
 const PANEL_BG: u32 = 0x101418;
 const INFO_AMBER: u32 = 0xFF7D00;
 const TEXT_MUTED: u32 = 0xADAAAD;
@@ -278,15 +278,14 @@ fn draw_shell_background() {
 fn draw_outer_frame() {
     let right = text::TEXT_COLUMNS - 1;
     let bottom = text::TEXT_ROWS - 1;
-    // The one-cell screen border is made from spaces: its visible color is
-    // therefore the blue background, not the foreground.
+    // Match the original full-screen blue border used on main.
     for col in 0..text::TEXT_COLUMNS {
-        text::set_cell(col, b' ', 0xFFFFFF, ACCENT);
-        text::set_cell(bottom * TEXT_COLUMNS + col, b' ', 0xFFFFFF, ACCENT);
+        text::set_cell(col, b' ', 0xFFFFFF, OUTER_BG);
+        text::set_cell(bottom * TEXT_COLUMNS + col, b' ', 0xFFFFFF, OUTER_BG);
     }
     for row in 1..bottom {
-        text::set_cell(row * TEXT_COLUMNS, b' ', 0xFFFFFF, ACCENT);
-        text::set_cell(row * TEXT_COLUMNS + right, b' ', 0xFFFFFF, ACCENT);
+        text::set_cell(row * TEXT_COLUMNS, b' ', 0xFFFFFF, OUTER_BG);
+        text::set_cell(row * TEXT_COLUMNS + right, b' ', 0xFFFFFF, OUTER_BG);
     }
 }
 
