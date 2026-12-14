@@ -171,16 +171,16 @@ fn service_keyboard_input(terminal: &mut crate::dvk_terminal::Terminal) -> bool 
             crate::ps2_keyboard::KEY_PREV => queue_console_byte(0x8E),
             crate::ps2_keyboard::KEY_NEXT => queue_console_byte(0x8F),
             crate::ps2_keyboard::KEY_PAGE_UP => {
-                for byte in [0x1B, b'[', b'5', b'~'] { queue_console_byte(byte); }
+                for byte in [0o33, 0o147] { queue_console_byte(byte); }
             }
             crate::ps2_keyboard::KEY_PAGE_DOWN => {
-                for byte in [0x1B, b'[', b'6', b'~'] { queue_console_byte(byte); }
-            }
-            crate::ps2_keyboard::KEY_INSERT => {
-                for byte in [0x1B, b'[', b'2', b'~'] { queue_console_byte(byte); }
+                for byte in [0o33, 0o150] { queue_console_byte(byte); }
             }
             crate::ps2_keyboard::KEY_DELETE => {
-                for byte in [0x1B, b'[', b'3', b'~'] { queue_console_byte(byte); }
+                for byte in [0o33, 0o145] { queue_console_byte(byte); }
+            }
+            crate::ps2_keyboard::KEY_INSERT => {
+                for byte in [0o33, 0o144] { queue_console_byte(byte); }
             }
             crate::ps2_keyboard::KEY_UP => {
                 if terminal.is_native_15ie() {

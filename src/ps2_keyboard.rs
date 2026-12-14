@@ -216,11 +216,11 @@ fn handle_scan_code(code: u8) {
             0x6B => Some(KEY_LEFT),
             0x74 => Some(KEY_RIGHT),
             0x6C => Some(KEY_FIND),       // Home -> MS7004 Find
-            0x70 => Some(KEY_MS_INSERT),  // Insert -> MS7004 Insert
-            0x71 => Some(KEY_REMOVE),     // Delete -> MS7004 Remove
+            0x70 => Some(KEY_INSERT),      // Insert
+            0x71 => Some(KEY_DELETE),      // Delete
             0x69 => Some(KEY_SELECT),     // End -> MS7004 Select
-            0x7D => Some(KEY_PREV),       // Page Up -> MS7004 Previous
-            0x7A => Some(KEY_NEXT),       // Page Down -> MS7004 Next
+            0x7D => Some(KEY_PAGE_UP),     // Page Up
+            0x7A => Some(KEY_PAGE_DOWN),   // Page Down
             0x1F => Some(KEY_RUS), // Left GUI / Left Windows
             0x2F => Some(KEY_LAT), // Right-side Application / Menu key (ЛАТ)
             _ => None,
