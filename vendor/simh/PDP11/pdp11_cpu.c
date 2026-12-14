@@ -234,9 +234,14 @@
 #endif
 #include "pdp11_cpumod.h"
 
+#if defined (PDP11_EMBEDDED)
+/* The previous-PC ring is used only by the hosted SIMH debugger. */
+#define PCQ_ENTRY
+#else
 #define PCQ_SIZE        64                              /* must be 2**n */
 #define PCQ_MASK        (PCQ_SIZE - 1)
 #define PCQ_ENTRY       pcq[pcq_p = (pcq_p - 1) & PCQ_MASK] = PC
+#endif
 #define calc_is(md)     ((md) << VA_V_MODE)
 #define calc_ds(md)     (calc_is((md)) | ((MMR3 & dsmask[(md)])? VA_DS: 0))
 /* Register change tracking actually goes into variable reg_mods; from there
@@ -315,19 +320,24 @@ uint32 cpu_opt = SOP_DVK3;
 #else
 uint32 cpu_opt = INIOPTNS;
 #endif                              /* CPU options */
-uint16 pcq[PCQ_SIZE] = { 0 };                           /* PC queue */
-int32 pcq_p = 0;                                        /* PC queue ptr */
-REG *pcq_r = NULL;                                      /* PC queue reg ptr */
-jmp_buf save_env;                                       /* abort handler */
-int32 hst_p = 0;                                        /* history pointer */
-int32 hst_lnt = 0;                                      /* history length */
-InstHistory *hst = NULL;                                /* instruction history */
+#if !defined (PDP11_EMBEDDED)
+/* Hosted SIMH debugger state: previous-PC ring and instruction history. */
+uint16 pcq[PCQ_SIZE] = { 0 };
+int32 pcq_p = 0;
+REG *pcq_r = NULL;
+int32 hst_p = 0;
+int32 hst_lnt = 0;
+InstHistory *hst = NULL;
+#endif
+jmp_buf save_env;                                       /* CPU trap handler */
 int32 dsmask[4] = { MMR3_KDS, MMR3_SDS, 0, MMR3_UDS };  /* dspace enables */
-int16 inst_pc;                                          /* PC of current instr */
-int32 inst_psw;                                         /* PSW at instr. start */
-int16 reg_mods;                                         /* reg deltas */
+#if !defined (PDP11_EMBEDDED)
+int16 inst_pc;                                          /* debugger breakpoint restart */
+int32 inst_psw;                                         /* debugger breakpoint restart */
+int32 saved_sim_interval;                               /* debugger breakpoint restart */
+#endif
+int16 reg_mods;                                         /* register deltas for MMR1 */
 int32 last_pa;                                          /* pa from ReadMW/ReadMB */
-int32 saved_sim_interval;                               /* saved at inst start */
 #if defined (PDP11_EMBEDDED)
 int32 sim_interval = 0;                                 /* bounded CPU slice */
 volatile int32 pdp11_embedded_abort_reason = 0;
@@ -953,10 +963,12 @@ DEVICE cpu_dev = {
 
 #endif /* !PDP11_EMBEDDED */
 
+#if !defined (PDP11_EMBEDDED)
 t_value pdp11_pc_value (void)
 {
 return (t_value)PC;
 }
+#endif
 
 t_stat sim_instr (void)
 {
@@ -1020,45 +1032,35 @@ reason = 0;
    after setjmp, must be volatile or global.
 */
 
-abortval = setjmp (save_env);                           /* set abort hdlr */
+abortval = setjmp (save_env);                           /* set abort handler */
 #if defined (PDP11_EMBEDDED)
 if (abortval != 0)
     abortval = pdp11_embedded_abort_reason;
-#endif
+#else
 if (abortval == ABRT_BKPT) {
-    /* Breakpoint encountered.  */
+    /* Hosted debugger breakpoint: restore the interrupted instruction. */
     reason = STOP_IBKPT;
-    /* Print a message reporting the type and address if it is not a 
-       plain virtual PC (instruction execution) breakpoint.  */
-    #if !defined (PDP11_EMBEDDED)
     if (sim_brk_match_type != BPT_PCVIR)
         sim_messagef (reason, "\r\n%s", sim_brk_message());
-#endif
-    /* Restore the PC and sim_interval. */
     PC = inst_pc;
     sim_interval = saved_sim_interval;
-    /* Restore PSW and the broken-out condition code values, provided
-       FPD is not currently set.  If it is, that means the instruction
-       is interruptible and breakpoints are treated as continuation
-       rather than replay.  */
     if (!fpd) {
         PSW = inst_psw;
         put_PSW (inst_psw, 0);
         }
-    /* Undo register changes. */
     while (reg_mods) {
         int rnum = reg_mods & 7;
         int delta = (reg_mods >> 3) & 037;
         reg_mods >>= 8;
-        if (delta & 020)                                /* negative delta */
-            delta = -(-delta & 037);                    /* get signed value */
+        if (delta & 020)
+            delta = -(-delta & 037);
         if (rnum != 7)
             R[rnum] -= delta;
         }
     }
-else {
-    if (abortval != 0) {
-        trap_req = trap_req | abortval;                 /* or in trap flag */
+#endif
+if (abortval != 0) {
+    trap_req = trap_req | abortval;                 /* or in trap flag */
         if ((trapea > 0) && stop_vecabort)
             reason = STOP_VECABORT;
         if ((trapea < 0) &&                             /* stack push abort? */
@@ -1240,14 +1242,18 @@ while (reason == 0)  {
         }
 
     reg_mods = 0;
+#if !defined (PDP11_EMBEDDED)
     inst_pc = PC;
+#endif
     /* Save PSW also because condition codes need to be preserved.
        We just save the whole PSW because that is sufficient (that
        representation is up to date at this point).  If restoring is
        needed, both the PSW and the components that need to be restored
        are handled explicitly.  */
+#if !defined (PDP11_EMBEDDED)
     inst_psw = PSW;
     saved_sim_interval = sim_interval;
+#endif
 #if !defined (PDP11_EMBEDDED)
     if (BPT_SUMM_PC) {                                  /* possible breakpoint */
         t_addr pa = relocR (PC | isenable);             /* relocate PC */
