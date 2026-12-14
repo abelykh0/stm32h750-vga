@@ -236,7 +236,7 @@
 
 #if defined (PDP11_EMBEDDED)
 /* The previous-PC ring is used only by the hosted SIMH debugger. */
-#define PCQ_ENTRY
+#define PCQ_ENTRY ((void)0)
 #else
 #define PCQ_SIZE        64                              /* must be 2**n */
 #define PCQ_MASK        (PCQ_SIZE - 1)
@@ -973,8 +973,6 @@ return (t_value)PC;
 t_stat sim_instr (void)
 {
 int abortval, i;
-#if defined (PDP11_EMBEDDED)
-#endif
 volatile int32 trapea;                                  /* used by setjmp */
 InstHistory *hst_ent = NULL;
 
@@ -1063,16 +1061,15 @@ if (abortval != 0) {
     trap_req = trap_req | abortval;                 /* or in trap flag */
         if ((trapea > 0) && stop_vecabort)
             reason = STOP_VECABORT;
-        if ((trapea < 0) &&                             /* stack push abort? */
-            (CPUT (STOP_STKA) || stop_spabort))
-            reason = STOP_SPABORT;
-        if (trapea == ~MD_KER) {                        /* kernel stk abort? */
-            setTRAP (TRAP_RED);
-            setCPUERR (CPUE_RED);
-            STACKFILE[MD_KER] = 4;
-            if (cm == MD_KER)
-                SP = 4;
-            }
+    if ((trapea < 0) &&                             /* stack push abort? */
+        (CPUT (STOP_STKA) || stop_spabort))
+        reason = STOP_SPABORT;
+    if (trapea == ~MD_KER) {                            /* kernel stk abort? */
+        setTRAP (TRAP_RED);
+        setCPUERR (CPUE_RED);
+        STACKFILE[MD_KER] = 4;
+        if (cm == MD_KER)
+            SP = 4;
         }
     }
 
