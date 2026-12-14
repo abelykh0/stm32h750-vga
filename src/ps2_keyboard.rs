@@ -97,17 +97,24 @@ pub(crate) fn init(core: &mut cortex_m::Peripherals) {
 
     let gpiob = unsafe { &*pac::GPIOB::ptr() };
     // Input mode: never drive either open-collector PS/2 signal high.
-    gpiob.moder.modify(|r, w| unsafe {
-        w.bits(r.bits() & !((0b11 << 28) | (0b11 << 30)))
+    gpiob.moder.modify(|_, w| {
+        w.moder15().input().moder14().input()
     });
-    gpiob.pupdr.modify(|r, w| unsafe {
-        w.bits((r.bits() & !((0b11 << 28) | (0b11 << 30))) | (0b01 << 28) | (0b01 << 30))
+    gpiob.pupdr.modify(|_, w| unsafe {
+        // The PAC marks PUPDR's enum writer unsafe even though all three
+        // documented field values are valid.
+        w.pupdr15().variant(pac::gpiob::pupdr::PUPDR0_A::PullUp)
+            .pupdr14().variant(pac::gpiob::pupdr::PUPDR0_A::PullUp)
     });
 
     // PS/2 is open-collector: output mode may only pull a wire low.
-    gpiob.otyper.modify(|r, w| unsafe { w.bits(r.bits() | CLK_PIN | DATA_PIN) });
-    gpiob.bsrr.write(|w| unsafe { w.bits((CLK_PIN | DATA_PIN) << 16) });
-    let levels = gpiob.idr.read().bits();
+    gpiob.otyper.modify(|_, w| {
+        w.ot15().open_drain().ot14().open_drain()
+    });
+    gpiob.bsrr.write(|w| {
+        w.br15().set_bit().br14().set_bit()
+    });
+    let levels = read_line_levels();
     PREVIOUS_CLK.store(((levels & CLK_PIN) != 0) as u8, Ordering::Relaxed);
     LAST_DATA.store(((levels & DATA_PIN) != 0) as u8, Ordering::Relaxed);
     LAST_BUS_ACTIVITY.store(cortex_m::peripheral::DWT::cycle_count(), Ordering::Relaxed);
@@ -368,18 +375,31 @@ fn handle_scan_code(code: u8) {
 #[inline]
 fn drive_line_low(pin: u32) {
     let gpio = unsafe { &*pac::GPIOB::ptr() };
-    gpio.bsrr.write(|w| unsafe { w.bits(pin << 16) });
-    let shift = if pin == CLK_PIN { 30 } else { 28 };
-    gpio.moder.modify(|r, w| unsafe {
-        w.bits((r.bits() & !(0b11 << shift)) | (0b01 << shift))
-    });
+    if pin == CLK_PIN {
+        gpio.bsrr.write(|w| w.br15().set_bit());
+        gpio.moder.modify(|_, w| w.moder15().output());
+    } else {
+        gpio.bsrr.write(|w| w.br14().set_bit());
+        gpio.moder.modify(|_, w| w.moder14().output());
+    }
 }
 
 #[inline]
 fn release_line(pin: u32) {
     let gpio = unsafe { &*pac::GPIOB::ptr() };
-    let shift = if pin == CLK_PIN { 30 } else { 28 };
-    gpio.moder.modify(|r, w| unsafe { w.bits(r.bits() & !(0b11 << shift)) });
+    if pin == CLK_PIN {
+        gpio.moder.modify(|_, w| w.moder15().input());
+    } else {
+        gpio.moder.modify(|_, w| w.moder14().input());
+    }
+}
+
+#[inline]
+fn read_line_levels() -> u32 {
+    let gpio = unsafe { &*pac::GPIOB::ptr() };
+    let levels = gpio.idr.read();
+    (if levels.id15().bit_is_set() { CLK_PIN } else { 0 })
+        | (if levels.id14().bit_is_set() { DATA_PIN } else { 0 })
 }
 
 fn begin_led_byte(byte: u8, stage: u8) {
@@ -505,7 +525,7 @@ pub(crate) fn poll() {
         return;
     }
 
-    let levels = unsafe { (&*pac::GPIOB::ptr()).idr.read().bits() };
+    let levels = read_line_levels();
     let clock = ((levels & CLK_PIN) != 0) as u8;
     let data = ((levels & DATA_PIN) != 0) as u8;
 
