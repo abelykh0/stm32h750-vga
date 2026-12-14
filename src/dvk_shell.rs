@@ -98,7 +98,7 @@ pub(crate) fn draw(images: Option<&crate::dvk_disk::DiskImages>) {
     draw_outer_frame();
     draw_header();
     draw_storage_panel(images);
-    draw_system_panel(false);
+    draw_system_panel();
     draw_keyboard_panel();
     draw_host_footer();
 }
@@ -177,7 +177,7 @@ fn draw_storage_panel(images: Option<&crate::dvk_disk::DiskImages>) {
 
 }
 
-fn draw_system_panel(russian: bool) {
+fn draw_system_panel() {
     const COLUMN: usize = 4;
     let top = TOP + 14;
     draw_block(2, top, 34, 12, ACCENT, PANEL_BG);
@@ -210,7 +210,7 @@ fn draw_system_panel(russian: bool) {
         FILE_NAME_FG,
         PANEL_BG,
     );
-    set_keyboard_layout(russian);
+    set_keyboard_layout(false);
 }
 
 fn draw_keyboard_panel() {
