@@ -12,6 +12,9 @@ fn main() {
     println!("cargo:rerun-if-changed=vendor/simh/embedded/pdp11_embedded_memory.inc");
 
     cc::Build::new()
+        // Keep the guest CPU interpreter optimized for execution speed even
+        // though the Rust firmware uses size optimization to fit internal flash.
+        .opt_level(3)
         .file("vendor/simh/PDP11/pdp11_cpu.c")
         .include("vendor/simh/PDP11")
         .include("vendor/simh/embedded")

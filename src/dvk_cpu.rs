@@ -14,6 +14,9 @@ static AR2_PENDING: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8:
 static GUEST_RESET_PENDING: core::sync::atomic::AtomicBool =
     core::sync::atomic::AtomicBool::new(false);
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum HostAction { Settings }
+
 unsafe extern "C" {
     fn cpu_reset(device: *mut core::ffi::c_void) -> i32;
     fn pdp11_embedded_memory_size() -> u32;
@@ -53,18 +56,27 @@ pub(crate) fn run_slice(cycles: u32) -> i32 {
 }
 
 
-/// Load KMD unit 0's boot sector at physical address zero and prepare the
-/// CPU exactly as SIMH's KMD boot routine does.
-pub(crate) fn load_boot_sector<D: crate::dvk_kmd::KmdDisk>(disks: &D, unit: u8) -> bool {
+/// Load the selected disk's boot block at physical address zero.
+/// Unit 4 selects DW0; units 0-3 select the corresponding KMD image.
+pub(crate) fn load_boot_sector<
+    D: crate::dvk_kmd::KmdDisk + crate::dvk_dw::DwDisk,
+>(disks: &D, unit: u8) -> bool {
     let mut sector = [0u8; 512];
-    if disks.read_sector(unit, 0, &mut sector).is_err() {
+    let read_ok = if unit == 4 {
+        disks.dw_read_sector(0, &mut sector)
+    } else {
+        disks.read_sector(unit, 0, &mut sector)
+    };
+    if read_ok.is_err() {
         return false;
     }
 
-    // The sector is copied only after the complete disk read succeeds.
+    // DW's RT-11 boot block is installed by COPY/BOOT:DW in LBA 0.
+    // Start it at address zero with drive number zero in the bootstrap register.
+    let boot_register = if unit == 4 { 0 } else { unit as u16 };
     unsafe {
         pdp11_embedded_write_bytes(0, sector.as_ptr(), sector.len() as u32) == 1
-            && pdp11_embedded_prepare_boot(unit as u16) == 1
+            && pdp11_embedded_prepare_boot(boot_register) == 1
     }
 }
 
@@ -119,10 +131,12 @@ fn queue_console_byte(byte: u8) {
 }
 
 /// Poll PS/2 and enqueue translated characters for the guest DL11 receiver.
-fn service_keyboard_input(terminal: &mut crate::dvk_terminal::Terminal) {
+fn service_keyboard_input(terminal: &mut crate::dvk_terminal::Terminal) -> bool {
     // TIM3 performs the time-critical bit sampling. This foreground consumer
     // translates completed key events and forwards bytes to the guest DL11.
+    if crate::ps2_keyboard::take_settings_request() { return true; }
     while let Some(key) = crate::ps2_keyboard::take_key_event() {
+        if key == crate::ps2_keyboard::KEY_ESCAPE { continue; }
         if key == crate::ps2_keyboard::KEY_AR2 {
             AR2_PENDING.store(1, core::sync::atomic::Ordering::Relaxed);
             continue;
@@ -216,7 +230,7 @@ fn service_keyboard_input(terminal: &mut crate::dvk_terminal::Terminal) {
                 terminal.set_keyboard_layout(false);
                 queue_console_byte(0x0F);
             }
-            crate::ps2_keyboard::KEY_PS => queue_console_byte(0x0A), // LF, not normalized to CR.
+            crate::ps2_keyboard::KEY_PS | crate::ps2_keyboard::KEY_SAVE => queue_console_byte(0x0A), // LF, not normalized to CR.
             crate::ps2_keyboard::KEY_C1 => queue_console_byte(0x01), // С1: SOH.
             byte if byte <= 0xFF => {
                 let mut byte = byte as u8;
@@ -234,17 +248,16 @@ fn service_keyboard_input(terminal: &mut crate::dvk_terminal::Terminal) {
             _ => {}
         }
     }
+    false
 }
 
-#[inline]
-fn show_reset_error(message: &[u8]) {
-    for (column, character) in message.iter().copied().enumerate() {
-        crate::text::set_cell(
-            3 * crate::text::TEXT_COLUMNS + column,
-            character,
-            0xFF0000,
-            0x0000BD,
-        );
+/// A stopped guest keeps the host settings hotkey alive.
+fn wait_for_host_settings() {
+    loop {
+        if crate::ps2_keyboard::take_settings_request() {
+            return;
+        }
+        core::hint::spin_loop();
     }
 }
 
@@ -253,7 +266,7 @@ fn show_reset_error(message: &[u8]) {
 pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk + crate::dvk_dw::DwDisk>(
     disks: &D,
     terminal: &mut crate::dvk_terminal::Terminal,
-) -> ! {
+) -> HostAction {
     let mut memory = crate::dvk_cpu_memory::CpuPhysicalMemory;
 
     // A 6144-cycle slice is 768 us at the 8 MHz guest clock (1.5x the
@@ -277,18 +290,9 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk + crate::dvk_dw::DwDisk>(
         let now = cortex_m::peripheral::DWT::cycle_count();
         if result != 0 {
             // A SIMH stop reason indicates an unhandled guest trap or CPU stop.
-            let message = b"PDP BOOT STOP";
-            for (column, character) in message.iter().copied().enumerate() {
-                crate::text::set_cell(
-                    3 * crate::text::TEXT_COLUMNS + column,
-                    character,
-                    0xFF0000,
-                    0x0000FF,
-                );
-            }
-            loop {
-                core::hint::spin_loop();
-            }
+            crate::text::show_error_message(b"PDP BOOT STOP");
+            wait_for_host_settings();
+            return HostAction::Settings;
         }
 
         if crate::dvk_qbus::take_clock_restart() {
@@ -304,7 +308,9 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk + crate::dvk_dw::DwDisk>(
             }
         }
         // Stage newly received PS/2 characters before the regular TTI poll.
-        service_keyboard_input(terminal);
+        if service_keyboard_input(terminal) {
+            return HostAction::Settings;
+        }
         if GUEST_RESET_PENDING.swap(false, core::sync::atomic::Ordering::AcqRel) {
             // Reset the guest display and keyboard alphabet before booting again.
             terminal.reset_for_guest_restart();
@@ -312,13 +318,15 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk + crate::dvk_dw::DwDisk>(
             // Reset the CPU and Qbus in foreground context, then reload the
             // boot sector so F5 restarts the guest from its disk bootstrap.
             if !initialize() {
-                show_reset_error(b"PDP RESET: CPU FAIL");
-                loop { core::hint::spin_loop(); }
+                crate::text::show_error_message(b"PDP RESET: CPU FAIL");
+                wait_for_host_settings();
+                return HostAction::Settings;
             }
             crate::dvk_qbus::reset_for_boot();
             if !load_boot_sector(disks, crate::dvk_disk::configured_boot_unit()) {
-                show_reset_error(b"PDP RESET: DISK FAIL");
-                loop { core::hint::spin_loop(); }
+                crate::text::show_error_message(b"PDP RESET: DISK FAIL");
+                wait_for_host_settings();
+                return HostAction::Settings;
             }
             AR2_PENDING.store(0, core::sync::atomic::Ordering::Relaxed);
             next_clock_tick = now.wrapping_add(CLOCK_PERIOD_CYCLES);

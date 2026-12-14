@@ -18,6 +18,7 @@ mod dvk_qbus;
 mod dvk_disk;
 mod dvk_terminal;
 mod dvk_shell;
+mod dvk_settings;
 mod ps2_keyboard;
 #[cfg(feature = "cpu-measurement")]
 mod cpu;
@@ -87,7 +88,7 @@ fn main() -> ! {
     }
 
     // Mount the FAT volume and retain the KMD and optional DW image handles.
-    let disk_images = if cpu_ready {
+    let mut disk_images = if cpu_ready {
         dvk_disk::DiskImages::mount(sdmmc).ok()
     } else {
         None
@@ -123,25 +124,61 @@ fn main() -> ! {
     } else {
         b""
     };
-    for (column, character) in status.iter().copied().enumerate() {
-        text::set_cell(
-            3 * text::TEXT_COLUMNS + column,
-            character,
-            0xFF0000,
-            0x0000BD,
-        );
+    if !status.is_empty() {
+        text::show_error_message(status);
     }
 
     // Draw host shell first, then place the independent guest terminal viewport over it.
     dvk_shell::draw(disk_images.as_ref());
     let mut terminal = dvk_terminal::Terminal::new();
 
-    // Start the guest only after the boot sector has been copied successfully.
-    // The foreground loop executes bounded CPU slices and services KMD requests.
+    // Keep the host settings hotkey available even when CPU initialization,
+    // disk validation, or boot-sector loading failed.
     #[cfg(not(feature = "cpu-measurement"))]
-    if boot_loaded {
-        if let Some(images) = disk_images.as_ref() {
-            dvk_cpu::run_boot_loop(images, &mut terminal);
+    {
+        let mut guest_running = boot_loaded;
+        loop {
+            let action = if guest_running {
+                let Some(images) = disk_images.as_ref() else {
+                    guest_running = false;
+                    continue;
+                };
+                dvk_cpu::run_boot_loop(images, &mut terminal)
+            } else {
+                if !ps2_keyboard::take_settings_request() {
+                    core::hint::spin_loop();
+                    continue;
+                }
+                dvk_cpu::HostAction::Settings
+            };
+            match action {
+                dvk_cpu::HostAction::Settings => {
+                    // Release every KMD/DW file handle before the editor opens dvk3.ini.
+                    terminal.set_host_cursor_visible(false);
+                    drop(disk_images.take());
+                    let _saved = dvk_settings::run();
+                    terminal.set_host_cursor_visible(true);
+
+                    // Both F10 and Escape return through the same F5-equivalent restart.
+                    disk_images = dvk_disk::DiskImages::reopen_from_mounted().ok();
+                    let Some(images) = disk_images.as_ref() else {
+                        text::show_error_message(b"SETTINGS: DISK REOPEN FAIL");
+                        guest_running = false;
+                        continue;
+                    };
+                    let config = images.config();
+                    dvk_cpu::configure_clock(config.cpu_hz);
+                    dvk_qbus::configure_terminal_baud(config.baud);
+                    dvk_shell::draw(Some(images));
+                    terminal.reset_for_guest_restart();
+                    if !dvk_cpu::initialize() {
+                        guest_running = false;
+                        continue;
+                    }
+                    dvk_qbus::reset_for_boot();
+                    guest_running = dvk_cpu::load_boot_sector(images, config.boot_unit);
+                }
+            }
         }
     }
 
