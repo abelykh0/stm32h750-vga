@@ -29,9 +29,9 @@ const BYTES_PER_PIXEL: usize = 2;
 const FRAMEBUFFER_WIDTH: usize = H_ACTIVE as usize;
 const STRIPE_HEIGHT: usize = crate::text::CELL_HEIGHT;
 const STRIPE_COUNT: u16 = crate::text::TEXT_ROWS as u16;
-// 26.625 us from the LTDC event: 26.625 us * 240 MHz = 6,390 timer clocks.
-// Midpoint between the small right-side artifact at 26.25 us and left-side artifact at 27 us.
-const TIM2_COMPARE_TICKS: u32 = 6_390;
+// Empirically tuned delay after the LTDC line event.
+// TIM2 runs at 240 MHz (2 × PCLK1): 6,370 ticks = 26.54 µs (0.02654 ms).
+const TIM2_COMPARE_TICKS: u32 = 6_370;
 
 // Keep the text grid, glyph geometry, and LTDC active area in lockstep.
 const _: () = assert!(crate::text::TEXT_COLUMNS * crate::text::CELL_WIDTH == H_ACTIVE as usize);
