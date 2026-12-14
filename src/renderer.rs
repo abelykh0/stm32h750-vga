@@ -2,6 +2,10 @@
 
 use crate::{font_data::GLYPHS_A4, text::{self, CELL_HEIGHT, CELL_WIDTH, TEXT_COLUMNS, TEXT_ROWS}};
 
+// Convert the terminal's bright phosphor green once at compile time for cursor pixels.
+const CURSOR_COLOR_RGB565: u16 =
+    crate::dma2d::rgb888_to_rgb565(crate::dvk_terminal::GREEN_BRIGHT);
+
 static ASYNC_STRIPE_ACTIVE: core::sync::atomic::AtomicU32 =
     core::sync::atomic::AtomicU32::new(0);
 static ASYNC_STRIPE_START_CYCLE: core::sync::atomic::AtomicU32 =
@@ -143,11 +147,9 @@ pub fn service_async_stripe() -> bool {
             && position / TEXT_COLUMNS as u32 == stripe_row
         {
             let column = (position % TEXT_COLUMNS as u32) as usize;
-            let cell_index = stripe_row as usize * TEXT_COLUMNS + column;
-            let cell = text::cell_at(cell_index);
             let buffer = ASYNC_STRIPE_BUFFER.load(Ordering::Relaxed) as *mut u16;
             if !buffer.is_null() {
-                let color = crate::dma2d::rgb888_to_rgb565(cell.foreground);
+                let color = CURSOR_COLOR_RGB565;
                 let start = (column * CELL_WIDTH) + 2;
                 for y in 21..24 {
                     for x in start..(start + 8) {

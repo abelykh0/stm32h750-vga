@@ -64,7 +64,7 @@ pub fn init(_peripheral: pac::DMA2D, nvic: &mut cortex_m::peripheral::NVIC) {
 
 /// Convert an RGB888 color to the RGB565 framebuffer format for cursor pixels.
 #[inline]
-pub(crate) fn rgb888_to_rgb565(color: u32) -> u16 {
+pub(crate) const fn rgb888_to_rgb565(color: u32) -> u16 {
     let red = (color >> 16) & 0xFF;
     let green = (color >> 8) & 0xFF;
     let blue = color & 0xFF;

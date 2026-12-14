@@ -13,7 +13,7 @@ const TOP: usize = (text::TEXT_ROWS - (ROWS + 2)) / 2;
 const DEFAULT_FG: u32 = 0x00DB00; // Original bright phosphor green
 const GREEN_DIM: u32 = 0x007900; // Original dim phosphor green
 const GREEN_NORMAL: u32 = 0x00AE00; // Original normal phosphor green
-const GREEN_BRIGHT: u32 = 0x00DB00; // Original bright phosphor green
+pub(crate) const GREEN_BRIGHT: u32 = 0x00DB00; // Original bright phosphor green
 const BG: u32 = 0x000000;
 const CURSOR_HOLDOFF_FRAMES: u32 = 10; // 10 frames at 60 Hz ~= 167 ms
 const CURSOR_PHASE_FRAMES: u32 = 10; // 10 visible + 10 hidden frames ~= 333 ms per cycle
