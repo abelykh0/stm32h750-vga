@@ -301,13 +301,16 @@ int32 MMR1 = 0;                                         /* MMR1 - R+/-R */
 int32 MMR2 = 0;                                         /* MMR2 - saved PC */
 int32 MMR3 = 0;                                         /* MMR3 - 22b status */
 int32 cpu_bme = 0;                                      /* bus map enable */
-int32 cpu_astop = 0;                                    /* address stop */
+#if !defined (PDP11_EMBEDDED)
+/* Hosted simulator controls; not part of the embedded guest CPU. */
+int32 cpu_astop = 0;
+int32 wait_enable = 0;
+int32 autcon_enb = 1;
+#endif
 int32 isenable = 0, dsenable = 0;                       /* i, d space flags */
 int32 stop_trap = 1;                                    /* stop on trap */
 int32 stop_vecabort = 1;                                /* stop on vec abort */
 int32 stop_spabort = 1;                                 /* stop on SP abort */
-int32 wait_enable = 0;                                  /* wait state enable */
-int32 autcon_enb = 1;                                   /* autoconfig enable */
 #if defined (PDP11_EMBEDDED)
 uint32 cpu_model = MOD_DVK3;                             /* fixed embedded model */
 uint32 cpu_type = 1u << MOD_DVK3;                        /* model as bit mask */
