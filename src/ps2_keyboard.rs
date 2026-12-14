@@ -89,7 +89,7 @@ static LAST_BUS_ACTIVITY: core::sync::atomic::AtomicU32 = core::sync::atomic::At
 static IGNORE_STOP_RISE: AtomicU8 = AtomicU8::new(0);
 
 /// Configure PB15 as PS/2 CLK and PB14 as PS/2 DATA, both input-only.
-pub(crate) fn init() {
+pub(crate) fn init(core: &mut cortex_m::Peripherals) {
     let rcc = unsafe { &*pac::RCC::ptr() };
     rcc.ahb4enr.modify(|_, w| w.gpioben().set_bit());
     rcc.apb4enr.modify(|_, w| w.syscfgen().set_bit());
@@ -125,7 +125,6 @@ pub(crate) fn init() {
     timer.cnt.write(|w| w.cnt().bits(0));
     timer.cr1.modify(|_, w| w.cen().set_bit());
 
-    let mut core = unsafe { cortex_m::Peripherals::steal() };
     unsafe {
         core.NVIC.set_priority(pac::Interrupt::TIM3, 2);
         cortex_m::peripheral::NVIC::unmask(pac::Interrupt::TIM3);
