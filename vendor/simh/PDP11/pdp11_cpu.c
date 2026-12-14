@@ -1034,6 +1034,7 @@ abortval = setjmp (save_env);                           /* set abort handler */
 #if defined (PDP11_EMBEDDED)
 if (abortval != 0)
     abortval = pdp11_embedded_abort_reason;
+if (abortval != 0) {
 #else
 if (abortval == ABRT_BKPT) {
     /* Hosted debugger breakpoint: restore the interrupted instruction. */
@@ -1056,11 +1057,11 @@ if (abortval == ABRT_BKPT) {
             R[rnum] -= delta;
         }
     }
+else if (abortval != 0) {
 #endif
-if (abortval != 0) {
     trap_req = trap_req | abortval;                 /* or in trap flag */
-        if ((trapea > 0) && stop_vecabort)
-            reason = STOP_VECABORT;
+    if ((trapea > 0) && stop_vecabort)
+        reason = STOP_VECABORT;
     if ((trapea < 0) &&                             /* stack push abort? */
         (CPUT (STOP_STKA) || stop_spabort))
         reason = STOP_SPABORT;
