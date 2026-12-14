@@ -100,9 +100,7 @@ pub(crate) fn init(core: &mut cortex_m::Peripherals) {
     gpiob.moder.modify(|_, w| {
         w.moder15().input().moder14().input()
     });
-    gpiob.pupdr.modify(|_, w| unsafe {
-        // The PAC marks PUPDR's enum writer unsafe even though all three
-        // documented field values are valid.
+    gpiob.pupdr.modify(|_, w| {
         w.pupdr15().variant(pac::gpiob::pupdr::PUPDR0_A::PullUp)
             .pupdr14().variant(pac::gpiob::pupdr::PUPDR0_A::PullUp)
     });
@@ -398,8 +396,8 @@ fn release_line(pin: u32) {
 fn read_line_levels() -> u32 {
     let gpio = unsafe { &*pac::GPIOB::ptr() };
     let levels = gpio.idr.read();
-    (if levels.id15().bit_is_set() { CLK_PIN } else { 0 })
-        | (if levels.id14().bit_is_set() { DATA_PIN } else { 0 })
+    (if levels.idr15().bit_is_set() { CLK_PIN } else { 0 })
+        | (if levels.idr14().bit_is_set() { DATA_PIN } else { 0 })
 }
 
 fn begin_led_byte(byte: u8, stage: u8) {
