@@ -117,8 +117,12 @@ fn draw_storage_panel(images: Option<&crate::dvk_disk::DiskImages>) {
     draw_text(TOP + 2, COLUMN + 5, b"IMAGE", TEXT_MUTED, PANEL_BG);
     draw_text(TOP + 2, COLUMN + 25, b"MODE", TEXT_MUTED, PANEL_BG);
 
+    let boot_unit = crate::dvk_disk::configured_boot_unit();
     for unit in 0..4u8 {
         let row = TOP + 4 + unit as usize * 2;
+        if unit == boot_unit {
+            draw_text(row, COLUMN - 1, b">", INFO_AMBER, PANEL_BG);
+        }
         let mut name_buffer = [b' '; 18];
         let mut mode: &[u8] = b"EMPTY";
         let mut valid = false;
@@ -151,6 +155,9 @@ fn draw_storage_panel(images: Option<&crate::dvk_disk::DiskImages>) {
 
     // Optional DW hard disk uses its own controller, not a KMD floppy unit.
     let dw_row = TOP + 12;
+    if boot_unit == 4 {
+        draw_text(dw_row, COLUMN - 1, b">", INFO_AMBER, PANEL_BG);
+    }
     draw_text(dw_row, COLUMN, b"DW: ", ACCENT, PANEL_BG);
     let mut dw_name = [b' '; 18];
     let mut dw_mode: &[u8] = b"EMPTY";
