@@ -182,9 +182,6 @@ fn main() -> ! {
         }
     }
 
-    #[cfg(not(feature = "cpu-measurement"))]
-    loop {}
-
     // Optional benchmark occupies the foreground only when explicitly enabled.
     #[cfg(feature = "cpu-measurement")]
     cpu::run_benchmark()
