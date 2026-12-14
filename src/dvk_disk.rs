@@ -84,7 +84,7 @@ impl EmulatorConfig{
                     if k.eq_ignore_ascii_case("BAUD") && (50..=19200).contains(&x) {
                         c.baud = x;
                     }
-                    if k.eq_ignore_ascii_case("CPU") && (100000..=100000000).contains(&x) {
+                    if k.eq_ignore_ascii_case("CPU") && (100000..=8000000).contains(&x) {
                         c.cpu_hz = x;
                     }
                 }
