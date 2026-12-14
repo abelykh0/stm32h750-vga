@@ -76,7 +76,7 @@ fn main() -> ! {
 
     // PS/2 keyboard uses PB15 (CLK) and PB14 (DATA), matching the files branch.
     // It is polled in the foreground; no additional interrupt or timer is used.
-    ps2_keyboard::init();
+    ps2_keyboard::init(&mut core);
 
     // Initialize guest RAM and reset the PDP-11 core; skip startup smoke tests.
     dvk_cpu_ram::initialize();
@@ -181,9 +181,6 @@ fn main() -> ! {
             }
         }
     }
-
-    #[cfg(not(feature = "cpu-measurement"))]
-    loop {}
 
     // Optional benchmark occupies the foreground only when explicitly enabled.
     #[cfg(feature = "cpu-measurement")]

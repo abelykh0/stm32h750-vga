@@ -24,8 +24,7 @@ pub(crate) fn run() -> bool {
         }
     };
     let mut cursor = length;
-    let mut saved = false;
-    draw(&buffer[..length], cursor, saved);
+    draw(&buffer[..length], cursor);
     loop {
         let Some(key) = ps2_keyboard::take_key_event() else {
             core::hint::spin_loop();
@@ -38,12 +37,9 @@ pub(crate) fn run() -> bool {
             }
             ps2_keyboard::KEY_SAVE => {
                 if dvk_disk::write_settings_text(&buffer[..length]).is_ok() {
-                    saved = true;
-                    draw(&buffer[..length], cursor, saved);
                     clear_header();
                     return true;
                 }
-                saved = false;
             }
             ps2_keyboard::KEY_LEFT => cursor = cursor.saturating_sub(1),
             ps2_keyboard::KEY_RIGHT => cursor = (cursor + 1).min(length),
@@ -62,7 +58,7 @@ pub(crate) fn run() -> bool {
             byte if byte <= 0x7E && byte >= 0x20 => insert(&mut buffer, &mut length, &mut cursor, byte as u8),
             _ => {}
         }
-        draw(&buffer[..length], cursor, saved);
+        draw(&buffer[..length], cursor);
     }
 }
 
@@ -141,7 +137,7 @@ fn clear_header() {
     }
 }
 
-fn draw(bytes: &[u8], cursor: usize, _saved: bool) {
+fn draw(bytes: &[u8], cursor: usize) {
     draw_header();
 
     // The complete 80x24 monitor interior is available to the file editor.

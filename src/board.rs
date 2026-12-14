@@ -57,8 +57,11 @@ fn configure_pixel_pll() {
     rcc.pllckselr.modify(|_, w| w.divm3().bits(10));
 
     // DIVN3 and DIVR3 are stored as divider minus one.
-    rcc.pll3divr.modify(|_, w| unsafe {
-        w.divn3().bits(296).divr3().bits(4)
+    rcc.pll3divr.modify(|_, w| {
+        // DIVN3 is a numeric field without a PAC enum; only this raw value
+        // requires an unsafe write. DIVR3 has a safe typed field writer.
+        unsafe { w.divn3().bits(296) };
+        w.divr3().bits(4)
     });
 
     // Wide VCO, 2–4 MHz PLL reference range, integer mode.
