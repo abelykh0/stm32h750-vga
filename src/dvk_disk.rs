@@ -81,7 +81,7 @@ impl EmulatorConfig{
                 }
             } else if sec.eq_ignore_ascii_case("system") {
                 if let Some(x) = decimal(v) {
-                    if k.eq_ignore_ascii_case("BAUD") && (300..=115200).contains(&x) {
+                    if k.eq_ignore_ascii_case("BAUD") && (50..=19200).contains(&x) {
                         c.baud = x;
                     }
                     if k.eq_ignore_ascii_case("CPU") && (100000..=100000000).contains(&x) {
