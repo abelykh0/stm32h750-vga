@@ -128,17 +128,22 @@ pub(crate) fn clear_error_message() {
 /// Display the sampled CPU-free percentage in white on black at the start of row 4.
 #[cfg(feature = "cpu-measurement")]
 #[unsafe(link_section = ".itcm")]
-pub fn set_cpu_free_percent(percent: u8) {
-    let value = percent.min(100);
+pub fn set_cpu_free_percent(hundredths: u16) {
+    let value = hundredths.min(10_000);
+    let integer = value / 100;
+    let fraction = value % 100;
     let digits = [
-        b'0' + value / 100,
-        b'0' + (value / 10) % 10,
-        b'0' + value % 10,
+        b'0' + (integer / 100) as u8,
+        b'0' + ((integer / 10) % 10) as u8,
+        b'0' + (integer % 10) as u8,
+        b'.',
+        b'0' + (fraction / 10) as u8,
+        b'0' + (fraction % 10) as u8,
     ];
     let text = unsafe { &mut *core::ptr::addr_of_mut!(TEXT) };
     let attributes = unsafe { &mut *core::ptr::addr_of_mut!(ATTRIBUTES) };
     let start = 4 * TEXT_COLUMNS;
-    for (offset, character) in b"CPU ".iter().copied().chain(digits).chain(core::iter::once(b'%')).enumerate() {
+    for (offset, character) in b"CPU FREE ".iter().copied().chain(digits).chain(core::iter::once(b'%')).enumerate() {
         text[start + offset] = character as u16;
         attributes[start + offset] = 0x00FF_FFFF_0000_0000;
     }

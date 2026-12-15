@@ -21,32 +21,38 @@ static SAMPLE_READY: AtomicU32 = AtomicU32::new(0);
 // Update the display approximately every 100 ms, measured by DWT (not RTC).
 const SAMPLE_INTERVAL_CYCLES: u32 = CORE_CLOCK_HZ / 10;
 
+/// Run one benchmark batch and publish its completed iterations atomically.
+///
+/// Keep this helper shared by calibration and runtime so both measure the same
+/// NOP workload and counter-update operation. fetch_add uses the target's
+/// atomic read-modify-write implementation rather than mixing ordinary
+/// assembly stores with atomic loads in the interrupt handler.
+#[inline(always)]
+fn benchmark_batch() {
+    unsafe {
+        asm!(
+            "movw r1, #256",
+            "2:",
+            "nop",
+            "subs r1, r1, #1",
+            "bne 2b",
+            out("r1") _,
+            options(nostack),
+        );
+    }
+    BENCHMARK_ITERATIONS.fetch_add(ITERATIONS_PER_BATCH, Ordering::Relaxed);
+}
+
 /// Measure the benchmark loop's uninterrupted throughput before video IRQs start.
-/// The same batch instruction sequence is used by the permanent foreground loop.
+/// The same batch helper is used by the permanent foreground loop.
 pub fn calibrate() {
-    let counter = &BENCHMARK_ITERATIONS as *const AtomicU32 as *const u32;
     let elapsed = cortex_m::interrupt::free(|_| {
         BENCHMARK_ITERATIONS.store(0, Ordering::Relaxed);
         let start = cortex_m::peripheral::DWT::cycle_count();
-        unsafe {
-            asm!(
-                "2:",
-                "movw r1, #256",
-                "3:",
-                "nop",
-                "subs r1, r1, #1",
-                "bne 3b",
-                "ldr r2, [{counter}]",
-                "adds r2, r2, #256",
-                "str r2, [{counter}]",
-                "subs r0, r0, #1",
-                "bne 2b",
-                counter = in(reg) counter,
-                inout("r0") CALIBRATION_BATCHES => _,
-                out("r1") _,
-                out("r2") _,
-                options(nostack),
-            );
+        let mut batches = CALIBRATION_BATCHES;
+        while batches != 0 {
+            benchmark_batch();
+            batches -= 1;
         }
         cortex_m::peripheral::DWT::cycle_count().wrapping_sub(start)
     });
@@ -58,36 +64,12 @@ pub fn calibrate() {
     SAMPLE_READY.store(0, Ordering::Release);
 }
 
-/// Run the calibrated NOP benchmark indefinitely. Assembly prevents Rust from
-/// optimizing the loop away; one aligned 32-bit store publishes each batch.
+/// Run the calibrated NOP benchmark indefinitely. The iteration counter is
+/// updated with an atomic read-modify-write once per batch.
 #[inline(never)]
 pub fn run_benchmark() -> ! {
-    let counter = &BENCHMARK_ITERATIONS as *const AtomicU32 as *const u32;
-    unsafe {
-        asm!(
-            "movs r0, #0",
-            "2:",
-            "movw r1, #256",
-            "3:",
-            "nop",
-            "subs r1, r1, #1",
-            "bne 3b",
-            "ldr r2, [{counter}]",
-            "adds r2, r2, #256",
-            "str r2, [{counter}]",
-            "subs r0, r0, #1",
-            "bne 2b",
-            "b 2b",
-            counter = in(reg) counter,
-            out("r0") _,
-            out("r1") _,
-            out("r2") _,
-            options(nostack),
-        );
-    }
-    // The assembly branches forever; this is only the compiler-visible fallback.
     loop {
-        core::hint::spin_loop();
+        benchmark_batch();
     }
 }
 
@@ -96,7 +78,7 @@ pub fn run_benchmark() -> ! {
 /// rate, normalized by the exact elapsed DWT cycles.
 #[cfg(feature = "cpu-measurement")]
 #[unsafe(link_section = ".itcm")]
-pub fn sample_free_percent() -> Option<u8> {
+pub fn sample_free_percent() -> Option<u16> {
     let now_cycles = cortex_m::peripheral::DWT::cycle_count();
     let now_iterations = BENCHMARK_ITERATIONS.load(Ordering::Acquire);
 
@@ -123,7 +105,7 @@ pub fn sample_free_percent() -> Option<u8> {
     }
 
     // free% = observed iterations / expected uninterrupted iterations.
-    let numerator = completed * calibration_cycles * 100;
+    let numerator = completed * calibration_cycles * 10_000;
     let denominator = CALIBRATION_ITERATIONS as u64 * elapsed_cycles as u64;
-    Some((numerator / denominator).min(100) as u8)
+    Some((numerator / denominator).min(10_000) as u16)
 }
