@@ -40,7 +40,6 @@ const QUEUE_MASK: u8 = QUEUE_CAPACITY - 1;
 // 240 MHz / (2399 + 1) = 100 kHz, a 10 us PS/2 sampling interval.
 const SAMPLE_TIMER_RELOAD: u32 = 2_400 - 1;
 
-
 static KEY_QUEUE: [AtomicU16; QUEUE_CAPACITY as usize] =
     [const { AtomicU16::new(0) }; QUEUE_CAPACITY as usize];
 static QUEUE_HEAD: AtomicU8 = AtomicU8::new(0);

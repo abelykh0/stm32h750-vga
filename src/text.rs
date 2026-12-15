@@ -54,25 +54,6 @@ pub(crate) fn set_cell(index: usize, character: u8, foreground: u32, background:
     }
 }
 
-/// Display the sampled CPU-free percentage in white on black at the start of row 4.
-#[cfg(feature = "cpu-measurement")]
-#[unsafe(link_section = ".itcm")]
-pub fn set_cpu_free_percent(percent: u8) {
-    let value = percent.min(100);
-    let digits = [
-        b'0' + value / 100,
-        b'0' + (value / 10) % 10,
-        b'0' + value % 10,
-    ];
-    let text = unsafe { &mut *core::ptr::addr_of_mut!(TEXT) };
-    let attributes = unsafe { &mut *core::ptr::addr_of_mut!(ATTRIBUTES) };
-    let start = 4 * TEXT_COLUMNS;
-    for (offset, character) in b"CPU ".iter().copied().chain(digits).chain(core::iter::once(b'%')).enumerate() {
-        text[start + offset] = character as u16;
-        attributes[start + offset] = 0x00FF_FFFF_0000_0000;
-    }
-}
-
 /// Update the eight-character HH:MM:SS clock in the upper-right header.
 #[unsafe(link_section = ".itcm")]
 pub fn set_clock_time(hours: u8, minutes: u8, seconds: u8) {
@@ -119,7 +100,6 @@ pub(crate) fn initial_colors() -> (u32, u32) {
     }
 }
 
-
 /// Display a transient error on the line immediately above the guest monitor.
 pub(crate) fn show_error_message(message: &[u8]) {
     clear_error_message();
@@ -142,5 +122,24 @@ pub(crate) fn clear_error_message() {
             0xFFFFFF,
             0x101418,
         );
+    }
+}
+
+/// Display the sampled CPU-free percentage in white on black at the start of row 4.
+#[cfg(feature = "cpu-measurement")]
+#[unsafe(link_section = ".itcm")]
+pub fn set_cpu_free_percent(percent: u8) {
+    let value = percent.min(100);
+    let digits = [
+        b'0' + value / 100,
+        b'0' + (value / 10) % 10,
+        b'0' + value % 10,
+    ];
+    let text = unsafe { &mut *core::ptr::addr_of_mut!(TEXT) };
+    let attributes = unsafe { &mut *core::ptr::addr_of_mut!(ATTRIBUTES) };
+    let start = 4 * TEXT_COLUMNS;
+    for (offset, character) in b"CPU ".iter().copied().chain(digits).chain(core::iter::once(b'%')).enumerate() {
+        text[start + offset] = character as u16;
+        attributes[start + offset] = 0x00FF_FFFF_0000_0000;
     }
 }

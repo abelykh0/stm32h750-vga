@@ -20,12 +20,12 @@ const STATUS_RO: u32 = 0xFFBA00;
 const STATUS_RW: u32 = 0x7BFBFF;
 const STATUS_BAD: u32 = 0xFF3030;
 
-const HORIZONTAL: u8 = 0x01;
-const VERTICAL: u8 = 0x02;
-const TOP_LEFT: u8 = 0x1E;
-const TOP_RIGHT: u8 = 0x1F;
-const BOTTOM_LEFT: u8 = 0x07;
-const BOTTOM_RIGHT: u8 = 0x08;
+const HORIZONTAL:   u8 = 0x01; // ─
+const VERTICAL:     u8 = 0x02; // │
+const TOP_LEFT:     u8 = 0x1E; // ╭
+const TOP_RIGHT:    u8 = 0x1F; // ╮
+const BOTTOM_LEFT:  u8 = 0x07; // ╰
+const BOTTOM_RIGHT: u8 = 0x08; // ╯
 
 const fn windows1251_len(value: &str) -> usize {
     let bytes = value.as_bytes();

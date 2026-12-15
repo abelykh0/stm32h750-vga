@@ -55,7 +55,6 @@ pub(crate) fn run_slice(cycles: u32) -> i32 {
     }
 }
 
-
 /// Load the selected disk's boot block at physical address zero.
 /// Unit 4 selects DW0; units 0-3 select the corresponding KMD image.
 pub(crate) fn load_boot_sector<

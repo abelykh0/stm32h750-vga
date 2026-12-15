@@ -467,7 +467,6 @@ pub(crate) fn queue_console_input(byte: u8) {
     EMBEDDED_QBUS.0.borrow_mut().queue_console_input(byte);
 }
 
-
 /// Drain characters written to the emulated DL11 console transmitter.
 pub(crate) fn drain_console_output(
     terminal: &mut crate::dvk_terminal::Terminal,
@@ -593,7 +592,6 @@ pub extern "C" fn iopageW(data: i32, address: u32, access: i32) -> i32 {
         SCPE_NXM
     }
 }
-
 
 /// SIMH CPU RESET instruction callback. Device reset is performed in the
 /// instruction's foreground execution context, never from an interrupt.

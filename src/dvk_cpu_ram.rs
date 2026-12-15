@@ -22,7 +22,6 @@ pub(crate) fn initialize() {
     unsafe { core::ptr::write_bytes(base, 0, PDP11_MEMORY_BYTES) };
 }
 
-
 /// Raw MC1201.02 monitor ROM image (КР1801РЕ2-055), loaded once from FAT.
 pub(crate) const MONITOR_ROM_BYTES: usize = 8 * 1024;
 

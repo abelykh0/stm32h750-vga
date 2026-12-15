@@ -4,7 +4,6 @@
 //! the CPU instruction batch; it performs FatFs/SDMMC reads, writes, and DMA then.
 //! No SD-card access occurs in an interrupt handler or register accessor.
 
-
 const CR_GO: u16 = 0o000001;
 const CR_CMD_MASK: u16 = 0o000036;
 const CR_CMD_READ: u16 = 0o000000;

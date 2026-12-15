@@ -136,14 +136,17 @@ impl Dw {
         self.si |= SI_DONE;
         if self.si & SI_IE != 0 { self.drqa = true; }
     }
+
     fn clear_done(&mut self) {
         self.si &= !SI_DONE;
         self.drqa = false;
     }
+
     fn raise_word_ready(&mut self) {
         self.si |= SI_DRQ1;
         if self.si & SI_IE != 0 { self.drqb = true; }
     }
+
     fn clear_word_ready(&mut self) {
         self.si &= !SI_DRQ1;
         self.drqb = false;

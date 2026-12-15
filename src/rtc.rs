@@ -142,7 +142,6 @@ fn read_calendar() -> Option<(u8, u8, u8, u8, u8, u8)> {
     Some((hours, minutes, seconds, day, month, year))
 }
 
-
 /// Return one calendar snapshot when either the time or date has changed.
 /// The time and date are always taken from the same RTC shadow-register read.
 #[unsafe(link_section = ".itcm")]

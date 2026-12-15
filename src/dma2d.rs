@@ -214,14 +214,12 @@ pub fn take_async_glyph_result() -> Option<bool> {
 fn DMA2D() {
     let dma2d = registers();
     let status = dma2d.isr.read();
+
+    clear_glyph_flags(dma2d);
     if status.teif().bit_is_set() || status.ceif().bit_is_set() {
-        clear_glyph_flags(dma2d);
         ASYNC_GLYPH_STATE.store(3, Ordering::Release);
     } else if status.tcif().bit_is_set() {
-        clear_glyph_flags(dma2d);
         cortex_m::asm::dsb();
         ASYNC_GLYPH_STATE.store(2, Ordering::Release);
-    } else {
-        clear_glyph_flags(dma2d);
     }
 }
