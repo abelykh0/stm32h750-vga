@@ -14,7 +14,7 @@ A 1920×1080 RGB565 framebuffer needs **4,147,200 bytes (about 3.96 MiB)**—abo
 
 Instead, the renderer alternates between two 24-line RGB565 stripes in AXI SRAM. Each is 92,160 bytes (90 KiB), for 180 KiB total. LTDC scans one while the other is prepared. MDMA and DMA2D perform glyph expansion and pixel filling, reducing CPU work.
 
-Timing is equally demanding: 1920×1080 at 60 Hz requires a 148.5 MHz pixel clock, with 2200 clocks per line and 1125 lines per frame. Each stripe must be ready and switched at the correct scan position; missed deadlines cause corruption, tearing, or skipped rows. LTDC and timer interrupts coordinate rendering and buffer changes. The main loop stays idle.
+Timing is equally demanding: 1920×1080 at 60 Hz requires a 148.5 MHz pixel clock, with 2,200 clocks per line and 1,080 visible lines per frame. Each stripe must be ready and switched at the correct scan position; missed deadlines cause corruption, tearing, or skipped rows. LTDC and timer interrupts coordinate rendering and buffer changes. The main loop stays idle.
 
 ## Hardware
 
