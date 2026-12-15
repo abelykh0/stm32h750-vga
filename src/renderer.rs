@@ -70,6 +70,7 @@ pub fn begin_mdma_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
     }
 
     let row = stripe_index as usize;
+    crate::dma2d::start_async_stripe_measurement();
     ASYNC_STRIPE_BUFFER.store(buffer as usize, core::sync::atomic::Ordering::Relaxed);
     ASYNC_STRIPE_INDEX.store(row as u32, core::sync::atomic::Ordering::Relaxed);
     if !crate::mdma::prepare_glyphs(|column| {
@@ -136,11 +137,6 @@ pub fn service_async_stripe() -> bool {
             return false;
         }
         ASYNC_DMA2D_DONE.store(1, Ordering::Release);
-        if ASYNC_STRIPE_INDEX.load(Ordering::Relaxed) as usize == TEXT_ROWS - 1 {
-            crate::dvk_shell::update_dma2d_measurement(
-                crate::dma2d::last_async_glyph_cycles(),
-            );
-        }
     }
 
     if ASYNC_DMA2D_DONE.load(Ordering::Acquire) != 0

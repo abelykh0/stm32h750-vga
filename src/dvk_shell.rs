@@ -103,18 +103,39 @@ pub(crate) fn draw(images: Option<&crate::dvk_disk::DiskImages>) {
     draw_host_footer();
 }
 
-/// Display the latest full-stripe DMA2D elapsed time, sampled once per frame.
-#[unsafe(link_section = ".itcm")]
-pub(crate) fn update_dma2d_measurement(cycles: u32) {
-    let tenths_us = cycles as u64 / 48;
-    let whole_us = tenths_us / 10;
-    let fraction = (tenths_us % 10) as u8;
+static LAST_STRIPE_DISPLAY_CYCLE: core::sync::atomic::AtomicU32 =
+    core::sync::atomic::AtomicU32::new(0);
+
+/// Update the shell from foreground context, at most once per second.
+pub(crate) fn service_stripe_measurement() {
+    let now = cortex_m::peripheral::DWT::cycle_count();
+    let previous = LAST_STRIPE_DISPLAY_CYCLE.load(core::sync::atomic::Ordering::Relaxed);
+    if now.wrapping_sub(previous) < 480_000_000 {
+        return;
+    }
+    LAST_STRIPE_DISPLAY_CYCLE.store(now, core::sync::atomic::Ordering::Relaxed);
+
+    let (minimum, maximum) = crate::dma2d::async_stripe_min_max_cycles();
+    if minimum == u32::MAX {
+        return;
+    }
+
     let mut line = [b' '; 60];
-    let label = b"MDMA/DMA2D: ";
+    let label = b"Stripe total min/max: ";
     line[..label.len()].copy_from_slice(label);
     let mut pos = label.len();
+    pos = append_tenths_us(&mut line, pos, minimum);
+    line[pos..pos + 3].copy_from_slice(b" / ");
+    pos += 3;
+    pos = append_tenths_us(&mut line, pos, maximum);
+    line[pos..pos + 3].copy_from_slice(b" us");
+    pos += 3;
+    draw_text(41, 52, &line[..pos], FILE_NAME_FG, PANEL_BG);
+}
 
-    let mut value = cycles;
+fn append_tenths_us(line: &mut [u8; 60], mut pos: usize, cycles: u32) -> usize {
+    let tenths = cycles / 48;
+    let mut value = tenths / 10;
     let mut digits = [b'0'; 10];
     let mut count = 0;
     loop {
@@ -127,27 +148,9 @@ pub(crate) fn update_dma2d_measurement(cycles: u32) {
         line[pos] = digits[index];
         pos += 1;
     }
-    line[pos..pos + 7].copy_from_slice(b" cyc / ");
-    pos += 7;
-
-    value = whole_us.min(u32::MAX as u64) as u32;
-    count = 0;
-    loop {
-        digits[count] = b'0' + (value % 10) as u8;
-        count += 1;
-        value /= 10;
-        if value == 0 || count == digits.len() { break; }
-    }
-    for index in (0..count).rev() {
-        line[pos] = digits[index];
-        pos += 1;
-    }
     line[pos] = b'.';
-    line[pos + 1] = b'0' + fraction;
-    pos += 2;
-    line[pos..pos + 3].copy_from_slice(b" us");
-    pos += 3;
-    draw_text(41, 52, &line[..pos], FILE_NAME_FG, PANEL_BG);
+    line[pos + 1] = b'0' + (tenths % 10) as u8;
+    pos + 2
 }
 
 /// Refresh the host's RUS/LAT indicator from the guest terminal's current mode.
@@ -363,7 +366,7 @@ fn draw_host_footer() {
     draw_text(
         FOOTER_TOP + 1,
         52,
-        b"MDMA/DMA2D stripe: waiting for first sample",
+        b"Stripe total min/max: collecting samples",
         FILE_NAME_FG,
         PANEL_BG,
     );

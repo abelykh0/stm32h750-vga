@@ -287,6 +287,7 @@ pub(crate) fn run_boot_loop<D: crate::dvk_kmd::KmdDisk + crate::dvk_dw::DwDisk>(
 
     loop {
         let result = run_slice(SLICE_GUEST_CYCLES);
+        crate::dvk_shell::service_stripe_measurement();
         let now = cortex_m::peripheral::DWT::cycle_count();
         if result != 0 {
             // A SIMH stop reason indicates an unhandled guest trap or CPU stop.

@@ -110,9 +110,11 @@ pub(crate) fn async_a4_glyph_command_template(complete_interrupt: bool) -> [u32;
 /// 0 = idle, 1 = transfer active, 2 = completed, 3 = transfer/configuration error.
 static ASYNC_GLYPH_STATE: core::sync::atomic::AtomicU32 =
     core::sync::atomic::AtomicU32::new(0);
-static ASYNC_GLYPH_START_CYCLE: core::sync::atomic::AtomicU32 =
+static ASYNC_STRIPE_START_CYCLE: core::sync::atomic::AtomicU32 =
     core::sync::atomic::AtomicU32::new(0);
-static LAST_ASYNC_GLYPH_CYCLES: core::sync::atomic::AtomicU32 =
+static MIN_ASYNC_STRIPE_CYCLES: core::sync::atomic::AtomicU32 =
+    core::sync::atomic::AtomicU32::new(u32::MAX);
+static MAX_ASYNC_STRIPE_CYCLES: core::sync::atomic::AtomicU32 =
     core::sync::atomic::AtomicU32::new(0);
 
 const CR_TRANSFER_ERROR_INTERRUPT: u32 = 1 << 8;
@@ -180,6 +182,15 @@ pub fn configure_async_a4_glyph_pitched(
     true
 }
 
+/// Start total-stripe timing before CPU command preparation begins.
+#[unsafe(link_section = ".itcm")]
+pub fn start_async_stripe_measurement() {
+    ASYNC_STRIPE_START_CYCLE.store(
+        cortex_m::peripheral::DWT::cycle_count(),
+        Ordering::Relaxed,
+    );
+}
+
 /// Mark the final DMA2D glyph as pending before MDMA launches the clear command.
 #[unsafe(link_section = ".itcm")]
 pub fn mark_async_glyph_chain_started() -> bool {
@@ -189,17 +200,16 @@ pub fn mark_async_glyph_chain_started() -> bool {
     {
         return false;
     }
-    ASYNC_GLYPH_START_CYCLE.store(
-        cortex_m::peripheral::DWT::cycle_count(),
-        Ordering::Relaxed,
-    );
     true
 }
 
-/// Return the most recently completed 160-glyph stripe duration in CPU cycles.
+/// Return cumulative minimum and maximum total-stripe durations in CPU cycles.
 #[unsafe(link_section = ".itcm")]
-pub fn last_async_glyph_cycles() -> u32 {
-    LAST_ASYNC_GLYPH_CYCLES.load(Ordering::Acquire)
+pub fn async_stripe_min_max_cycles() -> (u32, u32) {
+    (
+        MIN_ASYNC_STRIPE_CYCLES.load(Ordering::Acquire),
+        MAX_ASYNC_STRIPE_CYCLES.load(Ordering::Acquire),
+    )
 }
 
 /// Reset software state after an aborted asynchronous transfer and fallback.
@@ -237,9 +247,10 @@ fn DMA2D() {
         ASYNC_GLYPH_STATE.store(3, Ordering::Release);
     } else if status.tcif().bit_is_set() {
         let elapsed = cortex_m::peripheral::DWT::cycle_count().wrapping_sub(
-            ASYNC_GLYPH_START_CYCLE.load(Ordering::Relaxed),
+            ASYNC_STRIPE_START_CYCLE.load(Ordering::Relaxed),
         );
-        LAST_ASYNC_GLYPH_CYCLES.store(elapsed, Ordering::Release);
+        MIN_ASYNC_STRIPE_CYCLES.fetch_min(elapsed, Ordering::Relaxed);
+        MAX_ASYNC_STRIPE_CYCLES.fetch_max(elapsed, Ordering::Relaxed);
         clear_glyph_flags(dma2d);
         cortex_m::asm::dsb();
         ASYNC_GLYPH_STATE.store(2, Ordering::Release);
