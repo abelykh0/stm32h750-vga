@@ -103,6 +103,53 @@ pub(crate) fn draw(images: Option<&crate::dvk_disk::DiskImages>) {
     draw_host_footer();
 }
 
+/// Display the latest full-stripe DMA2D elapsed time, sampled once per frame.
+#[unsafe(link_section = ".itcm")]
+pub(crate) fn update_dma2d_measurement(cycles: u32) {
+    let tenths_us = cycles as u64 / 48;
+    let whole_us = tenths_us / 10;
+    let fraction = (tenths_us % 10) as u8;
+    let mut line = [b' '; 60];
+    let label = b"MDMA/DMA2D: ";
+    line[..label.len()].copy_from_slice(label);
+    let mut pos = label.len();
+
+    let mut value = cycles;
+    let mut digits = [b'0'; 10];
+    let mut count = 0;
+    loop {
+        digits[count] = b'0' + (value % 10) as u8;
+        count += 1;
+        value /= 10;
+        if value == 0 || count == digits.len() { break; }
+    }
+    for index in (0..count).rev() {
+        line[pos] = digits[index];
+        pos += 1;
+    }
+    line[pos..pos + 7].copy_from_slice(b" cyc / ");
+    pos += 7;
+
+    value = whole_us.min(u32::MAX as u64) as u32;
+    count = 0;
+    loop {
+        digits[count] = b'0' + (value % 10) as u8;
+        count += 1;
+        value /= 10;
+        if value == 0 || count == digits.len() { break; }
+    }
+    for index in (0..count).rev() {
+        line[pos] = digits[index];
+        pos += 1;
+    }
+    line[pos] = b'.';
+    line[pos + 1] = b'0' + fraction;
+    pos += 2;
+    line[pos..pos + 3].copy_from_slice(b" us");
+    pos += 3;
+    draw_text(41, 52, &line[..pos], FILE_NAME_FG, PANEL_BG);
+}
+
 /// Refresh the host's RUS/LAT indicator from the guest terminal's current mode.
 pub(crate) fn set_keyboard_layout(russian: bool) {
     let row = TOP + 14 + 7;
@@ -316,7 +363,7 @@ fn draw_host_footer() {
     draw_text(
         FOOTER_TOP + 1,
         52,
-        b"STM32H750  |  480 MHz  |  1 MB RAM  |  1920x1080 @ 60 Hz",
+        b"MDMA/DMA2D stripe: waiting for first sample",
         FILE_NAME_FG,
         PANEL_BG,
     );
@@ -360,6 +407,7 @@ fn draw_block(left: usize, top: usize, width: usize, height: usize, border: u32,
     }
 }
 
+#[unsafe(link_section = ".itcm")]
 fn draw_text(row: usize, column: usize, bytes: &[u8], foreground: u32, background: u32) {
     for (offset, byte) in bytes.iter().copied().enumerate() {
         text::set_cell(row * TEXT_COLUMNS + column + offset, byte, foreground, background);

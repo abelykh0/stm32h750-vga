@@ -43,6 +43,7 @@ pub fn init() {
 
 /// Set one text cell. Intended for startup/demo setup and individual status fields.
 #[inline]
+#[unsafe(link_section = ".itcm")]
 pub(crate) fn set_cell(index: usize, character: u8, foreground: u32, background: u32) {
     if index >= CELL_COUNT {
         return;

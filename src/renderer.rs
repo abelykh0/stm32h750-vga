@@ -136,6 +136,11 @@ pub fn service_async_stripe() -> bool {
             return false;
         }
         ASYNC_DMA2D_DONE.store(1, Ordering::Release);
+        if ASYNC_STRIPE_INDEX.load(Ordering::Relaxed) as usize == TEXT_ROWS - 1 {
+            crate::dvk_shell::update_dma2d_measurement(
+                crate::dma2d::last_async_glyph_cycles(),
+            );
+        }
     }
 
     if ASYNC_DMA2D_DONE.load(Ordering::Acquire) != 0

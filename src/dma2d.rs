@@ -110,6 +110,10 @@ pub(crate) fn async_a4_glyph_command_template(complete_interrupt: bool) -> [u32;
 /// 0 = idle, 1 = transfer active, 2 = completed, 3 = transfer/configuration error.
 static ASYNC_GLYPH_STATE: core::sync::atomic::AtomicU32 =
     core::sync::atomic::AtomicU32::new(0);
+static ASYNC_GLYPH_START_CYCLE: core::sync::atomic::AtomicU32 =
+    core::sync::atomic::AtomicU32::new(0);
+static LAST_ASYNC_GLYPH_CYCLES: core::sync::atomic::AtomicU32 =
+    core::sync::atomic::AtomicU32::new(0);
 
 const CR_TRANSFER_ERROR_INTERRUPT: u32 = 1 << 8;
 const CR_TRANSFER_COMPLETE_INTERRUPT: u32 = 1 << 9;
@@ -179,9 +183,23 @@ pub fn configure_async_a4_glyph_pitched(
 /// Mark the final DMA2D glyph as pending before MDMA launches the clear command.
 #[unsafe(link_section = ".itcm")]
 pub fn mark_async_glyph_chain_started() -> bool {
-    ASYNC_GLYPH_STATE
+    if ASYNC_GLYPH_STATE
         .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
-        .is_ok()
+        .is_err()
+    {
+        return false;
+    }
+    ASYNC_GLYPH_START_CYCLE.store(
+        cortex_m::peripheral::DWT::cycle_count(),
+        Ordering::Relaxed,
+    );
+    true
+}
+
+/// Return the most recently completed 160-glyph stripe duration in CPU cycles.
+#[unsafe(link_section = ".itcm")]
+pub fn last_async_glyph_cycles() -> u32 {
+    LAST_ASYNC_GLYPH_CYCLES.load(Ordering::Acquire)
 }
 
 /// Reset software state after an aborted asynchronous transfer and fallback.
@@ -218,6 +236,10 @@ fn DMA2D() {
         clear_glyph_flags(dma2d);
         ASYNC_GLYPH_STATE.store(3, Ordering::Release);
     } else if status.tcif().bit_is_set() {
+        let elapsed = cortex_m::peripheral::DWT::cycle_count().wrapping_sub(
+            ASYNC_GLYPH_START_CYCLE.load(Ordering::Relaxed),
+        );
+        LAST_ASYNC_GLYPH_CYCLES.store(elapsed, Ordering::Release);
         clear_glyph_flags(dma2d);
         cortex_m::asm::dsb();
         ASYNC_GLYPH_STATE.store(2, Ordering::Release);
