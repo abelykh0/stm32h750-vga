@@ -71,11 +71,12 @@ pub(crate) const fn rgb888_to_rgb565(color: u32) -> u16 {
     (((red >> 3) << 11) | ((green >> 2) << 5) | (blue >> 3)) as u16
 }
 
-/// Build a reusable 18-word DMA2D register template.
+/// Build a 16-word DMA2D register image beginning at OMAR for one glyph.
 ///
-/// OMAR, BGCOLR, FGCOLR, and FGMAR are patched for each glyph. All other
-/// register values are invariant and are initialized once by MDMA startup.
-pub(crate) fn async_a4_glyph_command_template(complete_interrupt: bool) -> [u32; 18] {
+/// NLR and OOR are configured once by `configure_async_a4_glyph_pitched`.
+/// OMAR, BGCOLR, FGCOLR, and FGMAR are patched for each glyph; the remaining
+/// registers retain their fixed pipeline configuration.
+pub(crate) fn async_a4_glyph_command_template(complete_interrupt: bool) -> [u32; 16] {
     let mut control = CR_MODE_MEMORY_TO_MEMORY_BLEND_FIXED_BG
         | CR_TRANSFER_ERROR_INTERRUPT
         | CR_START;
@@ -84,8 +85,6 @@ pub(crate) fn async_a4_glyph_command_template(complete_interrupt: bool) -> [u32;
     }
 
     [
-        (12 << 16) | 24,             // NLR
-        (1920 - 12) as u32,          // OOR
         0,                           // OMAR: patched per stripe
         0,                           // OCOLR
         OUTPUT_FORMAT_RGB565,        // OPFCCR

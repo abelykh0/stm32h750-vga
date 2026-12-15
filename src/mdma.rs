@@ -8,14 +8,14 @@ use core::ptr::copy_nonoverlapping;
 use stm32h7xx_hal::pac;
 
 const GLYPHS_PER_STRIPE: usize = 160;
-const COMMAND_WORDS: usize = 18;
+const COMMAND_WORDS: usize = 16;
 const COMMAND_BYTES: usize = COMMAND_WORDS * 4;
 const NODE_WORDS: usize = 10;
 
 const MDMA_TCR_HARDWARE: u32 =
     (0b01 << 28)
     | (1 << 25) // PKE: unpack 64-bit source words into 32-bit DMA2D register writes
-    | (55 << 18) // TLEN: 56-byte buffer transfers (seven 64-bit source words)
+    | (63 << 18) // TLEN: one 64-byte buffer transfer (eight 64-bit source words)
     | (2 << 12) // SBURST: 4-beat source bursts (32 bytes)
     | (0b10 << 10) // DINCOS: 32-bit destination register stride
     | (0b11 << 8) // SINCOS: 64-bit source stride
@@ -61,7 +61,7 @@ fn write_transfer_configuration() {
             .pke()
             .set_bit()
             .tlen()
-            .bits(55)
+            .bits(63)
             .sburst()
             .bits(2)
             .dincos()
@@ -108,10 +108,10 @@ where
         let values = glyph(index);
         let command = commands.wrapping_add(index * COMMAND_WORDS);
         unsafe {
-            command.add(2).write(values.destination as u32); // OMAR
-            command.add(7).write(values.background_rgb888); // BGCOLR
-            command.add(9).write(values.foreground_rgb888); // FGCOLR
-            command.add(14).write(values.source as u32); // FGMAR
+            command.add(0).write(values.destination as u32); // OMAR
+            command.add(5).write(values.background_rgb888); // BGCOLR
+            command.add(7).write(values.foreground_rgb888); // FGCOLR
+            command.add(12).write(values.source as u32); // FGMAR
         }
     }
     true
@@ -130,7 +130,8 @@ pub(crate) fn init() {
     let commands = unsafe { core::ptr::addr_of_mut!(COMMANDS.0).cast::<u32>() };
     let nodes = core::ptr::addr_of_mut!(NODES).cast::<LinkNode>();
 
-    // Initialize the invariant part of every DMA2D command exactly once.
+    // Initialize the fixed OMAR-to-CR register image for every glyph once.
+    // NLR/OOR are configured separately and are not rewritten per glyph.
     // Glyph 159 alone enables the transfer-complete interrupt.
     for glyph in 0..GLYPHS_PER_STRIPE {
         let template = crate::dma2d::async_a4_glyph_command_template(
@@ -153,7 +154,7 @@ pub(crate) fn init() {
             MDMA_TCR_HARDWARE,                // CTCR
             COMMAND_BYTES as u32,             // CBNDTR
             command as u32,                   // CSAR
-            (pac::DMA2D::ptr() as u32) + 0x44, // CDAR: NLR down to CR
+            (pac::DMA2D::ptr() as u32) + 0x3C, // CDAR: OMAR down to CR
             0,                                // CBRUR
             next,                             // CLAR
             0x19,                             // CTBR: DMA2D transfer-complete request
@@ -206,7 +207,7 @@ pub(crate) fn arm_glyph_chain() -> bool {
         .write(|w| unsafe { w.sar().bits(commands as u32) });
     channel
         .dar
-        .write(|w| unsafe { w.dar().bits((pac::DMA2D::ptr() as u32) + 0x44) });
+        .write(|w| unsafe { w.dar().bits((pac::DMA2D::ptr() as u32) + 0x3C) });
     channel.brur.write(|w| w);
     channel
         .lar
