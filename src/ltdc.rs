@@ -103,7 +103,6 @@ fn prepare_framebuffers() -> (u32, u32) {
 }
 
 /// Refill the buffer that the LTDC has just stopped displaying.
-#[unsafe(link_section = ".itcm")]
 pub fn service_buffer_updates() {
     // Advance the asynchronous DMA2D/MDMA renderer for an active stripe.
     if crate::renderer::service_async_stripe() {

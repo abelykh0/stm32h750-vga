@@ -45,6 +45,7 @@ static mut NODES: [LinkNode; GLYPHS_PER_STRIPE - 1] =
 /// The raw pointer dereference is confined here; all register accesses use
 /// the PAC's typed register accessors.
 #[inline]
+#[unsafe(link_section = ".itcm")]
 fn channel() -> &'static pac::mdma::CH {
     unsafe { &(*pac::MDMA::ptr()).ch0 }
 }
@@ -54,6 +55,7 @@ fn channel() -> &'static pac::mdma::CH {
 /// The field encodings are intentionally explicit: this is a custom DMA2D
 /// register-stream transfer, not a conventional memory copy.
 #[inline]
+#[unsafe(link_section = ".itcm")]
 fn write_transfer_configuration() {
     channel().tcr.write(|w| unsafe {
         w.trgm()
@@ -94,6 +96,7 @@ pub(crate) struct GlyphCommand {
 /// The command buffer is never exposed to callers. Checking the channel once
 /// before the batch avoids per-glyph register reads while preventing updates
 /// to a command list that MDMA is currently consuming.
+#[unsafe(link_section = ".itcm")]
 pub(crate) fn prepare_glyphs<F>(mut glyph: F) -> bool
 where
     F: FnMut(usize) -> GlyphCommand,
@@ -171,6 +174,7 @@ pub(crate) fn init() {
 
 /// Arm a 160-glyph MDMA linked list. Glyph zero starts by software request;
 /// each following glyph is launched by the preceding DMA2D transfer-complete request.
+#[unsafe(link_section = ".itcm")]
 pub(crate) fn arm_glyph_chain() -> bool {
     let rcc = unsafe { &*pac::RCC::ptr() };
     rcc.ahb3enr.modify(|_, w| w.mdmaen().set_bit());
@@ -223,6 +227,7 @@ pub(crate) fn arm_glyph_chain() -> bool {
 }
 
 /// Return and clear an MDMA channel-0 transfer error, if one occurred.
+#[unsafe(link_section = ".itcm")]
 pub(crate) fn take_error() -> bool {
     let channel = channel();
     if !channel.isr.read().teif().bit_is_set() {
@@ -235,6 +240,7 @@ pub(crate) fn take_error() -> bool {
 }
 
 /// Return true when the single MDMA command completed.
+#[unsafe(link_section = ".itcm")]
 pub(crate) fn take_complete() -> bool {
     let channel = channel();
     if !channel.isr.read().ctcif().bit_is_set() {
@@ -247,6 +253,7 @@ pub(crate) fn take_complete() -> bool {
 }
 
 /// Abort a waiting or failed linked-list transfer.
+#[unsafe(link_section = ".itcm")]
 pub(crate) fn abort() {
     let channel = channel();
     if channel.cr.read().en().bit_is_set() {
@@ -270,6 +277,7 @@ pub(crate) fn abort() {
 }
 
 /// True while MDMA is waiting for or executing a glyph command.
+#[unsafe(link_section = ".itcm")]
 pub(crate) fn is_enabled() -> bool {
     channel().cr.read().en().bit_is_set()
 }

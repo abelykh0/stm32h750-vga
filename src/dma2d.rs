@@ -20,11 +20,13 @@ const IFCR_CLEAR_GLYPH_FLAGS: u32 = IFCR_CLEAR_TRANSFER_FLAGS | ISR_CONFIGURATIO
 const OUTPUT_FORMAT_RGB565: u32 = 0b0010;
 
 #[inline]
+#[unsafe(link_section = ".itcm")]
 fn registers() -> &'static pac::dma2d::RegisterBlock {
     unsafe { &*pac::DMA2D::ptr() }
 }
 
 #[inline]
+#[unsafe(link_section = ".itcm")]
 fn clear_glyph_flags(dma2d: &pac::dma2d::RegisterBlock) {
     dma2d.ifcr.write(|w| {
         w.cteif()
@@ -114,6 +116,7 @@ const CR_TRANSFER_COMPLETE_INTERRUPT: u32 = 1 << 9;
 
 /// Configure the fixed A4-to-RGB565 glyph pipeline once.
 /// The MDMA command list supplies the complete register image for each glyph.
+#[unsafe(link_section = ".itcm")]
 pub fn configure_async_a4_glyph_pitched(
     width: u16,
     height: u16,
@@ -174,6 +177,7 @@ pub fn configure_async_a4_glyph_pitched(
 }
 
 /// Mark the final DMA2D glyph as pending before MDMA launches the clear command.
+#[unsafe(link_section = ".itcm")]
 pub fn mark_async_glyph_chain_started() -> bool {
     ASYNC_GLYPH_STATE
         .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
@@ -181,12 +185,14 @@ pub fn mark_async_glyph_chain_started() -> bool {
 }
 
 /// Reset software state after an aborted asynchronous transfer and fallback.
+#[unsafe(link_section = ".itcm")]
 pub fn reset_async_glyph_state() {
     ASYNC_GLYPH_STATE.store(0, Ordering::Release);
 }
 
 /// Consume the result of the asynchronous glyph transfer.
 /// Returns None while idle or while DMA2D is still working.
+#[unsafe(link_section = ".itcm")]
 pub fn take_async_glyph_result() -> Option<bool> {
     match ASYNC_GLYPH_STATE.load(Ordering::Acquire) {
         2 => {
