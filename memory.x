@@ -3,7 +3,7 @@ MEMORY
   FLASH   : ORIGIN = 0x08000000, LENGTH = 128K
 
   /* Tightly-coupled memories: CPU-accessible, not general-purpose DMA RAM. */
-  ITCM    : ORIGIN = 0x00000100, LENGTH = 64K - 256
+  ITCM    : ORIGIN = 0x00000000, LENGTH = 64K
   /* CPU stack and ordinary .data/.bss remain in DTCM. */
   RAM     : ORIGIN = 0x20000000, LENGTH = 128K
 
@@ -45,17 +45,3 @@ SECTIONS
   } > SRAM1
 
 }
-
-/* Insert after .data so the ITCM load image follows the normal Flash image
-   rather than overlapping the vector table or .text sections. */
-SECTIONS
-{
-  .itcm : ALIGN(4)
-  {
-    __itcm_start = .;
-    KEEP(*(.itcm .itcm.*));
-    . = ALIGN(4);
-    __itcm_end = .;
-  } > ITCM AT> FLASH
-  __itcm_load = LOADADDR(.itcm);
-} INSERT AFTER .data;

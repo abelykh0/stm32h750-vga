@@ -143,6 +143,7 @@ fn read_calendar() -> Option<(u8, u8, u8, u8, u8, u8)> {
 
 /// Return one calendar snapshot when either the time or date has changed.
 /// The time and date are always taken from the same RTC shadow-register read.
+#[unsafe(link_section = ".itcm")]
 pub fn calendar_second_boundary() -> Option<(u8, u8, u8, u8, u8, u8)> {
     let calendar = read_calendar()?;
     let (hours, minutes, seconds, day, month, year) = calendar;
