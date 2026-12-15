@@ -110,6 +110,7 @@ fn write_protection_key(rtc: &pac::rtc::RegisterBlock, key: u8) {
     rtc.wpr.write(|w| w.key().bits(key));
 }
 
+#[unsafe(link_section = ".itcm")]
 fn decode_bcd(tens: u8, units: u8) -> Option<u8> {
     if units > 9 || tens > 9 {
         return None;
@@ -118,6 +119,7 @@ fn decode_bcd(tens: u8, units: u8) -> Option<u8> {
 }
 
 /// Read one coherent RTC calendar snapshot: time and date are read together.
+#[unsafe(link_section = ".itcm")]
 fn read_calendar() -> Option<(u8, u8, u8, u8, u8, u8)> {
     let rtc = unsafe { &*pac::RTC::ptr() };
     // RM0433 shadow-register sequence: SSR, TR, then DR releases the lock.
@@ -143,6 +145,7 @@ fn read_calendar() -> Option<(u8, u8, u8, u8, u8, u8)> {
 
 /// Return one calendar snapshot when either the time or date has changed.
 /// The time and date are always taken from the same RTC shadow-register read.
+#[unsafe(link_section = ".itcm")]
 pub fn calendar_second_boundary() -> Option<(u8, u8, u8, u8, u8, u8)> {
     let calendar = read_calendar()?;
     let (hours, minutes, seconds, day, month, year) = calendar;

@@ -94,6 +94,7 @@ pub fn run_benchmark() -> ! {
 /// Return estimated CPU-free percentage over a DWT-measured interval.
 /// The benchmark's iteration rate is compared with its uninterrupted calibration
 /// rate, normalized by the exact elapsed DWT cycles.
+#[unsafe(link_section = ".itcm")]
 pub fn sample_free_percent() -> Option<u8> {
     let now_cycles = cortex_m::peripheral::DWT::cycle_count();
     let now_iterations = BENCHMARK_ITERATIONS.load(Ordering::Acquire);

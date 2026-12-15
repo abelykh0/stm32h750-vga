@@ -45,6 +45,7 @@ pub fn set_cursor_overlay(row: u16, column: u16, visible: bool) {
 }
 
 /// Install the fixed-format/color DMA2D setup before the first MDMA stripe.
+#[unsafe(link_section = ".itcm")]
 pub fn configure_async_renderer() -> bool {
     let (foreground, background) = text::initial_colors();
     crate::dma2d::configure_async_a4_glyph_pitched(
@@ -57,6 +58,7 @@ pub fn configure_async_renderer() -> bool {
 }
 
 /// Prepare and launch all 160 glyphs through one MDMA channel.
+#[unsafe(link_section = ".itcm")]
 pub fn begin_mdma_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
     use core::sync::atomic::Ordering;
     if buffer.is_null() || stripe_index as usize >= TEXT_ROWS
@@ -101,6 +103,7 @@ pub fn begin_mdma_stripe(buffer: *mut u16, stripe_index: u16) -> bool {
     true
 }
 
+#[unsafe(link_section = ".itcm")]
 fn stop_failed_mdma_stripe() {
     crate::mdma::abort();
     ASYNC_MDMA_PHASE.store(0, core::sync::atomic::Ordering::Release);
@@ -111,6 +114,7 @@ fn stop_failed_mdma_stripe() {
 }
 
 /// Service MDMA/DMA2D completion from the stripe timer interrupt.
+#[unsafe(link_section = ".itcm")]
 pub fn service_async_stripe() -> bool {
     use core::sync::atomic::Ordering;
     if ASYNC_STRIPE_ACTIVE.load(Ordering::Acquire) == 0 {

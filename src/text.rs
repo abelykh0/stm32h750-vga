@@ -56,6 +56,7 @@ pub(crate) fn set_cell(index: usize, character: u8, foreground: u32, background:
 
 /// Display the sampled CPU-free percentage in white on black at the start of row 4.
 #[cfg(feature = "cpu-measurement")]
+#[unsafe(link_section = ".itcm")]
 pub fn set_cpu_free_percent(percent: u8) {
     let value = percent.min(100);
     let digits = [
@@ -73,6 +74,7 @@ pub fn set_cpu_free_percent(percent: u8) {
 }
 
 /// Update the eight-character HH:MM:SS clock in the upper-right header.
+#[unsafe(link_section = ".itcm")]
 pub fn set_clock_time(hours: u8, minutes: u8, seconds: u8) {
     let time = [
         b'0' + hours / 10,
@@ -96,6 +98,7 @@ pub fn set_clock_time(hours: u8, minutes: u8, seconds: u8) {
 
 /// Read one cell for DMA command preparation.
 #[inline(always)]
+#[unsafe(link_section = ".itcm")]
 pub(crate) fn cell_at(index: usize) -> TextCell {
     unsafe {
         let packed = core::ptr::addr_of!(ATTRIBUTES).cast::<u64>().add(index).read();
@@ -108,6 +111,7 @@ pub(crate) fn cell_at(index: usize) -> TextCell {
 }
 
 /// Read the initial cell colors used to configure the fixed-format glyph pipeline.
+#[unsafe(link_section = ".itcm")]
 pub(crate) fn initial_colors() -> (u32, u32) {
     unsafe {
         let packed = core::ptr::addr_of!(ATTRIBUTES).cast::<u64>().read();
