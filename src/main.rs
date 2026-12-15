@@ -2,6 +2,7 @@
 #![no_main]
 
 mod board;
+mod mpu;
 mod ltdc;
 mod text;
 mod renderer;
@@ -35,8 +36,10 @@ fn main() -> ! {
 
     // Enable the Cortex-M7 cycle counter for startup benchmark calibration.
     let mut core = cortex_m::Peripherals::take().unwrap();
-    // Keep instruction caching enabled, but disable D-cache for the framebuffer test.
-    core.SCB.disable_dcache(&mut core.CPUID);
+    // Configure DMA-visible memory as non-cacheable before enabling D-cache.
+    // AXI SRAM holds the LTDC stripe buffers; SRAM2 holds MDMA command lists.
+    mpu::configure_dma_memory();
+    core.SCB.enable_dcache(&mut core.CPUID);
     core.SCB.enable_icache();
     core.DCB.enable_trace();
     core.DWT.enable_cycle_counter();
