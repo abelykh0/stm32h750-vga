@@ -3,7 +3,7 @@ MEMORY
   FLASH   : ORIGIN = 0x08000000, LENGTH = 128K
 
   /* Tightly-coupled memories: CPU-accessible, not general-purpose DMA RAM. */
-  ITCM    : ORIGIN = 0x00000000, LENGTH = 64K
+  ITCM    : ORIGIN = 0x00000100, LENGTH = 64K - 256
   /* CPU stack and ordinary .data/.bss remain in DTCM. */
   RAM     : ORIGIN = 0x20000000, LENGTH = 128K
 
@@ -22,6 +22,17 @@ MEMORY
 
 SECTIONS
 {
+  /* Time-critical interrupt handlers execute from zero-wait-state ITCM.
+     The startup code copies this section from its Flash load address. */
+  .itcm : ALIGN(4)
+  {
+    __itcm_start = .;
+    KEEP(*(.itcm .itcm.*));
+    . = ALIGN(4);
+    __itcm_end = .;
+  } > ITCM AT> FLASH
+  __itcm_load = LOADADDR(.itcm);
+
   .axisram (NOLOAD) : ALIGN(32)
   {
     *(.axisram .axisram.*);

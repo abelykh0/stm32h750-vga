@@ -205,6 +205,7 @@ pub fn take_async_glyph_result() -> Option<bool> {
 /// hardware event and publishes its result; foreground code schedules work.
 #[allow(non_snake_case)]
 #[interrupt]
+#[unsafe(link_section = ".itcm")]
 fn DMA2D() {
     let dma2d = registers();
     let status = dma2d.isr.read();

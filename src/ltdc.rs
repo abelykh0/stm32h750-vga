@@ -332,6 +332,7 @@ pub fn init(
 /// Commit the staged framebuffer address at the timer compare.
 #[allow(non_snake_case)]
 #[interrupt]
+#[unsafe(link_section = ".itcm")]
 fn TIM2() {
     let timer = unsafe { &*pac::TIM2::ptr() };
     if timer.sr.read().cc1if().bit_is_set() {
