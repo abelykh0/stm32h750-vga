@@ -9,8 +9,8 @@ use stm32h7xx_hal::{interrupt, pac};
 // These encodings are retained only for the MDMA register-image template.
 // The runtime setup and interrupt handler below use PAC register fields.
 const CR_MODE_MEMORY_TO_MEMORY_BLEND_FIXED_BG: u32 = 0b101 << 16;
-const INPUT_FORMAT_A4: u32 = 0b1010;
-const INPUT_FORMAT_RGB888: u32 = 0b0001;
+const INPUT_FORMAT_A4: u32 = pac::dma2d::fgpfccr::CM_A::A4 as u32;
+const INPUT_FORMAT_RGB888: u32 = pac::dma2d::bgpfccr::CM_A::Rgb888 as u32;
 const CR_START: u32 = 1 << 0;
 const ISR_TRANSFER_COMPLETE: u32 = 1 << 1;
 const ISR_TRANSFER_ERROR: u32 = 1 << 0;
