@@ -297,12 +297,12 @@ fn draw_shell_background() {
 fn draw_outer_frame() {
     let right = text::TEXT_COLUMNS - 1;
     let bottom = text::TEXT_ROWS - 1;
-    // Match the original full-screen blue border used on main.
-    for col in 0..text::TEXT_COLUMNS {
-        text::set_cell(col, b' ', 0xFFFFFF, OUTER_BG);
-        text::set_cell(bottom * TEXT_COLUMNS + col, b' ', 0xFFFFFF, OUTER_BG);
+    // Half-block glyphs blend the blue frame into the shell background.
+    for col in 1..right {
+        text::set_cell(col, 0x0a, OUTER_BG, SHELL_BG);
+        text::set_cell(bottom * TEXT_COLUMNS + col, 0x0b, OUTER_BG, SHELL_BG);
     }
-    for row in 1..bottom {
+    for row in 0..text::TEXT_ROWS {
         text::set_cell(row * TEXT_COLUMNS, b' ', 0xFFFFFF, OUTER_BG);
         text::set_cell(row * TEXT_COLUMNS + right, b' ', 0xFFFFFF, OUTER_BG);
     }
