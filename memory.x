@@ -22,17 +22,6 @@ MEMORY
 
 SECTIONS
 {
-  /* Time-critical interrupt handlers execute from zero-wait-state ITCM.
-     The startup code copies this section from its Flash load address. */
-  .itcm : ALIGN(4)
-  {
-    __itcm_start = .;
-    KEEP(*(.itcm .itcm.*));
-    . = ALIGN(4);
-    __itcm_end = .;
-  } > ITCM AT> FLASH
-  __itcm_load = LOADADDR(.itcm);
-
   .axisram (NOLOAD) : ALIGN(32)
   {
     *(.axisram .axisram.*);
@@ -56,3 +45,17 @@ SECTIONS
   } > SRAM1
 
 }
+
+/* Insert after .data so the ITCM load image follows the normal Flash image
+   rather than overlapping the vector table or .text sections. */
+SECTIONS
+{
+  .itcm : ALIGN(4)
+  {
+    __itcm_start = .;
+    KEEP(*(.itcm .itcm.*));
+    . = ALIGN(4);
+    __itcm_end = .;
+  } > ITCM AT> FLASH
+  __itcm_load = LOADADDR(.itcm);
+} INSERT AFTER .data;

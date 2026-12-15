@@ -29,30 +29,8 @@ use panic_halt as _;
 use stm32h7xx_hal::pac;
 
 
-unsafe extern "C" {
-    static __itcm_load: u8;
-    static mut __itcm_start: u8;
-    static __itcm_end: u8;
-}
-
-/// Copy time-critical interrupt handlers from their Flash load image to ITCM.
-/// ITCM is kept separate from DMA-visible SRAM and is ready before IRQs are enabled.
-fn initialize_itcm() {
-    unsafe {
-        let source = core::ptr::addr_of!(__itcm_load);
-        let destination = core::ptr::addr_of_mut!(__itcm_start);
-        let length = core::ptr::addr_of!(__itcm_end) as usize - destination as usize;
-        core::ptr::copy_nonoverlapping(source, destination, length);
-    }
-    cortex_m::asm::dsb();
-    cortex_m::asm::isb();
-}
-
 #[entry]
 fn main() -> ! {
-    // Populate ITCM before enabling any peripheral interrupts.
-    initialize_itcm();
-
     let dp = pac::Peripherals::take().unwrap();
 
     // Enable the Cortex-M7 cycle counter for startup benchmark calibration.
