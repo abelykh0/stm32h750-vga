@@ -5,6 +5,7 @@ mod board;
 mod ltdc;
 mod text;
 mod renderer;
+#[path = "../fonts/font_data.rs"]
 mod font_data;
 mod dma2d;
 mod mdma;
