@@ -1,13 +1,8 @@
-//! Byte mapping: Windows-1251 for Cyrillic and Windows-1252 for the additional
-//! 0x98 small-tilde character. The 26 private box-drawing glyphs are:
-//!   0x01..0x08: ─ │ ┌ ┐ └ ┘ ╰ ╯
-//!   0x0E..0x12: ├ ┤ ┬ ┴ ┼
-//!   0x13..0x1D: ═ ║ ╔ ╗ ╚ ╝ ╠ ╣ ╦ ╩ ╬
-//!   0x1E..0x1F: ╭ ╮
-//! Byte 0x98 is U+02DC (˜), not a box-drawing character.
-//! NUL and control bytes 0x09..0x0D render blank; DEL (0x7F) stores the
-//! terminal's private KGD solid-block glyph. Glyphs are pre-expanded to A4:
-//! 144 bytes per glyph, no 1-bpp font table or runtime conversion is retained.
+//! Extracted from Terminus Font ("dv1" patch)
+//! All characters from Windows-1251 code page plus
+//! pseudo-graphics characters mapped to unused codes:
+//! 0x00..0x1F, 0x7F, 0x98
+//! Glyphs are 12x24 pixels pre-expanded to A4 (4-bit alpha), which DMA2D can consume directly for blending 
 
 pub const A4_GLYPH_BYTES: usize = 12 * 24 / 2;
 pub static GLYPHS_A4: [[u8; A4_GLYPH_BYTES]; 256] = [
