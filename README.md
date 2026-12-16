@@ -50,6 +50,20 @@ cargo build --release --target thumbv7em-none-eabihf --features cpu-measurement
 
 The target is configured in `.cargo/config.toml`.
 
+## Firmware libraries and components
+
+The Rust dependencies are declared in `Cargo.toml`. This project uses the following libraries and components:
+
+- [**cortex-m**](https://github.com/rust-embedded/cortex-m) — Cortex-M core support and access to core peripherals.
+- [**cortex-m-rt**](https://github.com/rust-embedded/cortex-m-rt) — Cortex-M runtime and startup.
+- [**stm32h7xx-hal**](https://github.com/stm32-rs/stm32h7xx-hal) — STM32H7 hardware abstraction layer, configured for the STM32H750V.
+- [**stm32h7**](https://github.com/stm32-rs/stm32-rs) — STM32H7 peripheral access crate (PAC), brought in by the HAL.
+- [**embedded-display-controller**](https://crates.io/crates/embedded-display-controller) — display-controller support used with the LTDC interface.
+- [**starry-fatfs**](https://crates.io/crates/starry-fatfs) — FAT filesystem implementation used for SD-card storage.
+- [**panic-halt**](https://github.com/korken89/panic-halt) — panic handler that halts the target.
+- [**SIMH PDP-11 CPU**](https://github.com/open-simh/simh) — the embedded build compiles the vendored CPU interpreter from `vendor/simh/PDP11/pdp11_cpu.c`, with the project-specific embedded headers under `vendor/simh/embedded`. The hosted SIMH simulator, SCP, and unrelated device implementations are not included in the firmware build.
+- [**cc**](https://github.com/rust-lang/cc-rs) — build dependency used to compile the vendored SIMH C source.
+
 ## Reference
 
 - [STM32H750xB datasheet (STMicroelectronics)](https://www.st.com/resource/en/datasheet/stm32h750xb.pdf)
